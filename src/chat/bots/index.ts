@@ -1,0 +1,45 @@
+export {
+  BOT_IDS,
+  assertBotEndpoint,
+  botDeployModeSchema,
+  botIdSchema,
+  botKeyEnvNames,
+  botServiceConfigSchema,
+  botsConfigSchema,
+  defaultBotServiceConfig,
+  defaultBotsConfig,
+  formatLoopbackEndpoint,
+  hasConfiguredBotApiKey,
+  isLoopbackHost,
+  isPrivateNonLoopbackIp,
+  parseBotsConfig,
+  resolveBotEndpoint,
+  type BotDeployMode,
+  type BotId,
+  type BotServiceConfig,
+  type BotsConfig,
+} from './config.js';
+
+export {
+  BotDeployManager,
+  defaultCommandRunner,
+  type BotDeployManagerOptions,
+  type BotDeployOverrides,
+  type BotRuntimeMode,
+  type BotStatusSnapshot,
+  type CommandResult,
+  type CommandRunner,
+  type DockerDetector,
+} from './deployer.js';
+
+export {
+  BotClientError,
+  botChatMessageSchema,
+  listBotModels,
+  sendBotDirectMessage,
+  type BotChatMessage,
+  type BotClientErrorCode,
+  type BotDirectMessageInput,
+  type BotDirectMessageResult,
+  type BotUsage,
+} from './client.js';

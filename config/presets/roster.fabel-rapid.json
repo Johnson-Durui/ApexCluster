@@ -1,0 +1,120 @@
+{
+  "version": 1,
+  "rootSeat": "fabel",
+  "seats": [
+    {
+      "id": "fabel",
+      "delegationWeight": 4,
+      "kind": "lead",
+      "promptFile": "custom-lead.md",
+      "strengths": "Fabel 快速工作流总控（claude-fable-5-2 低延迟编排）：快速拆解任务、并行调度专长协作者并高效收口交付。",
+      "bindings": {
+        "default": { "model": "claude-fable-5-2", "effort": "low", "delegation": "proactive" },
+        "architecture": { "model": "claude-fable-5-2", "effort": "medium", "delegation": "proactive" }
+      },
+      "can": {
+        "askUser": true,
+        "delegateSeats": ["astra", "sol", "fast_analyst"],
+        "writeMain": false,
+        "writeIsolated": false,
+        "integrate": false,
+        "acceptance": false,
+        "exec": false
+      }
+    },
+    {
+      "id": "astra",
+      "delegationWeight": 3,
+      "kind": "secondary",
+      "promptFile": "astra.md",
+      "strengths": "跨家族快速风险把关、方案复核与独立验收。",
+      "bindings": {
+        "default": { "model": "gpt-6.2-astra", "effort": "high", "delegation": "explicit" }
+      },
+      "can": {
+        "askUser": false,
+        "delegateSeats": ["sol", "fast_analyst"],
+        "writeMain": false,
+        "writeIsolated": false,
+        "integrate": false,
+        "acceptance": true,
+        "exec": true
+      }
+    },
+    {
+      "id": "sol",
+      "delegationWeight": 2,
+      "kind": "builder",
+      "promptFile": "sol.md",
+      "strengths": "主工作区唯一实现写者、集成与测试执行。",
+      "bindings": {
+        "default": { "model": "gpt-6.2-sol", "effort": "high", "delegation": "explicit" },
+        "implementation": { "model": "gpt-6.2-sol", "effort": "high", "delegation": "proactive" }
+      },
+      "can": {
+        "askUser": false,
+        "delegateSeats": [],
+        "writeMain": true,
+        "writeIsolated": false,
+        "integrate": true,
+        "acceptance": false,
+        "exec": true
+      }
+    },
+    {
+      "id": "fast_analyst",
+      "delegationWeight": 2,
+      "kind": "crossref",
+      "promptFile": "custom-collaborator.md",
+      "strengths": "高速上下文分析、依赖梳理与结构化资料提炼。",
+      "bindings": {
+        "default": { "model": "gemini-4-hydrogen", "effort": "medium", "delegation": "explicit" }
+      },
+      "can": {
+        "askUser": false,
+        "delegateSeats": [],
+        "writeMain": false,
+        "writeIsolated": false,
+        "integrate": false,
+        "acceptance": false,
+        "exec": false
+      }
+    }
+  ],
+  "pools": [
+    {
+      "id": "grok",
+      "delegationWeight": 1,
+      "binding": { "model": "grok-4.7", "effort": "medium", "delegation": "none" },
+      "maxConcurrent": 64,
+      "maxWindowsPerTask": 2,
+      "strengths": "高并发工程子任务与独立副本快速验证。"
+    },
+    {
+      "id": "deepseek",
+      "delegationWeight": 1,
+      "binding": { "model": "deepseek-flash", "effort": "low", "delegation": "none" },
+      "maxConcurrent": 64,
+      "maxWindowsPerTask": 2,
+      "strengths": "低延迟代码扫描、批量转换与轻量分析任务。"
+    },
+    {
+      "id": "mini",
+      "delegationWeight": 1,
+      "binding": {
+        "byParentProvider": {
+          "anthropic": { "model": "claude-haiku-5-5", "effort": "low", "delegation": "none" },
+          "openai": { "model": "gpt-6-luna", "effort": "low", "delegation": "none" },
+          "google": { "model": "gemini-4-hydrogen", "effort": "low", "delegation": "none" }
+        }
+      },
+      "maxConcurrent": 64,
+      "maxWindowsPerTask": 2,
+      "strengths": "随父席位厂商匹配的超低成本并发子任务。"
+    }
+  ],
+  "layers": {
+    "architecture": { "pools": ["grok", "mini"] },
+    "implementation": { "pools": ["grok", "deepseek", "mini"] }
+  }
+}

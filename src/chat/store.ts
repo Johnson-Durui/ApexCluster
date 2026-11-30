@@ -187,8 +187,8 @@ export class ChatStore {
     this.stateCache.set(chatId, { chat: clone(chat), revision, hash: currentHash });
     return chat;
   }
-  create(input: { title?: string; workspaceId?: string; apiRoster?: ChatRecord['apiRoster']; cliRoster?: ChatRecord['cliRoster']; team?: ChatRecord['team']; pipeline?: ChatRecord['pipeline'] } = {}): ChatRecord {
-    const t = now(); const chat: ChatRecord = { version: 1, id: id(), title: input.title?.trim() || '新聊天', createdAt: t, updatedAt: t, ...(input.workspaceId ? { workspaceId: input.workspaceId } : {}), ...(input.apiRoster ? { apiRoster: input.apiRoster } : {}), ...(input.cliRoster ? { cliRoster: input.cliRoster } : {}), ...(input.team ? { team: input.team } : {}), seq: 0, messageSeq: 0, turns: [], tasks: [], invocations: [], tickets: [], artifacts: [], checkpoints: [], constraintMessageIds: [] };
+  create(input: { title?: string; workspaceId?: string; apiRoster?: ChatRecord['apiRoster']; cliRoster?: ChatRecord['cliRoster']; team?: ChatRecord['team']; sceneProfile?: ChatRecord['sceneProfile']; fabelPlan?: ChatRecord['fabelPlan']; fabelKickoffContext?: ChatRecord['fabelKickoffContext']; pipeline?: ChatRecord['pipeline'] } = {}): ChatRecord {
+    const t = now(); const chat: ChatRecord = { version: 1, id: id(), title: input.title?.trim() || '新聊天', createdAt: t, updatedAt: t, ...(input.workspaceId ? { workspaceId: input.workspaceId } : {}), ...(input.apiRoster ? { apiRoster: input.apiRoster } : {}), ...(input.cliRoster ? { cliRoster: input.cliRoster } : {}), ...(input.team ? { team: input.team } : {}), ...(input.sceneProfile ? { sceneProfile: input.sceneProfile } : {}), ...(input.fabelPlan ? { fabelPlan: input.fabelPlan } : {}), ...(input.fabelKickoffContext ? { fabelKickoffContext: input.fabelKickoffContext } : {}), seq: 0, messageSeq: 0, turns: [], tasks: [], invocations: [], tickets: [], artifacts: [], checkpoints: [], constraintMessageIds: [] };
     if (input.pipeline) chat.pipeline = input.pipeline;
     mkdirSync(this.dir(chat.id), { recursive: true }); this.messagesDir(chat.id); this.eventsDir(chat.id); this.save(chat); this.messageSeq.set(chat.id, 0); return chat;
   }

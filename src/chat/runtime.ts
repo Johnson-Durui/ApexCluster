@@ -12,14 +12,23 @@ import { PlanCompletionError, safePlanFeedback, updatePlan, planCompletionIssues
 import { professionalProfiles, profileAllows } from './profiles.js';
 import type { ProjectExport, ProjectOutputStore } from '../artifacts/project-output.js';
 import { executionRoot, hasFullPageChain, isExecutionReviewTask, latchExecutionReview, reviewerCanReadTask, reviewReadinessIssues, materializeExecutionView, executionCompletionIssues, submitExecutionReview } from './execution.js';
-import { CHAT_LIMITS, terminalTask, type AgentTask, type ChatDriver, type ChatEvent, type ChatMessage, type ChatRecord, type ChatRole, type DriverInput, type Invocation, type ProgramDiffArtifact, type ResultReadPage, type RunnerEvidenceMetadata, type ToolDefinition, type ToolReceiptDelivery, type ToolReply, type WaitTicket } from './types.js';
+import { CHAT_LIMITS, terminalTask, type AgentTask, type ChatDriver, type ChatEvent, type ChatMessage, type ChatRecord, type ChatRole, type ChatSceneProfile, type ChatTurn, type DriverInput, type Invocation, type ProgramDiffArtifact, type ResultReadPage, type RunnerEvidenceMetadata, type ToolDefinition, type ToolReceiptDelivery, type ToolReply, type WaitTicket } from './types.js';
 import { allowedDelegateSeats, canDelegateByWeight, chatRoster, CLI_ROSTER, freezeApiRoster, phaseSchema, resolvePool, resolveSeat, seatIdSchema, taskSeat, type ApiChatBinding, type PhaseId, type ResolvedSeat, type Roster } from './roster.js';
-import { buildApiTeamConfiguration, buildCliTeamConfiguration, synthesizeApiTeamRoster, synthesizeCliTeamRoster, type ChatTeamConfiguration } from './team.js';
+import { buildApiTeamConfiguration, buildCliTeamConfiguration, synthesizeApiTeamRoster, synthesizeCliTeamRoster, type ChatTeamConfiguration, type ChatTeamInput } from './team.js';
 import { contextPolicy } from './window.js';
 import { buildHandoff, immutableBlob } from './handoff.js';
 import { apiBudgetPatch, estimateUsageUsd, parseApiRunSettings, reserveUsageUsd, type ApiRunSettings } from './api-run-settings.js';
 import { ModelThrottle } from './model-throttle.js';
-import type { ModelSpec, ProviderUsage } from '../providers/types.js';
+import { modelProviderFor } from '../providers/factory.js';
+import { loadModelRegistry } from '../providers/registry.js';
+import type { ModelProvider, ModelSpec, ProviderUsage } from '../providers/types.js';
+import type { ExtensionConfig } from './extensions/config.js';
+import { builtinSkillCategorySchema, getDefaultBuiltinSkillsDir, getRecommendedBuiltinSkills, listBuiltinSkills, readBuiltinSkillContent, type BuiltinSkillCategory, type BuiltinSkillEntry, type BuiltinSkillFrontmatter } from './extensions/builtin-skills.js';
+import { parseSceneRoutingConfig, resolveSceneRoute, sceneRoutingConfigFromEnv, type EffortLevel, type SceneRouteResult, type SceneRoutingConfig } from './scene-router.js';
+import { FabelOrchestrationError, fabelOrchestratorConfigFromEnv, fabelOrchestratorConfigSchema, orchestrateWithFabel, type FabelOrchestrationResult, type FabelOrchestratorConfig, type FabelWorkflowPlan } from './fabel-orchestrator.js';
+import { resolveSmallModelGuardConfig, selectSmallModelSpec, type DuplicateCandidate, type IncomingTurnInspection, type SmallModelGuardConfig, type SubtaskCandidate } from './small-model-config.js';
+import { evaluateSubtaskDuplicate, inspectIncomingTurn, SmallModelGuard } from './small-model-guard.js';
+import { BotClientError, BotDeployManager, defaultBotsConfig, sendBotDirectMessage, type BotChatMessage, type BotDeployOverrides, type BotDirectMessageResult, type BotId, type BotsConfig, type BotStatusSnapshot } from './bots/index.js';
 import { collectSchema, createFanoutGroup, dispositionSchema, fanoutGoals, fanoutSubmitSchema, mechanicalCollect, selectChildTasks, selectForDisposition, workerReportSchema, workerSubmitSchema, type FanoutGroup } from './fanout.js';
 import { execDefinitions, execJobInput, type ExecTools } from '../exec/tools.js';
 import { readExecTail } from '../exec/output.js';
@@ -72,6 +81,144 @@ export interface ChatRuntimeOptions {
   /** Production factory enables this only for newly created root tasks. */
   executionPolicyVersion?: 1;
   projectOutputs?: ProjectOutputStore;
+  bots?: BotDeployManager;
+  smallModelGuard?: SmallModelGuard;
+  /** Optional provider resolver for Fabel orchestration and small-model guard (tests inject ScriptedProvider). */
+  resolveModelProvider?: (model: ModelSpec) => ModelProvider | undefined;
+  builtinSkillsDir?: string;
+}
+export interface ChatCreateInput {
+  title?: string;
+  workspaceId?: string;
+  pipeline?: unknown;
+  team?: unknown;
+  autoScenePrompt?: string;
+  autoSceneRoute?: boolean;
+  fabelOrchestrate?: boolean;
+  fabelPlan?: FabelWorkflowPlan;
+  fabelKickoffContext?: string;
+  sceneProfile?: ChatSceneProfile;
+  directBot?: BotId;
+}
+export interface ChatSendAsyncInput {
+  text: string;
+  clientMessageId: string;
+  confirmCost?: boolean;
+  attachmentIds?: string[];
+  directBot?: BotId;
+  autoDeployIfStopped?: boolean;
+  bypassSmallModelGuard?: boolean;
+  smallModelGuard?: boolean;
+  autoScenePrompt?: string;
+  autoSceneRoute?: boolean;
+  fabelOrchestrate?: boolean;
+}
+export interface ChatSendAsyncResult {
+  chat: ChatRecord;
+  message: ChatMessage;
+  assistantMessage?: ChatMessage;
+  turn?: ChatTurn;
+  guard?: IncomingTurnInspection;
+  botResult?: BotDirectMessageResult;
+}
+export interface ChatRoutePreviewInput {
+  prompt: string;
+  chatId?: string;
+  hasAttachments?: boolean;
+  explicitTeamOrBot?: boolean;
+}
+export interface ChatRoutePreviewResult {
+  scene: SceneRouteResult;
+  guard: IncomingTurnInspection;
+  recommendedSkills: string[];
+  recommendedSkillDetails: BuiltinSkillEntry[];
+}
+export interface FabelOrchestrateRequest {
+  prompt: string;
+  chatId?: string;
+  applyToChat?: boolean;
+  model?: string;
+  effort?: EffortLevel;
+  offline?: boolean;
+  createChat?: boolean;
+  title?: string;
+  workspaceId?: string;
+}
+export interface FabelOrchestrateResponse extends Pick<FabelOrchestrationResult, 'plan' | 'team' | 'kickoffContext' | 'source' | 'scene' | 'subtype' | 'orchestratorModel' | 'orchestratorEffort' | 'steps' | 'recommendedSkills' | 'fallbackReason'> {
+  sceneRoute: SceneRouteResult;
+  chat?: ChatRecord;
+}
+export interface BotDirectChatRequest {
+  message: string;
+  sessionId?: string;
+  chatId?: string;
+  history?: readonly BotChatMessage[];
+  model?: string;
+  autoDeployIfStopped?: boolean;
+}
+export interface BuiltinSkillsCatalogResponse {
+  version: 1;
+  enabled: boolean;
+  skills: Array<BuiltinSkillEntry & { sha256: string; enabled: boolean }>;
+  categories: BuiltinSkillCategory[];
+}
+export interface BuiltinSkillDetailResponse {
+  skill: BuiltinSkillEntry & { sha256: string; enabled: boolean };
+  content: string;
+  frontmatter: BuiltinSkillFrontmatter;
+  enabled: boolean;
+}
+function parseDirectBotPrefix(text: string): { botId: BotId; prompt: string } | undefined {
+  const match = /^\s*@(grokbot|muse)(?:(?:\s+|[:：,，]\s*)([\s\S]*))?$/i.exec(text);
+  if (!match) return undefined;
+  return { botId: match[1]!.toLowerCase() as BotId, prompt: (match[2] ?? '').trim() };
+}
+function renderFabelKickoffFromPlan(plan: FabelWorkflowPlan, promptAddendum?: string): string {
+  const lines = [
+    '# Fabel Rapid Workflow Plan',
+    '',
+    `- **Scene**: \`${plan.scene}\``,
+    `- **Summary**: ${plan.summary}`,
+    `- **Delegation**: \`${plan.delegation}\` | **Lead Write**: \`${plan.allowLeadWrite}\` | **Acceptance Review**: \`${plan.requireAcceptanceReview}\``,
+    '',
+    '## Team Roster',
+    `- **Lead**: ${plan.lead.label} (\`${plan.lead.model}\` @ \`${plan.lead.effort ?? 'default'}\`) — ${plan.lead.responsibility}`,
+    ...plan.members.map(m => `- **${m.role}**: ${m.label} (\`${m.model}\` @ \`${m.effort ?? 'default'}\`) — ${m.responsibility}`),
+    '',
+    '## Ordered Workflow Steps',
+    ...plan.steps.map((s, i) => `${i + 1}. \`${s.id}\` [${s.mode}] **${s.title}** (Owner: ${s.owner}${s.dependsOn.length ? `; Depends: ${s.dependsOn.join(', ')}` : ''}) → ${s.deliverable}`),
+  ];
+  if (plan.recommendedSkills.length) lines.push('', '## Recommended Skills', ...plan.recommendedSkills.map(id => `- \`${id}\``));
+  if (promptAddendum) lines.push('', '---', '', promptAddendum);
+  return lines.join('\n');
+}
+function fabelPlanToTeamInput(plan: FabelWorkflowPlan): ChatTeamInput {
+  return {
+    leadModel: plan.lead.model,
+    leadLabel: plan.lead.label,
+    ...(plan.lead.effort ? { leadEffort: plan.lead.effort } : {}),
+    delegation: plan.delegation,
+    members: plan.members.map(member => ({
+      model: member.model,
+      label: member.label,
+      ...(member.effort ? { effort: member.effort } : {}),
+      role: member.role as 'collaborator' | 'writer' | 'reviewer',
+    })),
+    allowLeadWrite: plan.allowLeadWrite,
+    requireAcceptanceReview: plan.requireAcceptanceReview,
+  };
+}
+function sceneRouteToProfile(route: SceneRouteResult): ChatSceneProfile | undefined {
+  if (!route.matched) return undefined;
+  return {
+    scene: route.scene,
+    subtype: route.subtype,
+    profileId: route.profileId,
+    displayName: route.displayName,
+    aliases: [...route.aliases],
+    recommendedSkills: [...route.recommendedSkills],
+    promptAddendum: route.promptAddendum,
+  };
 }
 const time = () => new Date().toISOString();
 const textZ = z.string().trim().min(1).max(100_000);
@@ -162,6 +309,7 @@ export class ChatRuntime {
   private slotOrder = 0;
   private readonly handoffMs: number;
   private readonly pipelineMirror?: PipelineMirrorCoordinator;
+  private lazyRegistry?: ReadonlyMap<string, ModelSpec>;
   constructor(private readonly options: ChatRuntimeOptions) {
     this.store = options.store;
     this.files = new SessionFiles(this.store, options.projectOutputs);
@@ -229,6 +377,244 @@ export class ChatRuntime {
     return this.options.executor?.capabilities() ?? Promise.resolve({ backend: null, available: false, reason: '当前运行层没有配置 API 执行后端', unsafe: false });
   }
   serviceSettings() { return this.options.capabilities?.settings?.() ?? {}; }
+  private extensionSettings(): Partial<ExtensionConfig> {
+    const raw = this.serviceSettings();
+    return raw && typeof raw === 'object' ? raw as Partial<ExtensionConfig> : {};
+  }
+  private modelRegistry(): ReadonlyMap<string, ModelSpec> {
+    return this.options.api?.registry ?? (this.lazyRegistry ??= loadModelRegistry());
+  }
+  private resolvedSceneRoutingConfig(): SceneRoutingConfig {
+    const configured = this.extensionSettings().sceneRouting;
+    return configured ? parseSceneRoutingConfig(configured) : sceneRoutingConfigFromEnv();
+  }
+  private resolvedFabelConfig(): FabelOrchestratorConfig {
+    const configured = this.extensionSettings().fabelOrchestrator;
+    const sceneRouting = this.resolvedSceneRoutingConfig();
+    return configured
+      ? fabelOrchestratorConfigSchema.parse({ ...configured, sceneRouting: configured.sceneRouting ?? sceneRouting })
+      : fabelOrchestratorConfigFromEnv();
+  }
+  private resolvedSmallModelGuardConfig(explicitToggle?: boolean): SmallModelGuardConfig | undefined {
+    if (explicitToggle === false) return undefined;
+    const injected = this.options.smallModelGuard?.config;
+    const fromSettings = this.extensionSettings().smallModelGuard;
+    if (!injected && !fromSettings) {
+      return explicitToggle === true ? resolveSmallModelGuardConfig({ enabled: true }) : undefined;
+    }
+    const merged = resolveSmallModelGuardConfig(fromSettings, injected);
+    return explicitToggle === true ? { ...merged, enabled: true } : merged;
+  }
+  private resolveLiveProvider(model: ModelSpec): ModelProvider | undefined {
+    if (this.options.resolveModelProvider) return this.options.resolveModelProvider(model);
+    if (!this.options.api) return undefined;
+    if (!process.env[model.apiKeyEnv]?.trim()) return undefined;
+    if (this.options.api.modelCheckStatus?.(model) !== 'verified') return undefined;
+    return modelProviderFor(model.protocol);
+  }
+  private availableApiModelIds(): Set<string> | undefined {
+    const api = this.options.api;
+    if (!api) return undefined;
+    const ids = new Set(buildApiTeamConfiguration(api).options.filter(option => option.available).map(option => option.id));
+    return ids.size > 0 ? ids : undefined;
+  }
+  private builtinSkillsDirectory(): string {
+    return this.options.builtinSkillsDir ?? getDefaultBuiltinSkillsDir();
+  }
+  private turnCandidatesForChat(chat: ChatRecord): DuplicateCandidate[] {
+    const firstUserByTurn = new Map<string, string>();
+    for (const message of this.store.messages(chat.id, { limit: 50 }).items) {
+      if (message.role === 'user' && message.turnId && !firstUserByTurn.has(message.turnId)) {
+        firstUserByTurn.set(message.turnId, message.text);
+      }
+    }
+    return chat.turns
+      .filter(turn => !turn.directBot && turn.guardOutcome !== 'cancel_duplicate' && turn.guardOutcome !== 'direct_answer')
+      .map(turn => {
+        const root = chat.tasks.find(item => item.id === turn.rootTaskId);
+        const createdAt = Date.parse(turn.createdAt);
+        return {
+          id: turn.id,
+          text: firstUserByTurn.get(turn.id) ?? root?.goal ?? '',
+          status: turn.status,
+          ...(Number.isFinite(createdAt) ? { createdAt } : {}),
+        };
+      });
+  }
+  builtinSkillsCatalog(): BuiltinSkillsCatalogResponse {
+    const cfg = this.extensionSettings().builtinSkills ?? { enabled: true, disabledIds: [] };
+    const disabled = new Set(cfg.disabledIds);
+    const records = listBuiltinSkills(this.builtinSkillsDirectory());
+    return {
+      version: 1,
+      enabled: cfg.enabled,
+      skills: records.map(({ root: _root, ...entry }) => ({
+        ...entry,
+        enabled: cfg.enabled && entry.enabledByDefault && !disabled.has(entry.id),
+      })),
+      categories: [...builtinSkillCategorySchema.options],
+    };
+  }
+  builtinSkillDetail(skillId: string): BuiltinSkillDetailResponse {
+    const cfg = this.extensionSettings().builtinSkills ?? { enabled: true, disabledIds: [] };
+    const disabled = new Set(cfg.disabledIds);
+    let detail: ReturnType<typeof readBuiltinSkillContent>;
+    try {
+      detail = readBuiltinSkillContent(skillId, this.builtinSkillsDirectory());
+    } catch (error) {
+      throw new HttpError(404, error instanceof Error ? error.message : '未找到内置 Skill');
+    }
+    const enabled = cfg.enabled && detail.entry.enabledByDefault && !disabled.has(detail.entry.id);
+    return {
+      skill: { ...detail.entry, sha256: detail.sha256, enabled },
+      content: detail.content,
+      frontmatter: detail.frontmatter,
+      enabled,
+    };
+  }
+  async previewRoute(input: ChatRoutePreviewInput): Promise<ChatRoutePreviewResult> {
+    const registry = this.modelRegistry();
+    const scene = resolveSceneRoute(input.prompt, registry, this.resolvedSceneRoutingConfig());
+    const candidates = input.chatId ? this.turnCandidatesForChat(this.get(input.chatId)) : [];
+    const guardCfg = this.resolvedSmallModelGuardConfig() ?? resolveSmallModelGuardConfig({ enabled: true });
+    const guard = await inspectIncomingTurn({
+      text: input.prompt,
+      candidates,
+      hasAttachments: input.hasAttachments,
+      explicitTeamOrBot: input.explicitTeamOrBot,
+      sceneHint: scene.scene,
+      config: { ...guardCfg, useLlmWhenAvailable: false },
+    });
+    const recommendedSkillDetails = getRecommendedBuiltinSkills(scene.scene, scene.matched ? scene.subtype : undefined, this.builtinSkillsDirectory());
+    const recommendedSkills = [...new Set([
+      ...(scene.matched ? scene.recommendedSkills : []),
+      ...recommendedSkillDetails.map(entry => entry.id),
+    ])];
+    return { scene, guard, recommendedSkills, recommendedSkillDetails };
+  }
+  async orchestrateFabel(input: FabelOrchestrateRequest): Promise<FabelOrchestrateResponse> {
+    const registry = this.modelRegistry();
+    const baseCfg = this.resolvedFabelConfig();
+    const effectiveCfg = fabelOrchestratorConfigSchema.parse({
+      ...baseCfg,
+      ...(input.model ? { model: input.model } : {}),
+      ...(input.effort ? { effort: input.effort } : {}),
+    });
+    const targetSpec = registry.get(effectiveCfg.model) ?? registry.get('claude-fable-5-2');
+    const provider = targetSpec ? this.resolveLiveProvider(targetSpec) : undefined;
+    const offline = input.offline !== undefined ? input.offline : !provider;
+    let result: FabelOrchestrationResult;
+    try {
+      result = await orchestrateWithFabel({
+        prompt: input.prompt,
+        registry,
+        config: effectiveCfg,
+        provider,
+        offline,
+        availableModels: this.availableApiModelIds(),
+      });
+    } catch (error) {
+      if (error instanceof FabelOrchestrationError) {
+        const status = error.code === 'INVALID_INPUT' ? 400 : error.code === 'MODEL_UNAVAILABLE' ? 503 : 502;
+        throw new HttpError(status, error.message);
+      }
+      throw error;
+    }
+    const scene = resolveSceneRoute(input.prompt, registry, effectiveCfg.sceneRouting ?? this.resolvedSceneRoutingConfig());
+    let chat: ChatRecord | undefined;
+    if (input.createChat) {
+      const sceneProfile = sceneRouteToProfile(scene);
+      chat = this.create({
+        title: input.title ?? (input.prompt.trim().slice(0, 40) || 'Fabel 工作流'),
+        workspaceId: input.workspaceId,
+        ...(this.options.api ? { team: result.team } : {}),
+        fabelPlan: result.plan,
+        fabelKickoffContext: result.kickoffContext,
+        ...(sceneProfile ? { sceneProfile } : {}),
+      });
+    } else if (input.chatId && input.applyToChat) {
+      const target = this.get(input.chatId);
+      if (!target.pipeline) {
+        target.fabelPlan = result.plan;
+        target.fabelKickoffContext = result.kickoffContext;
+        const sceneProfile = sceneRouteToProfile(scene);
+        if (sceneProfile && !target.sceneProfile) target.sceneProfile = sceneProfile;
+        this.store.save(target);
+      }
+      chat = target;
+    }
+    return {
+      plan: result.plan,
+      team: result.team,
+      kickoffContext: result.kickoffContext,
+      source: result.source,
+      scene: result.scene,
+      ...(result.subtype ? { subtype: result.subtype } : {}),
+      orchestratorModel: result.orchestratorModel,
+      orchestratorEffort: result.orchestratorEffort,
+      steps: result.steps,
+      recommendedSkills: result.recommendedSkills,
+      ...(result.fallbackReason ? { fallbackReason: result.fallbackReason } : {}),
+      sceneRoute: scene,
+      ...(chat ? { chat } : {}),
+    };
+  }
+  async botsStatus(): Promise<{ bots: BotStatusSnapshot[]; config: BotsConfig }> {
+    const manager = this.options.bots;
+    if (!manager) return { bots: [], config: this.extensionSettings().bots ?? defaultBotsConfig() };
+    const bots = await manager.statusAll();
+    return { bots, config: { grokbot: manager.getConfig('grokbot'), muse: manager.getConfig('muse') } };
+  }
+  async deployBot(botId: BotId, overrides?: BotDeployOverrides): Promise<{ bot: BotStatusSnapshot }> {
+    if (!this.options.bots) throw new HttpError(503, 'Bot 部署管理器未初始化');
+    try {
+      return { bot: await this.options.bots.deploy(botId, overrides) };
+    } catch (error) {
+      throw new HttpError(503, error instanceof Error ? error.message : `部署 ${botId} 失败`);
+    }
+  }
+  async stopBot(botId: BotId): Promise<{ bot: BotStatusSnapshot }> {
+    if (!this.options.bots) throw new HttpError(503, 'Bot 部署管理器未初始化');
+    try {
+      return { bot: await this.options.bots.stop(botId) };
+    } catch (error) {
+      throw new HttpError(503, error instanceof Error ? error.message : `停止 ${botId} 失败`);
+    }
+  }
+  async chatWithBot(botId: BotId, input: BotDirectChatRequest): Promise<{ result: BotDirectMessageResult; turn?: ChatTurn; chat?: ChatRecord; message?: ChatMessage; assistantMessage?: ChatMessage }> {
+    const manager = this.options.bots;
+    const baseFallback = manager ? undefined : this.extensionSettings().bots?.[botId];
+    const effectiveOverride = {
+      ...(baseFallback ?? {}),
+      ...(input.autoDeployIfStopped !== undefined ? { autoDeployIfStopped: input.autoDeployIfStopped } : {}),
+    };
+    let result: BotDirectMessageResult;
+    try {
+      result = await sendBotDirectMessage({
+        botId,
+        message: input.message,
+        sessionId: input.sessionId ?? (input.chatId ? `chat:${input.chatId}:${botId}` : undefined),
+        history: input.history,
+        model: input.model,
+        deployer: manager,
+        config: Object.keys(effectiveOverride).length ? effectiveOverride : undefined,
+      });
+    } catch (error) {
+      if (error instanceof BotClientError) throw new HttpError(error.statusCode, error.message);
+      throw error;
+    }
+    if (!input.chatId) return { result };
+    const chat = this.get(input.chatId);
+    const recorded = this.recordSyntheticTurn(chat, {
+      displayText: input.message,
+      clientMessageId: randomUUID(),
+      taskRole: botId,
+      taskStatus: 'completed',
+      assistantText: result.content,
+      turnMeta: { directBot: botId, directBotModel: result.model, directBotLatencyMs: result.latencyMs },
+    });
+    return { result, turn: recorded.turn, chat: recorded.chat, message: recorded.message, assistantMessage: recorded.assistantMessage };
+  }
   async configureServices(input: unknown) {
     if (this.jobs.size || this.list().some(item => !terminalTask(item.status as AgentTask['status']))) throw new HttpError(409, '请先结束或取消正在执行/等待的任务，再修改能力配置');
     if (!this.options.capabilities?.configure) throw new HttpError(503, '扩展配置不可用');
@@ -251,7 +637,7 @@ export class ChatRuntime {
     if (!chat) { try { chat = this.store.get(id); } catch { throw new HttpError(404, '聊天不存在或记录损坏'); } this.chats.set(id, chat); }
     return chat;
   }
-  create(input: { title?: string; workspaceId?: string; pipeline?: unknown; team?: unknown }): ChatRecord {
+  create(input: ChatCreateInput): ChatRecord {
     if (this.stopping) throw new HttpError(503, '工作台正在关闭');
     if (input.workspaceId) this.options.workspace?.assertWorkspace(input.workspaceId);
     if (input.workspaceId && !this.options.workspace) throw new HttpError(409, '本地文件能力不可用');
@@ -267,22 +653,57 @@ export class ChatRuntime {
     if (pipeline && !roster) throw new HttpError(400, '没有对应的流水线名册预设');
     let cliRoster: Roster | undefined;
     let team: ChatRecord['team'];
-    if (input.team !== undefined) {
+    let sceneProfile: ChatSceneProfile | undefined = input.sceneProfile;
+    let fabelPlan: FabelWorkflowPlan | undefined = input.fabelPlan;
+    let fabelKickoffContext: string | undefined = input.fabelKickoffContext;
+    let effectiveTeamInput: unknown = input.team;
+    if (pipeline === undefined && fabelPlan) {
+      if (!sceneProfile && input.autoScenePrompt) {
+        const route = resolveSceneRoute(input.autoScenePrompt, this.modelRegistry(), this.resolvedSceneRoutingConfig());
+        if (route.matched) sceneProfile = sceneRouteToProfile(route);
+      }
+      if (!fabelKickoffContext) {
+        fabelKickoffContext = renderFabelKickoffFromPlan(fabelPlan, sceneProfile?.promptAddendum);
+      }
+      if (effectiveTeamInput === undefined && api) {
+        effectiveTeamInput = fabelPlanToTeamInput(fabelPlan);
+      }
+    } else if (effectiveTeamInput === undefined && pipeline === undefined && input.autoSceneRoute && input.autoScenePrompt) {
+      const route = resolveSceneRoute(input.autoScenePrompt, this.modelRegistry(), this.resolvedSceneRoutingConfig());
+      if (route.matched) {
+        sceneProfile = sceneRouteToProfile(route);
+        if (api) effectiveTeamInput = route.team;
+      }
+    }
+    if (effectiveTeamInput !== undefined) {
       if (api) {
-        const synthesized = synthesizeApiTeamRoster(input.team, api);
+        const synthesized = synthesizeApiTeamRoster(effectiveTeamInput, api);
         roster = synthesized.roster;
         team = synthesized.team;
       } else {
-        const synthesized = synthesizeCliTeamRoster(input.team, this.options.drivers);
+        const synthesized = synthesizeCliTeamRoster(effectiveTeamInput, this.options.drivers);
         cliRoster = synthesized.roster;
         team = synthesized.team;
       }
     }
     const { title, workspaceId } = input;
     const chat = this.store.create({ title, workspaceId, ...(api && roster ? { apiRoster: freezeApiRoster(roster, api.registry, api.context) } : {}),
-      ...(cliRoster ? { cliRoster } : {}), ...(team ? { team } : {}), ...(pipeline ? { pipeline } : {}) });
+      ...(cliRoster ? { cliRoster } : {}), ...(team ? { team } : {}), ...(sceneProfile ? { sceneProfile } : {}),
+      ...(fabelPlan ? { fabelPlan } : {}), ...(fabelKickoffContext ? { fabelKickoffContext } : {}), ...(pipeline ? { pipeline } : {}) });
     this.chats.set(chat.id, chat);
     return chat;
+  }
+  async createAsync(input: ChatCreateInput): Promise<ChatRecord> {
+    if (input.fabelOrchestrate && input.autoScenePrompt && !input.fabelPlan && input.team === undefined && input.pipeline === undefined) {
+      const orchestrated = await this.orchestrateFabel({
+        prompt: input.autoScenePrompt,
+        createChat: true,
+        title: input.title,
+        workspaceId: input.workspaceId,
+      });
+      return orchestrated.chat!;
+    }
+    return this.create(input);
   }
   subscribe(id: string, fn: (event: ChatEvent) => void) { this.get(id); const set = this.listeners.get(id) ?? new Set(); set.add(fn); this.listeners.set(id, set); return () => { set.delete(fn); if (!set.size) this.listeners.delete(id); }; }
   private eventInput(type: string, data: unknown, task?: AgentTask, invocation?: Invocation): PipelineMirrorEventInput {
@@ -449,6 +870,181 @@ export class ChatRuntime {
     this.acceptMessage(chat, message);
     this.emit(chat, 'message', message); this.schedule(); return { chat, message };
   }
+  private recordSyntheticTurn(chat: ChatRecord, options: {
+    displayText: string;
+    clientMessageId: string;
+    attachmentIds?: string[];
+    taskRole: ChatRole;
+    taskStatus: 'completed' | 'cancelled';
+    assistantText: string;
+    errorCode?: string;
+    error?: string;
+    turnMeta?: Partial<Omit<ChatTurn, 'id' | 'rootTaskId' | 'status' | 'createdAt' | 'completedAt'>>;
+  }): { chat: ChatRecord; message: ChatMessage; assistantMessage: ChatMessage; turn: ChatTurn } {
+    const attachmentIds = options.attachmentIds ?? [];
+    this.files.validateBinding(chat, attachmentIds);
+    const turnId = randomUUID();
+    const userMsg = this.store.appendMessage(chat, {
+      role: 'user', text: options.displayText, clientMessageId: options.clientMessageId, turnId, accepted: true,
+      ...(attachmentIds.length ? { attachmentIds } : {}),
+    });
+    this.files.bind(chat, attachmentIds, userMsg.id, false);
+    (chat.acceptedMessageIds ??= []).push(userMsg.id);
+    if (chat.title === '新聊天') chat.title = options.displayText.trim().slice(0, 40);
+    const now = time();
+    const task: AgentTask = {
+      id: randomUUID(), turnId, role: options.taskRole, goal: options.displayText, status: options.taskStatus,
+      createdAt: userMsg.createdAt, updatedAt: now, segment: 0, invocationIds: [], noProgressSegments: 0, mode: 'read',
+      ...(options.taskStatus === 'completed' ? { result: options.assistantText } : {}),
+      ...(options.errorCode ? { errorCode: options.errorCode } : {}),
+      ...(options.error ? { error: options.error } : {}),
+    };
+    chat.tasks.push(task);
+    const turn: ChatTurn = {
+      id: turnId, rootTaskId: task.id, status: options.taskStatus, createdAt: userMsg.createdAt, completedAt: now,
+      ...(options.turnMeta ?? {}),
+    };
+    chat.turns.push(turn);
+    this.emit(chat, 'message', userMsg, task);
+    this.emit(chat, 'task_updated', task, task);
+    const assistantMsg = this.store.appendMessage(chat, { role: 'assistant', text: options.assistantText, turnId, taskId: task.id });
+    this.emit(chat, 'message', assistantMsg, task);
+    return { chat, message: userMsg, assistantMessage: assistantMsg, turn };
+  }
+  async sendAsync(id: string, input: ChatSendAsyncInput): Promise<ChatSendAsyncResult> {
+    if (this.stopping) throw new HttpError(503, '工作台正在关闭');
+    const chat = this.get(id);
+    if (chat.blockedReason) throw new HttpError(409, chat.blockedReason);
+    if (this.options.requireCostConfirmation && input.confirmCost !== true) throw new HttpError(400, '发送会调用已登录的模型并消耗额度，请确认');
+    const text = rawUserTextZ.parse(input.text);
+    const clientMessageId = z.string().min(1).max(100).parse(input.clientMessageId);
+    const attachmentIds = input.attachmentIds ?? [];
+    this.files.validateBinding(chat, attachmentIds);
+    // Client idempotency runs before small-model guard or direct bot dispatch so retries never double-run.
+    for (let before: number | undefined;;) {
+      const page = this.store.messages(id, { before, limit: 50 });
+      const existing = page.items.find(m => m.clientMessageId === clientMessageId);
+      if (existing) {
+        if (existing.text !== text || JSON.stringify(existing.attachmentIds ?? []) !== JSON.stringify(attachmentIds)) throw new HttpError(409, '相同消息身份对应不同内容');
+        const existingTurn = existing.turnId ? chat.turns.find(t => t.id === existing.turnId) : undefined;
+        if (existingTurn && (existingTurn.directBot || existingTurn.guardOutcome)) {
+          const assistantMessage = page.items.find(m => m.role === 'assistant' && m.turnId === existingTurn.id);
+          return { chat, message: existing, ...(assistantMessage ? { assistantMessage } : {}), turn: existingTurn };
+        }
+        this.acceptMessage(chat, existing);
+        this.schedule();
+        return { chat, message: existing, ...(existingTurn ? { turn: existingTurn } : {}) };
+      }
+      if (!page.nextBefore) break;
+      before = page.nextBefore;
+    }
+    const prefixed = parseDirectBotPrefix(text);
+    const targetBot: BotId | undefined = input.directBot ?? prefixed?.botId;
+    if (targetBot) {
+      const botPrompt = (prefixed && prefixed.botId === targetBot ? prefixed.prompt : text).trim();
+      if (!botPrompt) throw new HttpError(400, `请输入要发送给 @${targetBot} 的问题内容`);
+      const manager = this.options.bots;
+      const baseFallback = manager ? undefined : this.extensionSettings().bots?.[targetBot];
+      const effectiveOverride = {
+        ...(baseFallback ?? {}),
+        ...(input.autoDeployIfStopped !== undefined ? { autoDeployIfStopped: input.autoDeployIfStopped } : {}),
+      };
+      let botResult: BotDirectMessageResult;
+      try {
+        botResult = await sendBotDirectMessage({
+          botId: targetBot,
+          message: botPrompt,
+          sessionId: `chat:${chat.id}:${targetBot}`,
+          deployer: manager,
+          config: Object.keys(effectiveOverride).length ? effectiveOverride : undefined,
+        });
+      } catch (error) {
+        if (error instanceof BotClientError) throw new HttpError(error.statusCode, error.message);
+        throw error;
+      }
+      const recorded = this.recordSyntheticTurn(chat, {
+        displayText: text,
+        clientMessageId,
+        attachmentIds,
+        taskRole: targetBot,
+        taskStatus: 'completed',
+        assistantText: botResult.content,
+        turnMeta: { directBot: targetBot, directBotModel: botResult.model, directBotLatencyMs: botResult.latencyMs },
+      });
+      return { ...recorded, botResult };
+    }
+    if (Boolean(chat.apiRoster) !== Boolean(this.options.api)) throw new HttpError(409, '请切换到该聊天创建时使用的驱动模式再继续');
+    const guardCfg = !input.bypassSmallModelGuard && !chat.pipeline ? this.resolvedSmallModelGuardConfig(input.smallModelGuard) : undefined;
+    if (guardCfg?.enabled) {
+      const registry = this.modelRegistry();
+      const sceneHint = chat.sceneProfile?.scene ?? (input.autoSceneRoute || this.resolvedSceneRoutingConfig().enabled
+        ? resolveSceneRoute(text, registry, this.resolvedSceneRoutingConfig()).scene : undefined);
+      const modelSpec = selectSmallModelSpec(registry, guardCfg.model);
+      const provider = modelSpec ? this.resolveLiveProvider(modelSpec) : undefined;
+      const candidates = this.turnCandidatesForChat(chat);
+      const inspect = this.options.smallModelGuard
+        ? this.options.smallModelGuard.inspectIncomingTurn({
+            text, candidates, hasAttachments: attachmentIds.length > 0,
+            explicitTeamOrBot: Boolean(chat.team || chat.pipeline || input.fabelOrchestrate),
+            sceneHint, config: guardCfg, ...(provider ? { provider } : {}), ...(modelSpec ? { modelSpec } : {}),
+          })
+        : inspectIncomingTurn({
+            text, candidates, hasAttachments: attachmentIds.length > 0,
+            explicitTeamOrBot: Boolean(chat.team || chat.pipeline || input.fabelOrchestrate),
+            sceneHint, config: guardCfg, ...(provider ? { provider } : {}), ...(modelSpec ? { modelSpec } : {}),
+          });
+      const inspection = await inspect;
+      if (inspection.outcome === 'cancel_duplicate') {
+        const d = inspection.decision;
+        const guardModel = d.modelUsed ?? modelSpec?.id ?? guardCfg.model;
+        const explanation = `小模型（${guardModel}）已自动取消重复/相似问题（相似度 ${(d.similarity * 100).toFixed(0)}%）：${d.reason}${d.matchedId ? `（匹配轮次 ${d.matchedId}）` : ''}。如需强制重新执行，请选择“忽略去重并发送”。`;
+        const recorded = this.recordSyntheticTurn(chat, {
+          displayText: text, clientMessageId, attachmentIds,
+          taskRole: this.rootRole(chat), taskStatus: 'cancelled', assistantText: explanation,
+          errorCode: 'DUPLICATE_CANCELLED', error: d.reason,
+          turnMeta: { guardOutcome: 'cancel_duplicate', guardReason: d.reason, ...(d.matchedId ? { guardMatchedId: d.matchedId } : {}), guardModel },
+        });
+        this.emit(chat, 'guard_decision', { outcome: 'cancel_duplicate', ...d, guardModel }, undefined);
+        return { ...recorded, guard: inspection };
+      }
+      if (inspection.outcome === 'direct_answer') {
+        const d = inspection.decision;
+        const guardModel = d.modelUsed ?? modelSpec?.id ?? guardCfg.model;
+        const recorded = this.recordSyntheticTurn(chat, {
+          displayText: text, clientMessageId, attachmentIds,
+          taskRole: this.rootRole(chat), taskStatus: 'completed', assistantText: d.answer ?? '',
+          turnMeta: { guardOutcome: 'direct_answer', guardReason: d.reason, guardModel },
+        });
+        this.emit(chat, 'guard_decision', { outcome: 'direct_answer', ...d, guardModel }, undefined);
+        return { ...recorded, guard: inspection };
+      }
+    }
+    if (chat.turns.length === 0 && !chat.team && !chat.pipeline) {
+      if (input.fabelOrchestrate && !chat.fabelPlan) {
+        const orchestrated = await this.orchestrateFabel({ prompt: text, chatId: chat.id, applyToChat: true });
+        if (this.options.api) {
+          const synthesized = synthesizeApiTeamRoster(orchestrated.team, this.options.api);
+          chat.apiRoster = freezeApiRoster(synthesized.roster, this.options.api.registry, this.options.api.context);
+          chat.team = synthesized.team;
+          this.store.save(chat);
+        }
+      } else if (input.autoSceneRoute && !chat.sceneProfile) {
+        const route = resolveSceneRoute(input.autoScenePrompt ?? text, this.modelRegistry(), this.resolvedSceneRoutingConfig());
+        if (route.matched) {
+          chat.sceneProfile = sceneRouteToProfile(route);
+          if (this.options.api) {
+            const synthesized = synthesizeApiTeamRoster(route.team, this.options.api);
+            chat.apiRoster = freezeApiRoster(synthesized.roster, this.options.api.registry, this.options.api.context);
+            chat.team = synthesized.team;
+          }
+          this.store.save(chat);
+        }
+      }
+    }
+    const sent = this.send(id, { text, clientMessageId, confirmCost: input.confirmCost, attachmentIds });
+    const latestTurn = sent.message.turnId ? sent.chat.turns.find(t => t.id === sent.message.turnId) : undefined;
+    return { ...sent, ...(latestTurn ? { turn: latestTurn } : {}) };
+  }
   private acceptMessage(chat: ChatRecord, message: ChatMessage) {
     if (message.role !== 'user' || !message.turnId) throw new HttpError(409, '消息缺少可恢复的轮次身份');
     if (chat.acceptedMessageIds?.includes(message.id)) return;
@@ -464,7 +1060,11 @@ export class ChatRuntime {
       const rootSeat = resolveSeat(chatRoster(chat), this.rootRole(chat), chat.apiRoster ? 'architecture' : undefined);
       const rootMode: AgentTask['mode'] = chat.workspaceId && rootSeat?.can.writeMain ? 'edit' : 'read';
       root = this.newTask(chat, this.rootRole(chat), message.text, message.turnId, undefined, rootMode);
-      chat.turns.push({ id: message.turnId, rootTaskId: root.id, status: 'queued', createdAt: message.createdAt });
+      chat.turns.push({
+        id: message.turnId, rootTaskId: root.id, status: 'queued', createdAt: message.createdAt,
+        ...(chat.sceneProfile ? { sceneProfileId: chat.sceneProfile.profileId } : {}),
+        ...(chat.fabelPlan ? { fabelPlanSummary: chat.fabelPlan.summary } : {}),
+      });
       if (chat.pipeline && !chat.pipeline.architectureTaskId && chat.pipeline.stage === 'architecture') {
         chat.pipeline.architectureTaskId = root.id;
         chat.pipeline.revisionStartedAt = time();
@@ -2034,6 +2634,66 @@ export class ChatRuntime {
     return { ...json({ ...JSON.parse(text), receiptRef: job.receiptRef }), processExitConfirmed: result.exitConfirmed };
   }
 
+  private async partitionDuplicateSubtasks<T extends { goal: string; mode: AgentTask['mode']; role?: string }>(
+    chat: ChatRecord,
+    parent: AgentTask,
+    invocation: Invocation,
+    items: readonly T[],
+    signal: AbortSignal,
+    defaultRole?: string,
+  ): Promise<{ allowed: T[]; cancelled: Array<{ taskId: string; role: string; status: 'cancelled'; cancelled_duplicate: true; matchedTaskId?: string; similarity: number; reason: string }> }> {
+    const guardCfg = this.resolvedSmallModelGuardConfig();
+    if (!guardCfg?.enabled || !guardCfg.dedupEnabled || !guardCfg.dedupCheckSubtasks) {
+      return { allowed: [...items], cancelled: [] };
+    }
+    const registry = this.modelRegistry();
+    const modelSpec = selectSmallModelSpec(registry, guardCfg.model);
+    const provider = modelSpec ? this.resolveLiveProvider(modelSpec) : undefined;
+    const existingSubtasks: SubtaskCandidate[] = chat.tasks
+      .filter(candidate => Boolean(candidate.parentTaskId) && (candidate.parentTaskId === parent.id || candidate.turnId === parent.turnId))
+      .map(candidate => {
+        const createdAt = Date.parse(candidate.createdAt);
+        return {
+          id: candidate.id, goal: candidate.goal, status: candidate.status, role: candidate.role, mode: candidate.mode,
+          ...(Number.isFinite(createdAt) ? { createdAt } : {}),
+        };
+      });
+    const allowed: T[] = [];
+    const cancelled: Array<{ taskId: string; role: string; status: 'cancelled'; cancelled_duplicate: true; matchedTaskId?: string; similarity: number; reason: string }> = [];
+    for (const item of items) {
+      const role = item.role ?? defaultRole ?? 'worker';
+      const decision = await (this.options.smallModelGuard
+        ? this.options.smallModelGuard.evaluateSubtaskDuplicate({
+            goal: item.goal, role, mode: item.mode, existingSubtasks,
+            config: guardCfg, ...(provider ? { provider } : {}), ...(modelSpec ? { modelSpec } : {}), signal,
+          })
+        : evaluateSubtaskDuplicate({
+            goal: item.goal, role, mode: item.mode, existingSubtasks,
+            config: guardCfg, ...(provider ? { provider } : {}), ...(modelSpec ? { modelSpec } : {}), signal,
+          }));
+      if (decision.isDuplicate && decision.action === 'cancel') {
+        const duplicateTask = this.newTask(chat, role, item.goal, parent.turnId, parent, item.mode, parent.phase);
+        duplicateTask.status = 'cancelled';
+        duplicateTask.errorCode = 'DUPLICATE_CANCELLED';
+        duplicateTask.error = decision.reason;
+        duplicateTask.disposition = 'rejected';
+        this.update(chat, duplicateTask);
+        this.emit(chat, 'subtask_dedup_cancelled', {
+          taskId: duplicateTask.id, role, matchedTaskId: decision.matchedId, similarity: decision.similarity, reason: decision.reason,
+          decidedBy: decision.decidedBy, ...(decision.modelUsed ? { modelUsed: decision.modelUsed } : {}),
+        }, parent, invocation);
+        cancelled.push({
+          taskId: duplicateTask.id, role, status: 'cancelled', cancelled_duplicate: true,
+          ...(decision.matchedId ? { matchedTaskId: decision.matchedId } : {}),
+          similarity: decision.similarity, reason: decision.reason,
+        });
+      } else {
+        allowed.push(item);
+        existingSubtasks.push({ id: `pending-${allowed.length}`, goal: item.goal, status: 'queued', role, mode: item.mode, createdAt: Date.now() });
+      }
+    }
+    return { allowed, cancelled };
+  }
   private async dispatch(active: Active, name: string, raw: unknown, toolCallId: string): Promise<RuntimeToolReply> {
     const { chat, task, invocation } = active; const json = (data: unknown): ToolReply => ({ text: JSON.stringify(data), data });
     if (name === 'exec' && task.pipelineWork?.kind === 'product-review' && raw && typeof raw === 'object' && 'acceptanceId' in raw) {
@@ -2291,8 +2951,13 @@ export class ChatRuntime {
       if (name === 'worker_submit') {
         const input = workerSubmitSchema.parse(raw);
         this.assertApiDispatch(chat, task, input.tasks, this.apiSettings.scheduler.workerMaxItemsPerCall);
-        const children = this.enqueuePool(chat, task, input.pool, input.tasks);
-        return json({ total: children.length, taskIds: children.map(child => child.id) });
+        const dedup = await this.partitionDuplicateSubtasks(chat, task, invocation, input.tasks, active.toolController.signal, input.pool);
+        const children = dedup.allowed.length ? this.enqueuePool(chat, task, input.pool, dedup.allowed) : [];
+        return json({
+          total: children.length,
+          taskIds: children.map(child => child.id),
+          ...(dedup.cancelled.length ? { cancelledDuplicates: dedup.cancelled } : {}),
+        });
       }
       const input = fanoutSubmitSchema.parse(raw);
       const items = fanoutGoals(input);
@@ -2374,7 +3039,10 @@ export class ChatRuntime {
         }
         if (task.executionReviewAttempts?.some(attempt => attempt.contractHash === view!.contractHash && attempt.evidenceHash === view!.evidenceHash)) return this.executionFeedback('EXECUTION_REVIEW_ATTEMPT_BLOCKED', ['相同契约和证据已送审；保留原结论，不能原样重跑']);
       }
-      const children = items.map(i => {
+      const dedup = review
+        ? { allowed: items, cancelled: [] }
+        : await this.partitionDuplicateSubtasks(chat, task, invocation, items, active.toolController.signal);
+      const children = dedup.allowed.map(i => {
         const child = this.newTask(chat, i.role, i.goal, task.turnId, task, i.mode, i.phase); if (i.profileId) child.profileId = i.profileId;
         if (review && view) {
           child.executionReviewOfTaskId = task.id; task.executionReviewRequired = true;
@@ -2383,8 +3051,15 @@ export class ChatRuntime {
         }
         return child;
       });
-      latchExecutionReview(chat, task);
-      children.forEach(t => this.update(chat, t)); this.schedule(); return json(children.map(t => ({ taskId: t.id, role: t.role, status: t.status })));
+      if (children.length) {
+        latchExecutionReview(chat, task);
+        children.forEach(t => this.update(chat, t));
+        this.schedule();
+      }
+      return json([
+        ...children.map(t => ({ taskId: t.id, role: t.role, status: t.status })),
+        ...dedup.cancelled,
+      ]);
     }
     if (name === 'grok_collect' || name === 'task_collect') {
       if (name === 'task_collect' && chat.apiRoster) {
@@ -2845,7 +3520,10 @@ export class ChatRuntime {
     const pending = [...this.finishing];
     let timer: NodeJS.Timeout | undefined;
     try { await Promise.race([Promise.all(pending), new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error('聊天模型进程尚未确认退出')), timeoutMs); })]); }
-    finally { if (timer) clearTimeout(timer); }
+    finally {
+      if (timer) clearTimeout(timer);
+      await Promise.allSettled([this.options.bots?.dispose(), this.options.capabilities?.close?.()]);
+    }
     if ([...this.chats.values()].some(c => c.invocations.some(i => i.status === 'exit_unknown') || c.unsafeProcesses?.length)) throw new Error('存在未确认退出的聊天调用或测试进程');
   }
 }

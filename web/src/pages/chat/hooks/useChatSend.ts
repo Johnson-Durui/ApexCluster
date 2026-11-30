@@ -1,11 +1,21 @@
 // Composer state and the send path: the per-chat draft (sessionStorage), pending uploads (uploaded at send time),
 // cost confirmation, run mode for a new chat, create → upload → send, and the steering acknowledgement.
 import { useCallback, useEffect, useMemo, useRef, useState, type Dispatch } from 'react';
-import { chatApi, type ChatAttachment, type ChatMessage, type ChatRecord, type ChatTeamConfiguration } from '../../../lib/chat-api';
+import {
+  chatApi,
+  type ChatAttachment,
+  type ChatMessage,
+  type ChatRecord,
+  type ChatTeamConfiguration,
+  type CreateChatPayload,
+  type FabelOrchestrateResponse,
+  type SendMessageOptions,
+} from '../../../lib/chat-api';
 import { FIXED_DEMO_PROMPT, isFixedDemoId, isFixedDemoPrompt } from '../../../lib/fixed-demo';
 import { isSteeringAcknowledgement, type ChatAction } from '../chatModel';
 import { persistCostConfirmed, readCostConfirmed, revokeCostConfirmation } from '../composer/costConfirm';
 import type { PendingUpload } from '../composer/Composer';
+import { detectMentionBot, type SmartRouteTarget } from '../composer/SmartRouteControls';
 import { DEFAULT_TEAM_DRAFT, parseTeamDraft, seedLeadIfEmpty, validateTeamDraft, type TeamDraft } from '../composer/teamConfig';
 import { explain } from './explain';
 
@@ -29,7 +39,20 @@ async function fileBase64(file: File): Promise<string> {
   return data.slice(data.indexOf(',') + 1);
 }
 
-type Draft = { text: string; clientMessageId: string; error: string; workspaceId: string; mode: 'normal' | 'pipeline'; preset: string; auto: boolean; team: TeamDraft };
+type Draft = {
+  text: string;
+  clientMessageId: string;
+  error: string;
+  workspaceId: string;
+  mode: 'normal' | 'pipeline';
+  preset: string;
+  auto: boolean;
+  team: TeamDraft;
+  smartTarget: SmartRouteTarget;
+};
+function parseSmartTarget(value: unknown): SmartRouteTarget {
+  return value === 'fabel' || value === 'grokbot' || value === 'muse' ? value : 'auto';
+}
 function readDraft(chatId: string): Draft {
   try {
     const value = JSON.parse(sessionStorage.getItem(draftKey(chatId)) ?? '{}') as Record<string, unknown>;
@@ -42,8 +65,9 @@ function readDraft(chatId: string): Draft {
       preset: typeof value.preset === 'string' ? value.preset : '',
       auto: value.auto === true,
       team: parseTeamDraft(value.team),
+      smartTarget: parseSmartTarget(value.smartTarget),
     };
-  } catch { return { text: '', clientMessageId: newId(), error: '', workspaceId: '', mode: 'normal', preset: '', auto: false, team: { ...DEFAULT_TEAM_DRAFT, members: [] } }; }
+  } catch { return { text: '', clientMessageId: newId(), error: '', workspaceId: '', mode: 'normal', preset: '', auto: false, team: { ...DEFAULT_TEAM_DRAFT, members: [] }, smartTarget: 'auto' }; }
 }
 function writeSession(key: string, value: string | null) {
   try { if (value === null) sessionStorage.removeItem(key); else sessionStorage.setItem(key, value); } catch { /* drafts are a convenience */ }
@@ -66,6 +90,47 @@ export interface SendOptions {
   startDemo(): Promise<void>;
 }
 
+export function buildCreateChatPayload(args: {
+  title: string;
+  workspaceId?: string;
+  trimmedText: string;
+  directBot?: 'grokbot' | 'muse';
+  useFabel: boolean;
+  activeFabel: FabelOrchestrateResponse | null;
+  driverMode?: 'api' | 'cli';
+  mode: 'normal' | 'pipeline';
+  preset: string;
+  auto: boolean;
+  teamPayload?: CreateChatPayload['team'];
+  useAutoScene: boolean;
+}): CreateChatPayload {
+  const createBody: CreateChatPayload = {
+    title: args.title,
+    workspaceId: args.workspaceId || undefined,
+  };
+  if (args.directBot) {
+    createBody.directBot = args.directBot;
+  } else if (args.useFabel) {
+    createBody.fabelOrchestrate = true;
+    if (args.trimmedText) createBody.autoScenePrompt = args.trimmedText;
+    if (args.activeFabel) {
+      createBody.fabelPlan = args.activeFabel.plan;
+      // Only attach Fabel's API-model team when not running in CLI driver mode; CLI mode rejects API model IDs.
+      if (args.driverMode !== 'cli') {
+        createBody.team = args.activeFabel.team;
+      }
+    }
+  } else if (args.mode === 'pipeline') {
+    createBody.pipeline = { preset: args.preset, auto: args.auto };
+  } else if (args.teamPayload) {
+    createBody.team = args.teamPayload;
+  } else if (args.useAutoScene && args.trimmedText) {
+    createBody.autoSceneRoute = true;
+    createBody.autoScenePrompt = args.trimmedText;
+  }
+  return createBody;
+}
+
 export function useChatSend(options: SendOptions) {
   const { chat, fresh, ready, dispatch, workspace, teamConfiguration } = options;
   const [input, setInput] = useState('');
@@ -78,6 +143,8 @@ export function useChatSend(options: SendOptions) {
   const [preset, setPreset] = useState('');
   const [auto, setAuto] = useState(false);
   const [teamDraft, setTeamDraft] = useState<TeamDraft>(() => ({ ...DEFAULT_TEAM_DRAFT, members: [] }));
+  const [smartTarget, setSmartTarget] = useState<SmartRouteTarget>('auto');
+  const [fabelPreview, setFabelPreview] = useState<FabelOrchestrateResponse | null>(null);
   const [steeringAck, setSteeringAck] = useState(false);
   const clientMessageId = useRef<string>(newId());
   const created = useRef('');
@@ -96,7 +163,11 @@ export function useChatSend(options: SendOptions) {
       if (draft.workspaceId) opts.current.setWorkspace(draft.workspaceId);
       setMode(draft.mode); setPreset(draft.preset); setAuto(draft.auto);
       setTeamDraft(seedLeadIfEmpty(draft.team, opts.current.teamConfiguration));
+      setSmartTarget(draft.smartTarget);
+    } else {
+      setSmartTarget(draft.smartTarget);
     }
+    setFabelPreview(null);
   }, [slot, ready]);
 
   useEffect(() => {
@@ -124,8 +195,9 @@ export function useChatSend(options: SendOptions) {
       preset: fresh && mode === 'pipeline' ? preset : undefined,
       auto: fresh && mode === 'pipeline' ? auto : undefined,
       team: fresh && teamDraft.mode === 'custom' ? teamDraft : undefined,
+      smartTarget: smartTarget !== 'auto' ? smartTarget : undefined,
     }));
-  }, [slot, ready, fresh, input, draftError, workspace, mode, preset, auto, teamDraft]);
+  }, [slot, ready, fresh, input, draftError, workspace, mode, preset, auto, teamDraft, smartTarget]);
 
   const addFiles = useCallback((files: File[]) => {
     setPending(current => {
@@ -161,7 +233,7 @@ export function useChatSend(options: SendOptions) {
     setPending(current => current.filter(candidate => candidate.id !== item.id));
   }
 
-  async function send() {
+  async function send(override?: { fabelOverride?: FabelOrchestrateResponse; bypassSmallModelGuard?: boolean }) {
     const text = input;
     const { messages, workspaceBusy } = opts.current;
     if ((!text.trim() && !pending.length) || sending || workspaceBusy) return;
@@ -172,9 +244,17 @@ export function useChatSend(options: SendOptions) {
     }
     if (isFixedDemoId(chat?.id)) { setError('此会话是固定演示，请点击“重新演示”，或新建聊天处理其他需求。'); return; }
     if (!costConfirmed) { setError('首次发送前，请明确确认本会话会消耗模型额度。'); return; }
-    if ((fresh || !chat) && mode === 'pipeline' && !workspace) { setError('流水线需要先授权一个项目目录。'); return; }
-    if ((fresh || !chat) && mode === 'pipeline' && !preset) { setError('请选择一个可用的流水线预设。'); return; }
-    if ((fresh || !chat) && mode === 'normal' && teamDraft.mode === 'custom' && !teamValidation.valid) {
+    const mentionBot = detectMentionBot(text);
+    const directBot = smartTarget === 'grokbot' || smartTarget === 'muse' ? smartTarget : mentionBot ?? undefined;
+    const activeFabel = !directBot ? (override?.fabelOverride ?? fabelPreview) : null;
+    const useFabel = !directBot && (smartTarget === 'fabel' || Boolean(activeFabel));
+    const useAutoScene = !directBot && !useFabel && smartTarget === 'auto' && mode === 'normal' && teamDraft.mode !== 'custom';
+
+    if ((fresh || !chat) && mode === 'pipeline' && !directBot && !useFabel) {
+      if (!workspace) { setError('流水线需要先授权一个项目目录。'); return; }
+      if (!preset) { setError('请选择一个可用的流水线预设。'); return; }
+    }
+    if ((fresh || !chat) && mode === 'normal' && !directBot && !useFabel && teamDraft.mode === 'custom' && !teamValidation.valid) {
       setError(teamValidation.error || '请完善自定义协作团队配置。');
       return;
     }
@@ -184,12 +264,22 @@ export function useChatSend(options: SendOptions) {
     setSending(true); setError(''); setDraftError('');
     let createdId = '';
     try {
-      const title = text.trim().split(/\r?\n/)[0].slice(0, 40) || pending[0]?.file.name || '附件任务';
-      const createBody = {
+      const trimmedText = text.trim();
+      const title = trimmedText.split(/\r?\n/)[0]?.slice(0, 40) || pending[0]?.file.name || '附件任务';
+      const createBody = buildCreateChatPayload({
         title,
         workspaceId: workspace || undefined,
-        ...(mode === 'pipeline' ? { pipeline: { preset, auto } } : teamValidation.payload ? { team: teamValidation.payload } : {}),
-      };
+        trimmedText,
+        directBot,
+        useFabel,
+        activeFabel,
+        driverMode: opts.current.teamConfiguration?.driverMode,
+        mode,
+        preset,
+        auto,
+        teamPayload: teamValidation.payload,
+        useAutoScene,
+      });
       const target = !fresh && chat ? chat : await chatApi.create(createBody);
       if (fresh || !chat) {
         createdId = target.id;
@@ -201,11 +291,36 @@ export function useChatSend(options: SendOptions) {
       }
       const uploaded = await Promise.all(pending.map(item => uploadOne(target.id, item)));
       if (uploaded.some(item => !item)) throw new Error('部分附件上传失败。可在输入框上方重试后再次发送。');
-      const result = await chatApi.send(target.id, text.trim() ? text : '请处理这些附件。', clientMessageId.current, true, uploaded.map(item => item!.id));
+      const sendOptions: SendMessageOptions = {};
+      if (directBot) {
+        sendOptions.directBot = directBot;
+        sendOptions.autoDeployIfStopped = true;
+      } else if (useFabel) {
+        sendOptions.fabelOrchestrate = true;
+      } else if (useAutoScene && trimmedText) {
+        sendOptions.autoSceneRoute = true;
+      }
+      if (override?.bypassSmallModelGuard) sendOptions.bypassSmallModelGuard = true;
+      const hasOptions = Object.keys(sendOptions).length > 0;
+      const result = await chatApi.send(
+        target.id,
+        trimmedText ? text : '请处理这些附件。',
+        clientMessageId.current,
+        true,
+        uploaded.map(item => item!.id),
+        hasOptions ? sendOptions : undefined,
+      );
       dispatch({ type: 'chat', chat: result.chat });
       dispatch({ type: 'message', message: result.message });
+      if (result.assistantMessage) dispatch({ type: 'message', message: result.assistantMessage });
+      if (result.messages?.length) {
+        for (const extraMessage of result.messages) dispatch({ type: 'message', message: extraMessage });
+      }
+      if (!createdId && (result.turn?.directBot || result.turn?.guardOutcome === 'direct_answer' || result.turn?.guardOutcome === 'cancel_duplicate') && !result.assistantMessage && !result.messages?.length) {
+        void chatApi.get(target.id).then(snapshot => dispatch({ type: 'snapshot', snapshot })).catch(() => undefined);
+      }
       if (isSteeringAcknowledgement(requestChat, messages, result.chat.id, result.message)) setSteeringAck(true);
-      setInput(''); setPending([]); writeSession(draftKey(target.id), null); clientMessageId.current = newId();
+      setInput(''); setPending([]); setFabelPreview(null); writeSession(draftKey(target.id), null); clientMessageId.current = newId();
       window.dispatchEvent(new Event('workbench:chat-created'));
     } catch (cause) {
       const message = explain(cause, '发送失败，草稿已保留');
@@ -220,12 +335,38 @@ export function useChatSend(options: SendOptions) {
     }
   }
 
+  async function retryBypassGuard(text: string) {
+    const target = chat;
+    if (!target || !text.trim() || sending) return;
+    if (isFixedDemoId(target.id)) return;
+    setSending(true); setError('');
+    try {
+      const result = await chatApi.send(target.id, text, newId(), true, undefined, { bypassSmallModelGuard: true });
+      dispatch({ type: 'chat', chat: result.chat });
+      dispatch({ type: 'message', message: result.message });
+      if (result.assistantMessage) dispatch({ type: 'message', message: result.assistantMessage });
+      if (result.messages?.length) {
+        for (const extraMessage of result.messages) dispatch({ type: 'message', message: extraMessage });
+      }
+    } catch (cause) {
+      setError(explain(cause, '忽略去重重试失败'));
+    } finally {
+      setSending(false);
+    }
+  }
+
+  const launchFabelPlan = (preview: FabelOrchestrateResponse) => {
+    setFabelPreview(preview);
+    void send({ fabelOverride: preview });
+  };
+
   const confirmCost = (checked: boolean) => setCostConfirmed(checked);
   const revokeCost = () => { revokeCostConfirmation(); setCostConfirmed(false); };
   return {
-    input, setInput, error, setError, sending, setSending, pending, addFiles, retryUpload, removeUpload, send,
+    input, setInput, error, setError, sending, setSending, pending, addFiles, retryUpload, removeUpload, send, retryBypassGuard,
     costConfirmed, confirmCost, revokeCost, mode, setMode, preset, setPreset, auto, setAuto, teamDraft, setTeamDraft, teamValidation, steeringAck,
-    resetDraft: () => { setInput(''); setPending([]); setTeamDraft({ ...DEFAULT_TEAM_DRAFT, members: [] }); writeSession(draftKey('new'), null); clientMessageId.current = newId(); },
+    smartTarget, setSmartTarget, fabelPreview, setFabelPreview, launchFabelPlan,
+    resetDraft: () => { setInput(''); setPending([]); setFabelPreview(null); setSmartTarget('auto'); setTeamDraft({ ...DEFAULT_TEAM_DRAFT, members: [] }); writeSession(draftKey('new'), null); clientMessageId.current = newId(); },
     newMessageId: newId,
   };
 }

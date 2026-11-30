@@ -6,6 +6,291 @@ export type TaskStatus = 'queued' | 'running' | 'waiting_user' | 'waiting_childr
 export type InvocationStatus = 'running' | 'exited' | 'exit_unknown';
 export type DelegationMode = 'proactive' | 'explicit' | 'none';
 export type TeamMemberRole = 'collaborator' | 'writer' | 'reviewer';
+export type EffortLevel = 'none' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | 'max';
+export type ChatScene = 'design' | 'academic' | 'general';
+export type DesignSceneSubtype = 'ppt' | 'web' | 'software' | 'visual';
+export type AcademicSceneSubtype = 'paper' | 'literature' | 'review' | 'stats' | 'latex';
+export type ChatSceneSubtype = DesignSceneSubtype | AcademicSceneSubtype;
+export type GuardOutcome = 'cancel_duplicate' | 'direct_answer' | 'proceed';
+export type BotId = 'grokbot' | 'muse';
+export type BotDeployMode = 'auto' | 'docker' | 'local';
+export type BotRuntimeMode = 'docker' | 'local' | 'external' | 'stopped';
+export type BuiltinSkillCategory = 'design' | 'academic' | 'orchestration' | 'engineering' | 'research' | 'delivery';
+export type BuiltinSkillScene = 'design' | 'academic' | 'fabel' | 'general';
+
+export interface SceneRoutingConfig {
+  enabled: boolean;
+  claudeDesignModel: string;
+  claudeDesignBaseUrl?: string;
+  astraScienceModel: string;
+  astraScienceEffort: EffortLevel;
+  claudeScienceModel: string;
+  claudeScienceBaseUrl?: string;
+}
+
+export interface FabelOrchestratorConfig {
+  enabled: boolean;
+  model: string;
+  effort: EffortLevel;
+  maxOutputTokens: number;
+  timeoutMs: number;
+  fallbackToHeuristic: boolean;
+  sceneRouting?: SceneRoutingConfig;
+}
+
+export interface FabelAgentSpec {
+  model: string;
+  label: string;
+  effort?: EffortLevel;
+  role: 'lead' | 'collaborator' | 'writer' | 'reviewer';
+  responsibility: string;
+}
+
+export interface FabelWorkflowStep {
+  id: string;
+  title: string;
+  owner: string;
+  mode: 'read' | 'edit' | 'verify';
+  dependsOn: string[];
+  deliverable: string;
+}
+
+export interface FabelWorkflowPlan {
+  summary: string;
+  scene: ChatScene;
+  delegation: DelegationMode;
+  allowLeadWrite: boolean;
+  requireAcceptanceReview: boolean;
+  lead: FabelAgentSpec;
+  members: FabelAgentSpec[];
+  steps: FabelWorkflowStep[];
+  recommendedSkills: string[];
+}
+
+export interface SmallModelGuardConfig {
+  enabled: boolean;
+  model: string;
+  dedupEnabled: boolean;
+  dedupThreshold: number;
+  dedupWindowMs: number;
+  dedupCheckSubtasks: boolean;
+  trivialFastPathEnabled: boolean;
+  maxTrivialChars: number;
+  useLlmWhenAvailable: boolean;
+  heuristicFallback: boolean;
+}
+
+export interface BotServiceConfig {
+  id: BotId;
+  name: string;
+  enabled: boolean;
+  mode: BotDeployMode;
+  host: string;
+  port: number;
+  endpoint?: string;
+  model: string;
+  upstreamBaseUrl: string;
+  apiKeyEnv: string;
+  fallbackApiKeyEnvs: string[];
+  autoDeployIfStopped: boolean;
+  mockMode: boolean;
+  timeoutMs: number;
+}
+
+export type BotsConfig = Record<BotId, BotServiceConfig>;
+
+export interface BuiltinSkillsConfig {
+  enabled: boolean;
+  disabledIds: string[];
+}
+
+export interface ChatSceneProfile {
+  scene: ChatScene | string;
+  subtype?: ChatSceneSubtype | string;
+  profileId: string;
+  displayName: string;
+  aliases?: string[];
+  recommendedSkills: string[];
+}
+
+export interface SceneClassification {
+  scene: ChatScene;
+  subtype?: ChatSceneSubtype;
+  confidence: number;
+  score: number;
+  matchedSignals: string[];
+  reason: string;
+}
+
+export interface SceneRoutePreview {
+  matched: boolean;
+  scene: ChatScene;
+  subtype?: ChatSceneSubtype;
+  profileId?: string;
+  displayName?: string;
+  alias?: string;
+  aliases?: string[];
+  recommendedSkills?: string[];
+  team?: ChatTeamInput;
+  classification: SceneClassification;
+}
+
+export interface DuplicateDecision {
+  isDuplicate: boolean;
+  action: 'cancel' | 'allow';
+  similarity: number;
+  matchedId?: string;
+  matchedText?: string;
+  reason: string;
+  decidedBy: 'exact' | 'heuristic' | 'small-model';
+  modelUsed?: string;
+}
+
+export interface TrivialTopicDecision {
+  isTrivial: boolean;
+  action: 'direct_answer' | 'escalate';
+  answer?: string;
+  category?: 'greeting' | 'chitchat' | 'filler' | 'simple_qa' | 'acknowledgement';
+  reason: string;
+  decidedBy: 'heuristic' | 'small-model' | 'bypass';
+  modelUsed?: string;
+}
+
+export type IncomingTurnInspection =
+  | { outcome: 'cancel_duplicate'; decision: DuplicateDecision }
+  | { outcome: 'direct_answer'; decision: TrivialTopicDecision }
+  | { outcome: 'proceed'; reason: string };
+
+export interface ChatRoutePreviewRequest {
+  prompt: string;
+  chatId?: string;
+  hasAttachments?: boolean;
+  explicitTeamOrBot?: boolean;
+}
+
+export interface ChatRoutePreviewResponse {
+  scene: SceneRoutePreview;
+  guard: IncomingTurnInspection;
+  recommendedSkills: string[];
+}
+
+export interface FabelOrchestrateRequest {
+  prompt: string;
+  chatId?: string;
+  applyToChat?: boolean;
+  model?: string;
+  effort?: EffortLevel;
+  offline?: boolean;
+  createChat?: boolean;
+  title?: string;
+  workspaceId?: string;
+}
+
+export interface FabelOrchestrateResponse {
+  plan: FabelWorkflowPlan;
+  team: ChatTeamInput;
+  kickoffContext: string;
+  source: 'fabel-llm' | 'heuristic';
+  scene: ChatScene;
+  subtype?: ChatSceneSubtype;
+  orchestratorModel?: string;
+  orchestratorEffort?: EffortLevel;
+  recommendedSkills?: string[];
+  fallbackReason?: string;
+  chat?: ChatRecord;
+}
+
+export interface BotStatusSnapshot {
+  id: BotId;
+  name: string;
+  running: boolean;
+  healthy: boolean;
+  mode: BotRuntimeMode;
+  endpoint: string;
+  model: string;
+  upstreamConfigured: boolean;
+  upstreamBaseUrl: string;
+  serviceMode?: 'mock' | 'upstream';
+  pid?: number;
+  uptimeSec?: number;
+  lastError?: string;
+  updatedAt: string;
+}
+
+export interface BotsStatusResponse {
+  bots: BotStatusSnapshot[];
+  config: BotsConfig;
+}
+
+export interface BotDeployRequest {
+  mode?: BotDeployMode;
+  port?: number;
+  upstreamBaseUrl?: string;
+  model?: string;
+  mockMode?: boolean;
+}
+
+export interface BotChatMessage {
+  role: 'system' | 'user' | 'assistant';
+  content: string;
+}
+
+export interface BotChatRequest {
+  message: string;
+  sessionId?: string;
+  chatId?: string;
+  history?: BotChatMessage[];
+  autoDeployIfStopped?: boolean;
+}
+
+export interface BotDirectMessageResult {
+  botId: BotId;
+  model: string;
+  content: string;
+  sessionId: string;
+  latencyMs: number;
+  usage?: { promptTokens?: number; completionTokens?: number; totalTokens?: number };
+  mode: 'mock' | 'upstream';
+  endpoint: string;
+}
+
+export interface BotChatResponse {
+  result: BotDirectMessageResult;
+  turn?: ChatTurn;
+  chat?: ChatRecord;
+  message?: ChatMessage;
+  assistantMessage?: ChatMessage;
+}
+
+export interface BuiltinSkillCatalogItem {
+  id: string;
+  name: string;
+  title: string;
+  titleZh: string;
+  category: BuiltinSkillCategory;
+  scenes: BuiltinSkillScene[];
+  tags: string[];
+  sourceRepo: string;
+  sourceUrl: string;
+  license: string;
+  description: string;
+  enabledByDefault: boolean;
+  enabled: boolean;
+  root?: string;
+  sha256?: string;
+}
+
+export interface BuiltinSkillsCatalogResponse {
+  version: 1;
+  skills: BuiltinSkillCatalogItem[];
+  categories: BuiltinSkillCategory[];
+}
+
+export interface BuiltinSkillDetailResponse {
+  skill: BuiltinSkillCatalogItem;
+  content: string;
+  enabled: boolean;
+}
 
 export interface SelectableAgentOption {
   /** API mode: exact model ID from models.registry.json; CLI mode: 'claude' | 'astra' | 'sol' | 'grok'. */
@@ -103,7 +388,22 @@ export interface ChatMessage {
   pipelineGate?: { id: 'A' | 'B'; revision: number; decision: 'confirm' | 'revise' | 'cancel' };
   createdAt: string; turnId?: string; taskId?: string; clientMessageId?: string; attachmentIds?: string[];
 }
-export interface ChatTurn { id: string; rootTaskId: string; status: TaskStatus; createdAt: string; completedAt?: string }
+export interface ChatTurn {
+  id: string;
+  rootTaskId: string;
+  status: TaskStatus;
+  createdAt: string;
+  completedAt?: string;
+  guardOutcome?: GuardOutcome;
+  guardReason?: string;
+  guardMatchedId?: string;
+  guardModel?: string;
+  directBot?: BotId;
+  directBotModel?: string;
+  directBotLatencyMs?: number;
+  sceneProfileId?: string;
+  fabelPlanSummary?: string;
+}
 export interface AgentTask {
   id: string; turnId: string; parentTaskId?: string; role: ChatRole; goal: string;
   status: TaskStatus; createdAt: string; updatedAt: string; segment: number;
@@ -156,6 +456,8 @@ export interface ChatRecord {
   constraintMessageIds: string[]; blockedReason?: string; attachments?: ChatAttachment[]; todos?: ChatTodo[];
   pipeline?: ChatPipeline;
   team?: FrozenChatTeam;
+  sceneProfile?: ChatSceneProfile;
+  fabelPlan?: FabelWorkflowPlan;
   fanoutGroups?: Array<{ id: string; parentTaskId: string; pool: string; total: number }>;
   apiUsage?: { tokens: number; usd: number; unpriced: number };
 }
@@ -215,7 +517,46 @@ export interface CodexMediaSetting { enabled: boolean; allowSubscriptionCalls: b
 export interface ChatSettings {
   version: 1; skills: SkillSetting[]; mcp: McpSetting[]; media: { vision?: MediaSetting; image?: MediaSetting; codex?: CodexMediaSetting };
   documentWorker: { enabled: boolean; url: string };
+  sceneRouting?: SceneRoutingConfig;
+  fabelOrchestrator?: FabelOrchestratorConfig;
+  smallModelGuard?: SmallModelGuardConfig;
+  bots?: BotsConfig;
+  builtinSkills?: BuiltinSkillsConfig;
 }
+export type ChatServicesConfig = ChatSettings;
+
+export interface CreateChatPayload {
+  title?: string;
+  workspaceId?: string;
+  pipeline?: { preset: string; auto: boolean };
+  team?: ChatTeamInput;
+  autoScenePrompt?: string;
+  autoSceneRoute?: boolean;
+  fabelOrchestrate?: boolean;
+  fabelPlan?: FabelWorkflowPlan;
+  directBot?: BotId;
+}
+
+export interface SendMessageOptions {
+  autoScenePrompt?: string;
+  autoSceneRoute?: boolean;
+  fabelOrchestrate?: boolean;
+  directBot?: BotId;
+  autoDeployIfStopped?: boolean;
+  bypassSmallModelGuard?: boolean;
+  smallModelGuard?: boolean;
+}
+
+export interface SendMessageResponse {
+  chat: ChatRecord;
+  message: ChatMessage;
+  assistantMessage?: ChatMessage;
+  messages?: ChatMessage[];
+  turn?: ChatTurn;
+  guard?: IncomingTurnInspection;
+  botResult?: BotDirectMessageResult;
+}
+
 export interface ChatSnapshot { chat: ChatRecord; messages: ChatMessage[]; nextBefore?: number; capabilities: DriverCapability[]; streams?: ChatStream[]; recentEvents?: ChatEvent[] }
 export interface MessagePage { items: ChatMessage[]; nextBefore?: number }
 export interface WorkspaceGrant {
@@ -233,9 +574,73 @@ async function putSettings(body: ChatSettings): Promise<ChatSettings> {
   if (!response.ok) throw new ApiError((data as { error?: string }).error || `请求失败（${response.status}）`, response.status);
   return data as ChatSettings;
 }
+
+export function createChat(body: CreateChatPayload = {}): Promise<ChatRecord> {
+  return api.post<ChatRecord>('/api/chats', body);
+}
+
+export function sendMessage(
+  id: string,
+  text: string,
+  clientMessageId: string,
+  confirmCost: boolean,
+  attachmentIds?: string[],
+  options?: SendMessageOptions,
+): Promise<SendMessageResponse> {
+  if (isFixedDemoId(id)) {
+    return Promise.reject(new Error('此会话是固定演示，请点击“重新演示”，或新建聊天处理其他需求。'));
+  }
+  const body: Record<string, unknown> = {
+    text,
+    clientMessageId,
+    confirmCost,
+    ...(attachmentIds?.length ? { attachmentIds } : {}),
+    ...(options?.autoScenePrompt !== undefined ? { autoScenePrompt: options.autoScenePrompt } : {}),
+    ...(options?.autoSceneRoute !== undefined ? { autoSceneRoute: options.autoSceneRoute } : {}),
+    ...(options?.fabelOrchestrate !== undefined ? { fabelOrchestrate: options.fabelOrchestrate } : {}),
+    ...(options?.directBot !== undefined ? { directBot: options.directBot } : {}),
+    ...(options?.autoDeployIfStopped !== undefined ? { autoDeployIfStopped: options.autoDeployIfStopped } : {}),
+    ...(options?.bypassSmallModelGuard !== undefined ? { bypassSmallModelGuard: options.bypassSmallModelGuard } : {}),
+    ...(options?.smallModelGuard !== undefined ? { smallModelGuard: options.smallModelGuard } : {}),
+  };
+  return api.post<SendMessageResponse>(`/api/chats/${id}/messages`, body);
+}
+
+export function previewChatRoute(body: ChatRoutePreviewRequest): Promise<ChatRoutePreviewResponse> {
+  return api.post<ChatRoutePreviewResponse>('/api/chat-route/preview', body);
+}
+
+export function orchestrateWithFabelApi(body: FabelOrchestrateRequest): Promise<FabelOrchestrateResponse> {
+  return api.post<FabelOrchestrateResponse>('/api/fabel/orchestrate', body);
+}
+
+export function fetchBotsStatus(signal?: AbortSignal): Promise<BotsStatusResponse> {
+  return api.get<BotsStatusResponse>('/api/bots', signal);
+}
+
+export function deployBot(id: BotId, body: BotDeployRequest = {}): Promise<{ bot: BotStatusSnapshot }> {
+  return api.post<{ bot: BotStatusSnapshot }>(`/api/bots/${id}/deploy`, body);
+}
+
+export function stopBot(id: BotId): Promise<{ bot: BotStatusSnapshot }> {
+  return api.post<{ bot: BotStatusSnapshot }>(`/api/bots/${id}/stop`, {});
+}
+
+export function sendBotChat(id: BotId, body: BotChatRequest): Promise<BotChatResponse> {
+  return api.post<BotChatResponse>(`/api/bots/${id}/chat`, body);
+}
+
+export function fetchBuiltinSkillsCatalog(signal?: AbortSignal): Promise<BuiltinSkillsCatalogResponse> {
+  return api.get<BuiltinSkillsCatalogResponse>('/api/skills/catalog', signal);
+}
+
+export function fetchBuiltinSkillDetail(id: string, signal?: AbortSignal): Promise<BuiltinSkillDetailResponse> {
+  return api.get<BuiltinSkillDetailResponse>(`/api/skills/catalog/${encodeURIComponent(id)}`, signal);
+}
+
 export const chatApi = {
   list: async (signal?: AbortSignal) => [...await api.get<ChatSummary[]>('/api/chats', signal), ...listFixedDemos()].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)),
-  create: (body: { title?: string; workspaceId?: string; pipeline?: { preset: string; auto: boolean }; team?: ChatTeamInput } = {}) => api.post<ChatRecord>('/api/chats', body),
+  create: createChat,
   decideGate: (id: string, gate: PipelineGateId, decision: PipelineGateAction) => api.post<ChatRecord>(`/api/chats/${id}/gates/${gate}`, decision),
   get: (id: string, signal?: AbortSignal) => isFixedDemoId(id) ? getFixedDemoSnapshot(id) : api.get<ChatSnapshot>(`/api/chats/${id}`, signal),
   capabilities: (signal?: AbortSignal) => api.get<ChatCapabilities>('/api/chat-capabilities', signal),
@@ -243,7 +648,15 @@ export const chatApi = {
   settings: (signal?: AbortSignal) => api.get<ChatSettings>('/api/chat-settings', signal),
   saveSettings: (settings: ChatSettings) => putSettings(settings),
   messages: (id: string, before: number, signal?: AbortSignal): Promise<MessagePage> => isFixedDemoId(id) ? getFixedDemoSnapshot(id).then(snapshot => ({ items: snapshot.messages.filter(message => message.seq < before) })) : api.get<MessagePage>(`/api/chats/${id}/messages?before=${before}&limit=50`, signal),
-  send: (id: string, text: string, clientMessageId: string, confirmCost: boolean, attachmentIds?: string[]) => isFixedDemoId(id) ? Promise.reject(new Error('此会话是固定演示，请点击“重新演示”，或新建聊天处理其他需求。')) : api.post<{ chat: ChatRecord; message: ChatMessage }>(`/api/chats/${id}/messages`, { text, clientMessageId, confirmCost, ...(attachmentIds?.length ? { attachmentIds } : {}) }),
+  send: sendMessage,
+  previewChatRoute,
+  orchestrateWithFabel: orchestrateWithFabelApi,
+  bots: fetchBotsStatus,
+  deployBot,
+  stopBot,
+  sendBotChat,
+  builtinSkillsCatalog: fetchBuiltinSkillsCatalog,
+  builtinSkillDetail: fetchBuiltinSkillDetail,
   attachments: (id: string, signal?: AbortSignal) => isFixedDemoId(id) ? Promise.resolve<ChatAttachment[]>([]) : api.get<ChatAttachment[]>(`/api/chats/${id}/attachments`, signal),
   uploadAttachment: (id: string, body: { name: string; base64: string; clientUploadId: string }) => isFixedDemoId(id) ? Promise.reject(new Error('固定演示不接受附件，请新建普通聊天。')) : api.post<ChatAttachment>(`/api/chats/${id}/attachments`, body),
   deleteAttachment: (chatId: string, attachmentId: string) => isFixedDemoId(chatId) ? Promise.reject(new Error('固定演示没有可删除的附件。')) : api.delete<{ deleted: true }>(`/api/chats/${chatId}/attachments/${attachmentId}`, {}),

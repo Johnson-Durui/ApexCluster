@@ -38,6 +38,7 @@ export interface ComposerProps {
   pipeline: { mode: 'normal' | 'pipeline'; workspace: boolean; preset: boolean };
   team?: { custom: boolean; invalid: boolean; reason?: string };
   runMode: ReactNode;
+  smartControls?: ReactNode;
   project: ReactNode;
   collab: ReactNode;
 }
@@ -68,6 +69,7 @@ export function Composer(props: ComposerProps) {
       onDrop={event => { event.preventDefault(); setDragging(false); if (!unavailable) props.onFiles([...event.dataTransfer.files]); }}
       onSubmit={event => { event.preventDefault(); if (!unavailable) props.onSubmit(); }}>
       {props.runMode}
+      {props.smartControls}
       {pending.length ? <ul className="pending-attachments" aria-label="待发送附件">{pending.map(item => <li key={item.id} className={`is-${item.status}`}>
         <Icon name="file" size={13} /><b>{item.file.name}</b><small>{uploadWords(item)}</small>
         {item.status === 'failed' ? <button type="button" className="btn-reset" onClick={() => props.onRetryUpload(item)}>重试</button> : null}

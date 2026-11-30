@@ -18,6 +18,7 @@ import { ChatStatusSlots, IdChip } from './ChatStatusSlots';
 import { CollabPopover } from './composer/CollabPopover';
 import { Composer } from './composer/Composer';
 import { ProjectControl } from './composer/ProjectControl';
+import { SmartRouteControls } from './composer/SmartRouteControls';
 import FixedDemoProduct from './FixedDemoProduct';
 import { explain, useChatStream } from './hooks/useChatStream';
 import { MAX_ATTACHMENT_BATCH, useChatSend } from './hooks/useChatSend';
@@ -169,6 +170,8 @@ function ChatSession({ route, handoff }: { route: Route; handoff: { current: str
         gateCard={chat && pendingGate ? <GateCard key={`${pendingGate}-${chat.pipeline?.revision}`} chat={chat} model={model} state={gate.state} onDecide={(id, action) => void gate.decide(id, action)} onRetry={gate.retry} /> : null}
         gate={pendingGate} onGate={context.focusGate} onOpenInspector={openInspectorTo}
         older={{ available: state.nextBefore !== undefined, loading: older.loading, error: older.error, onLoad: keep => void loadOlder(keep) }}
+        sending={send.sending}
+        onBypassDuplicate={text => void send.retryBypassGuard(text)}
         composer={<Composer inputRef={composeInput} input={send.input} onInput={send.setInput} onSubmit={() => void send.send()} fresh={!chat} fixedDemo={fixedDemo} demoInput={demoInput}
           unavailable={loadError ? 'failed' : loading ? 'loading' : false} sending={send.sending} workspaceBusy={grants.busy} canStop={canStop} stopping={stopping} onStop={() => void stop()}
           pending={send.pending} maxFiles={MAX_ATTACHMENT_BATCH} onFiles={send.addFiles} onRetryUpload={item => void send.retryUpload(item)} onRemoveUpload={item => void send.removeUpload(item)}
@@ -176,6 +179,7 @@ function ChatSession({ route, handoff }: { route: Route; handoff: { current: str
           pipeline={{ mode: send.mode, workspace: Boolean(grants.selected), preset: Boolean(send.preset) }}
           team={{ custom: send.teamDraft.mode === 'custom', invalid: !send.teamValidation.valid, reason: send.teamValidation.error }}
           runMode={!chat && !demoInput && !loadError && !loading ? <PipelineComposerControls configuration={grants.globalCapabilities?.apiConfiguration} mode={send.mode} preset={send.preset} auto={send.auto} disabled={send.sending || grants.busy} workspaceGranted={Boolean(grants.selected)} onMode={send.setMode} onPreset={send.setPreset} onAuto={send.setAuto} /> : null}
+          smartControls={!fixedDemo && !demoInput && !loadError && !loading ? <SmartRouteControls target={send.smartTarget} onTarget={send.setSmartTarget} input={send.input} chatId={chat?.id} workspaceId={grants.selected || undefined} hasAttachments={send.pending.length > 0} disabled={send.sending || grants.busy} fabelPreview={send.fabelPreview} onFabelPreview={send.setFabelPreview} onLaunchFabelPlan={send.launchFabelPlan} /> : null}
           project={<ProjectControl chat={chat} unavailable={!fresh && !chat ? (loadError ? 'failed' : 'loading') : false} workspaces={grants.workspaces} selected={grants.selected} busy={grants.busy} sending={send.sending}
             nativePicker={grants.globalCapabilities?.nativePicker} onSelect={grants.setSelected} onChoose={grants.choose} onRevoke={id => void grants.revoke(id)} />}
           collab={<CollabPopover capabilities={capabilities} model={model} demo={fixedDemo} chat={chat} runMode={send.mode} preset={send.preset}

@@ -148,4 +148,57 @@
 .settings-panel .settings-notice{color:var(--ok)}
 .settings-panel .settings-save-actions{display:flex;align-items:center;gap:8px;margin-left:auto}
 
+/* ---------- 路由、Fabel 编排与小模型守卫 ---------- */
+.settings-panel .routing-group{display:grid;gap:12px;padding:14px 16px}
+.settings-panel .routing-group-head{display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:space-between;gap:8px 16px}
+.settings-panel .routing-group-head>div{display:grid;gap:3px;flex:1 1 320px;min-width:0}
+.settings-panel .routing-group-head h3{font-size:var(--fs-body);font-weight:600}
+.settings-panel .routing-switches{display:flex;flex-wrap:wrap;gap:6px 20px;padding-top:4px;border-top:1px solid var(--line)}
+
+/* ---------- GrokBot / Muse 一键部署 ---------- */
+.settings-panel .bots-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:14px}
+.settings-panel .bot-card{display:grid;gap:12px;padding:14px 16px;border-left:3px solid var(--line-3);background:var(--surface)}
+.settings-panel .bot-card.is-running{border-left-color:var(--ok)}
+.settings-panel .bot-card-head{display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:space-between;gap:8px}
+.settings-panel .bot-card-title{display:flex;align-items:flex-start;gap:8px;min-width:0}
+.settings-panel .bot-card-title .seat-dot{margin-top:6px}
+.settings-panel .bot-card-title>div{display:grid;gap:1px;min-width:0}
+.settings-panel .bot-card-title h3{font-size:var(--fs-section);font-weight:600}
+.settings-panel .bot-card-badges{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+.settings-panel .bot-status-meta{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;padding:6px 10px;border:1px solid var(--line);border-radius:var(--r2);background:var(--surface-2);font-size:var(--fs-meta)}
+.settings-panel .bot-switches{display:flex;flex-wrap:wrap;gap:4px 16px}
+.settings-panel .bot-actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.settings-panel .bot-error{padding:6px 10px;border:1px solid var(--err-line);border-radius:var(--r2);background:var(--err-bg);color:var(--err);font-size:var(--fs-dense);overflow-wrap:anywhere}
+.settings-panel .bot-quick-test{display:grid;gap:8px;padding-top:10px;border-top:1px solid var(--line)}
+.settings-panel .bot-test-row{display:flex;gap:8px;min-width:0}
+.settings-panel .bot-test-row input{flex:1 1 auto;min-width:0}
+.settings-panel .bot-test-reply{display:grid;gap:4px;padding:8px 10px;border:1px solid var(--ok-line);border-radius:var(--r2);background:var(--ok-bg);font-size:var(--fs-dense)}
+.settings-panel .bot-test-reply header{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.settings-panel .bot-test-reply p{color:var(--ink);white-space:pre-wrap;overflow-wrap:anywhere}
+
+/* ---------- 内置开源 Skill 目录 ---------- */
+.settings-panel .builtin-skills-browser{display:grid;gap:12px;padding-top:14px;border-top:1px solid var(--line)}
+.settings-panel .builtin-skills-head{display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:space-between;gap:8px 16px}
+.settings-panel .builtin-skills-head>div{display:grid;gap:3px;min-width:0}
+.settings-panel .builtin-skills-head h3{font-size:var(--fs-body);font-weight:600}
+.settings-panel .builtin-skills-toolbar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 12px}
+.settings-panel .builtin-category-tabs{display:flex;flex-wrap:wrap;gap:4px}
+.settings-panel .builtin-skill-search{flex:1 1 220px;max-width:300px}
+.settings-panel .builtin-skill-search input{min-height:30px;padding:4px 10px;font-size:var(--fs-dense)}
+.settings-panel .builtin-skills-list{display:grid;gap:8px;margin:0;padding:0;list-style:none}
+.settings-panel .builtin-skill-card{display:grid;gap:8px;padding:12px 14px;background:var(--surface)}
+.settings-panel .builtin-skill-card.is-disabled{opacity:.72;background:var(--surface-2)}
+.settings-panel .builtin-skill-top{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px}
+.settings-panel .builtin-skill-title{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 8px;min-width:0}
+.settings-panel .builtin-skill-title b{font-weight:600;color:var(--ink)}
+.settings-panel .builtin-skill-title code{padding:0 5px;border-radius:var(--r1);background:var(--surface-3);color:var(--ink-2);font-size:var(--fs-meta)}
+.settings-panel .builtin-skill-toggle{min-height:24px;font-size:var(--fs-dense)}
+.settings-panel .builtin-skill-desc{color:var(--ink-2);font-size:var(--fs-dense);line-height:1.55}
+.settings-panel .builtin-skill-meta{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+.settings-panel .builtin-skill-repo{display:inline-flex;align-items:center;gap:4px;color:var(--ink-2);font-size:var(--fs-meta);text-decoration:underline;text-underline-offset:2px}
+.settings-panel .builtin-skill-repo:hover{color:var(--ink)}
+.settings-panel .builtin-skill-view{margin-left:auto}
+.settings-panel .builtin-skill-detail{padding-top:8px;border-top:1px solid var(--line)}
+.settings-panel .skill-md-preview{max-height:280px;overflow:auto;padding:10px 12px;border:1px solid var(--line);border-radius:var(--r2);background:var(--code-bg);color:var(--ink-2);font-size:12px;line-height:1.6}
+
 :root[data-motion=reduce] .settings-panel *{transition:none}

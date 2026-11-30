@@ -39,6 +39,8 @@ export interface ThreadProps {
   onOpenInspector(tab: InspectorTab): void;
   older: { available: boolean; loading: boolean; error: string; onLoad(keep: () => void): void };
   composer: ReactNode;
+  sending?: boolean;
+  onBypassDuplicate?(text: string): void;
 }
 
 const FRESH_MS = 400;
@@ -91,8 +93,25 @@ export function Thread(props: ThreadProps) {
 
   const anchors = activityAnchors(state.messages);
   const tasksById = new Map(chat?.tasks.map(task => [task.id, task]) ?? []);
+  const turnsById = new Map(chat?.turns.map(turn => [turn.id, turn]) ?? []);
+  const userTextByTurn = new Map<string, string>();
+  for (const item of state.messages) {
+    if (item.turnId && item.role === 'user' && !userTextByTurn.has(item.turnId)) {
+      userTextByTurn.set(item.turnId, item.text);
+    }
+  }
   const rootOf = (turnId?: string) => chat?.tasks.find(task => task.turnId === turnId && !task.parentTaskId);
   const progress = chat?.tasks.length ? progressOf(chat, Boolean(props.question)) : null;
+
+  function jumpToTurn(matchedTurnId: string) {
+    const area = log.current;
+    if (!area) return;
+    const target = area.querySelector<HTMLElement>(`#turn-${CSS.escape(matchedTurnId)}`);
+    if (!target) return;
+    target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    target.setAttribute('data-flash', '1');
+    window.setTimeout(() => target.removeAttribute('data-flash'), 1600);
+  }
 
   return <div className="thread" id="chat-thread">
     <SeatStrip model={chat ? model : null} mapCollapsed={props.mapCollapsed} onExpandMap={props.onExpandMap} />
@@ -113,14 +132,34 @@ export function Thread(props: ThreadProps) {
         {state.messages.map(message => {
           const anchor = message.turnId ? anchors.get(message.turnId) : undefined;
           const root = rootOf(message.turnId);
-          const lead = seatLabel(root?.role);
-          const turnBlock = chat && message.turnId && anchor?.messageId === message.id && root
-            ? <TurnBlock chat={chat} tools={state.activityTools} turnId={message.turnId} lead={lead} answered={state.messages.some(item => item.turnId === message.turnId && item.role === 'assistant')} /> : null;
-          const seat = (message.taskId ? tasksById.get(message.taskId)?.role : undefined) ?? root?.role;
+          const turn = message.turnId ? turnsById.get(message.turnId) : undefined;
+          const hasTurnMeta = Boolean(
+            turn && (turn.guardOutcome === 'cancel_duplicate' || turn.guardOutcome === 'direct_answer' || turn.directBot || turn.sceneProfileId || turn.fabelPlanSummary),
+          );
+          const lead = turn?.directBot ? seatLabel(turn.directBot) : seatLabel(root?.role);
+          const turnBlock = chat && message.turnId && anchor?.messageId === message.id && (root || hasTurnMeta)
+            ? <TurnBlock
+                chat={chat}
+                tools={state.activityTools}
+                turnId={message.turnId}
+                lead={lead}
+                answered={state.messages.some(item => item.turnId === message.turnId && item.role === 'assistant')}
+                userText={userTextByTurn.get(message.turnId)}
+                sending={props.sending}
+                onBypassDuplicate={props.onBypassDuplicate}
+                onJumpTurn={jumpToTurn}
+              /> : null;
+          const seat = turn?.directBot ?? (message.taskId ? tasksById.get(message.taskId)?.role : undefined) ?? root?.role;
+          const messageLead = turn?.directBot
+            ? seatLabel(turn.directBot)
+            : turn?.guardOutcome === 'direct_answer'
+              ? (turn.guardModel ? `小模型直答 · ${turn.guardModel}` : '小模型直答')
+              : seatLabel(seat);
           const files = chat ? attachmentsForMessage(chat.attachments ?? [], message) : [];
+          const messageDomId = message.turnId && message.role === 'user' ? `turn-${message.turnId}` : undefined;
           return <Fragment key={message.id}>
             {anchor?.before ? turnBlock : null}
-            <MessageItem message={message} lead={seatLabel(seat)} seat={seat} demo={props.demo} fresh={fresh(message.id)}
+            <MessageItem id={messageDomId} message={message} lead={messageLead} seat={seat} demo={props.demo} fresh={fresh(message.id)}
               attachments={files.length && chat ? <AttachmentList chatId={chat.id} attachments={files} tasks={chat.tasks} /> : null} />
             {anchor?.before ? null : turnBlock}
           </Fragment>;

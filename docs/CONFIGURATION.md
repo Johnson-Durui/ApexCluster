@@ -13,6 +13,13 @@ Copy `.env.example` to `.env` or export the variables in the process environment
 | Google | `GEMINI_API_KEY` |
 | xAI | `XAI_API_KEY` |
 | DeepSeek | `DEEPSEEK_API_KEY` |
+| Meta (Muse Model API) | `META_MODEL_API_KEY` |
+
+Optional feature override variables are also documented as empty entries in `.env.example`:
+- Scene routing: `CLAUDEDESIGN_MODEL`, `CLAUDEDESIGN_BASE_URL`, `CLAUDE_SCIENCE_MODEL`, `CLAUDE_SCIENCE_BASE_URL`
+- Fabel orchestrator: `FABEL_ORCHESTRATOR_MODEL`, `FABEL_ORCHESTRATOR_EFFORT`
+- One-click bots: `GROKBOT_PORT`, `GROKBOT_UPSTREAM_URL`, `GROKBOT_MODEL`, `MUSE_PORT`, `MUSE_UPSTREAM_URL`, `MUSE_MODEL`
+- Small-model guard: `SMALL_MODEL_GUARD_ENABLED`, `SMALL_MODEL_GUARD_MODEL`
 
 `.env` is local and must never be committed. API mode loads it at startup. Secret values are not returned by the capabilities API; the UI sees only the variable name and whether it is present.
 
@@ -44,7 +51,7 @@ The shipped rosters use `gpt-6.2-astra` and `gpt-6.2-sol` for new chats. Refresh
 
 ## Rosters and presets
 
-`config/roster.json` and `config/presets/roster.flagship.json` define named seats, phase-specific model/effort/delegation bindings, capabilities, pools, and provider families. `config/presets/roster.single-provider.json` is architecture-only when all implementation authors and reviewers resolve to one family.
+`config/roster.json` and `config/presets/roster.flagship.json` define named seats, phase-specific model/effort/delegation bindings, capabilities, pools, and provider families. `config/presets/roster.single-provider.json` is architecture-only when all implementation authors and reviewers resolve to one family. Additional specialized presets ship under `config/presets/`: `roster.design.json` (Claude Design workflow), `roster.science.json` (Astra 6.2 Max + Claude Science cross-family academic workflow), and `roster.fabel-rapid.json` (Fabel rapid orchestration workflow).
 
 `rosterFile` may point to another validated roster. A roster must use exact registry IDs. Permission belongs to the seat and phase, not to a model name.
 
@@ -97,6 +104,129 @@ Pass an optional `team` object when creating a normal chat (`team` and `pipeline
 - `allowLeadWrite` (default `false`): grants the Lead main-workspace write, integration, and `exec` authority (recommended for single-model execution or direct lead coding).
 - `requireAcceptanceReview` (optional): defaults to `true` when `delegation !== "none"` and at least one `"reviewer"` member is selected, otherwise `false`. Setting `true` without a `"reviewer"` or under `delegation: "none"` fails closed with HTTP `400`.
 - **Fail-closed & frozen per chat**: Unknown IDs or unsupported efforts return `400`; any unavailable Lead or member returns `503` with the exact reason (zero silent downgrade). Valid teams are synthesized and frozen onto the chat record (`apiRoster` in API mode, `cliRoster` in CLI mode, plus `team: FrozenChatTeam`). During execution, a frozen custom team binds `agent_submit` (and CLI `grok_submit` when authorized) strictly to its frozen authorized members and fails closed with HTTP `503` if a frozen member goes offline mid-session — never silently dropping it (by contrast, default non-pipeline chats automatically prune offline seats/pools from `agent_submit`, `worker_submit`, and `fanout_submit`). `delegationWeight`, `can.delegateSeats`, and `WorkspaceGateway` boundaries are enforced in code throughout.
+
+## Auto scene routing, Fabel orchestration, bots, small-model guard, and built-in skills
+
+All five feature pillars are stored cleanly in the extension/service settings file (`GET /api/chat-settings` / `PUT /api/chat-settings`, persisted under `<dataRoot>/config/chat-services.json`) and configurable directly in Command Deck Settings (`#env-routing`, `#env-bots`, `#env-skills`). None of these features require or invoke local Claude CLI authentication.
+
+### 1. Auto scene routing (`sceneRouting`)
+
+Automatically classifies prompts into **art/design** (`ppt`, `web`, `software`, `visual`) or **academic/scientific** (`paper`, `literature`, `review`, `stats`, `latex`) scenes and binds specialized prompts, recommended built-in skills, and team routing:
+
+```json
+{
+  "sceneRouting": {
+    "enabled": true,
+    "claudeDesignModel": "claude-opus-5-5",
+    "astraScienceModel": "gpt-6.2-astra",
+    "astraScienceEffort": "max",
+    "claudeScienceModel": "claude-opus-5-5"
+  }
+}
+```
+
+- Optional SSRF-checked URL overrides: `claudeDesignBaseUrl` (`CLAUDEDESIGN_BASE_URL`) and `claudeScienceBaseUrl` (`CLAUDE_SCIENCE_BASE_URL`) accept public `https://` or loopback `http://127.0.0.1|localhost|[::1]` without embedded credentials, query strings, or fragments.
+- Model env overrides: `CLAUDEDESIGN_MODEL` and `CLAUDE_SCIENCE_MODEL`.
+- Preview live routing without creating a chat via `POST /api/chat-route/preview` (`{ prompt, chatId?, hasAttachments?, explicitTeamOrBot? }`), or enable automatic routing on `POST /api/chats` / `POST /api/chats/:id/messages` with `autoSceneRoute: true` and optional `autoScenePrompt`.
+
+### 2. Fabel rapid workflow orchestration (`fabelOrchestrator`)
+
+Uses `claude-fable-5-2` (accepts `fabel` / `fable` aliases) at fast `low` effort by default to synthesize a structured multi-agent team, DAG workflow steps, and recommended skills before launching execution inside the existing `FrozenChatTeam` runtime:
+
+```json
+{
+  "fabelOrchestrator": {
+    "enabled": true,
+    "model": "claude-fable-5-2",
+    "effort": "low",
+    "maxOutputTokens": 2048,
+    "timeoutMs": 30000,
+    "fallbackToHeuristic": false
+  }
+}
+```
+
+- Env overrides: `FABEL_ORCHESTRATOR_MODEL`, `FABEL_ORCHESTRATOR_EFFORT`.
+- Preview or create an orchestrated chat directly via `POST /api/fabel/orchestrate` (`{ prompt, chatId?, model?, effort?, offline?, createChat?, title?, workspaceId? }`), or pass `fabelOrchestrate: true` / `fabelPlan` to `POST /api/chats`.
+
+### 3. GrokBot and Muse one-click deployment & direct chat (`bots`)
+
+Manages hardened loopback-only bridge services for `grokbot` (default `127.0.0.1:18782`, model `grok-4.7`, official upstream `https://api.x.ai/v1`, key `XAI_API_KEY`) and `muse` (default `127.0.0.1:18783`, model `muse-spark-1.3`, official upstream `https://api.meta.ai/v1`, key `META_MODEL_API_KEY` / fallback `MODEL_API_KEY`):
+
+```json
+{
+  "bots": {
+    "grokbot": {
+      "id": "grokbot",
+      "enabled": true,
+      "mode": "auto",
+      "port": 18782,
+      "model": "grok-4.7",
+      "upstreamBaseUrl": "https://api.x.ai/v1",
+      "apiKeyEnv": "XAI_API_KEY"
+    },
+    "muse": {
+      "id": "muse",
+      "enabled": true,
+      "mode": "auto",
+      "port": 18783,
+      "model": "muse-spark-1.3",
+      "upstreamBaseUrl": "https://api.meta.ai/v1",
+      "apiKeyEnv": "META_MODEL_API_KEY"
+    }
+  }
+}
+```
+
+- `mode`: `"auto"` (uses Docker Compose via `compose.bots.yaml` when available, otherwise falls back to a zero-dependency local Node loopback process), `"docker"`, or `"local"`.
+- One-click CLI helpers:
+  - Windows PowerShell: `./scripts/deploy-bots.ps1 <grokbot|muse|all> <deploy|start|stop|status> [-Mode auto|docker|local]`
+  - Bash: `./scripts/deploy-bots.sh <grokbot|muse|all> <deploy|start|stop|status> [--mode auto|docker|local]`
+  - Docker Compose directly: `docker compose -f compose.bots.yaml --profile <grokbot|muse|all> up -d`
+- HTTP endpoints: `GET /api/bots`, `POST /api/bots/:botId/deploy`, `POST /api/bots/:botId/stop`, `POST /api/bots/:botId/chat`.
+- Direct chat in any conversation: pass `directBot: "grokbot" | "muse"` (with optional `autoDeployIfStopped: true`) to `POST /api/chats/:id/messages`, or simply prefix the prompt with `@grokbot` / `@muse` in the Command Deck composer.
+- Security: custom `upstreamBaseUrl` values are SSRF-validated (public HTTPS or loopback HTTP only); ApexCluster never scrapes browser cookies.
+
+### 4. Small-model guard (`smallModelGuard`)
+
+Intercepts redundant questions and trivial chitchat before invoking heavy multi-agent workflows:
+
+```json
+{
+  "smallModelGuard": {
+    "enabled": true,
+    "model": "gpt-6-luna",
+    "dedupEnabled": true,
+    "dedupThreshold": 0.82,
+    "dedupWindowMs": 600000,
+    "dedupCheckSubtasks": true,
+    "trivialFastPathEnabled": true,
+    "maxTrivialChars": 120,
+    "useLlmWhenAvailable": true,
+    "heuristicFallback": true
+  }
+}
+```
+
+- Recommended small models in `config/models.registry.json`: `gpt-6-luna` (default), `claude-haiku-5-5`, `deepseek-flash`, `muse-ember-1.0`.
+- Env overrides: `SMALL_MODEL_GUARD_ENABLED`, `SMALL_MODEL_GUARD_MODEL`.
+- Per-message override: pass `bypassSmallModelGuard: true` (or click **忽略去重并发送** on a cancelled duplicate banner in the UI) to run the full multi-agent pipeline unconditionally. Subtask deduplication (`dedupCheckSubtasks`) automatically exempts independent verification tasks (`purpose === "execution_review"`).
+
+### 5. Built-in open-source GitHub skills (`builtinSkills`)
+
+Mounts 14 validated `SKILL.md` skills from `src/chat/skills/` (cataloged in `src/chat/skills/catalog.json`, attributed in `src/chat/skills/ATTRIBUTION.md`) into `ExtensionHost` with progressive disclosure (`skill_list`, `skill_read`, `skill_evaluate`):
+
+```json
+{
+  "builtinSkills": {
+    "enabled": true,
+    "disabledIds": []
+  }
+}
+```
+
+- HTTP endpoints: `GET /api/skills/catalog` (returns metadata and SHA-256 hashes without exposing host filesystem paths) and `GET /api/skills/catalog/:id` (returns full `SKILL.md` body).
+- Toggle individual skills in Command Deck under **Settings → Built-in Skills (`#env-skills`)** (persisted via `PUT /api/chat-settings`). Any explicitly configured custom skill in `skills[]` with the same `id` takes precedence over the built-in entry.
 
 ## Gates, quality, scheduling, and budget
 

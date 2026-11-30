@@ -19,7 +19,8 @@ import type { CommandRunner, RunnerAvailability, RunnerCommandInfo } from './run
 import { createWindowsMxcRunner } from './runner-windows.js';
 import { loadWslTestRunner } from './runner-wsl.js';
 import { SessionFiles } from './session-files.js';
-import { ExtensionHost } from './extensions/index.js';
+import { ExtensionHost, extensionConfigFromEnv, getDefaultBuiltinSkillsDir } from './extensions/index.js';
+import { BotDeployManager } from './bots/index.js';
 import { NativeCodexMediaProvider } from './codex-native-media.js';
 import { CourseCapabilities, DocumentProvider } from './document-provider.js';
 import { validateChatWindowsJobReceiptRoot } from './windows-job-process.js';
@@ -157,8 +158,29 @@ export function bootstrapChats(config: WorkbenchConfig, bridgeToken: string, cwd
     const store = new ChatStore(sessionRoot); const files = new SessionFiles(store, projectOutputs);
     const documents: DocumentProvider = new DocumentProvider(files, () => extensions.settings().documentWorker);
     let extensions!: ExtensionHost;
+    const builtinSkillsDir = getDefaultBuiltinSkillsDir();
+    let bots: BotDeployManager | undefined;
     const nativeMedia = new NativeCodexMediaProvider({ config, proofFile:path.join(dataRoot,'capabilities','native-media.json'), scratchRoot:sessionWork, settings:()=>extensions.settings().media.codex, readFile:(chat,fileId)=>files.read(chat,fileId), inspectImage:(file,signal)=>documents.inspectImage(file,signal) });
-    extensions = new ExtensionHost({ configFile: path.join(dataRoot, 'config', 'chat-services.json'), readFile: (chat, fileId) => files.read(chat, fileId), listFiles: chat => files.list(chat), inspectImage: (file, signal) => documents.inspectImage(file, signal), nativeMedia });
+    extensions = new ExtensionHost({
+      configFile: path.join(dataRoot, 'config', 'chat-services.json'),
+      readFile: (chat, fileId) => files.read(chat, fileId),
+      listFiles: chat => files.list(chat),
+      inspectImage: (file, signal) => documents.inspectImage(file, signal),
+      nativeMedia,
+      defaultConfig: extensionConfigFromEnv(process.env),
+      builtinSkillsDir,
+      onConfigured: updated => {
+        if (!bots) return;
+        bots.updateConfig('grokbot', updated.bots.grokbot);
+        bots.updateConfig('muse', updated.bots.muse);
+      },
+    });
+    const botsProjectRoot = existsSync(path.join(cwd, 'services', 'grokbot', 'server.mjs')) ? cwd : undefined;
+    bots = new BotDeployManager({
+      ...(botsProjectRoot ? { projectRoot: botsProjectRoot } : {}),
+      pidDir: path.join(dataRoot, 'bots'),
+      config: extensions.settings().bots,
+    });
     const capabilities = new CourseCapabilities(documents, extensions);
     const executor = execSettings ? new ExecTools(createExecBackend(execSettings, runner), path.join(sessionWork, 'exec'), execSettings.docker) : undefined;
     const browserExecutor = execSettings?.backend === 'docker' && execSettings.docker && execSettings.browserImage
@@ -167,10 +189,10 @@ export function bootstrapChats(config: WorkbenchConfig, bridgeToken: string, cwd
       : undefined;
     const workspace = workspaceHost?.(registry) ?? new WorkspaceGateway(registry, runner);
     const runtime = createProductionChatRuntime({ store, drivers, ...(api ? { api, apiRunSettings, executor, browserExecutor, pipelineSettings, pipelineRosters,
-      ...(workspace instanceof WorkspaceGateway ? { pipelineWorkspace: workspace } : {}) } : {}), workspace, capabilities, projectOutputs, requireCostConfirmation: true });
-    return { runtime, registry, picker, sessionRoot, http: createChatHttp({ runtime, registry, picker, bridgeToken, port: config.port, dataRoot: sessionRoot, runner: availability }) };
+      ...(workspace instanceof WorkspaceGateway ? { pipelineWorkspace: workspace } : {}) } : {}), workspace, capabilities, projectOutputs, bots, builtinSkillsDir, requireCostConfirmation: true });
+    return { runtime, registry, picker, bots, sessionRoot, http: createChatHttp({ runtime, registry, picker, bridgeToken, port: config.port, dataRoot: sessionRoot, runner: availability }) };
   } catch (error) {
     const unavailableReason = `聊天运行层未启动：${error instanceof Error ? error.message : String(error)}`;
-    return { runtime: undefined, registry: undefined, picker: undefined, http: createChatHttp({ bridgeToken, port: config.port, dataRoot, unavailableReason }) };
+    return { runtime: undefined, registry: undefined, picker: undefined, bots: undefined, http: createChatHttp({ bridgeToken, port: config.port, dataRoot, unavailableReason }) };
   }
 }

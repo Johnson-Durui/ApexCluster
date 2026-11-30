@@ -69,7 +69,27 @@ export interface ChatStream {
   invocationId: string; taskId: string; role: ChatRole; text: string;
   status: InvocationStatus;
 }
-export interface ChatTurn { id: string; rootTaskId: string; status: TaskStatus; createdAt: string; completedAt?: string }
+export interface ChatSceneProfile {
+  scene: string;
+  subtype?: string;
+  profileId: string;
+  displayName: string;
+  aliases?: string[];
+  recommendedSkills: string[];
+  promptAddendum?: string;
+}
+export interface ChatTurn {
+  id: string; rootTaskId: string; status: TaskStatus; createdAt: string; completedAt?: string;
+  guardOutcome?: 'cancel_duplicate' | 'direct_answer' | 'proceed';
+  guardReason?: string;
+  guardMatchedId?: string;
+  guardModel?: string;
+  directBot?: 'grokbot' | 'muse';
+  directBotModel?: string;
+  directBotLatencyMs?: number;
+  sceneProfileId?: string;
+  fabelPlanSummary?: string;
+}
 export type ExecutionReviewOutcome = 'passed' | 'failed' | 'insufficient';
 export interface ExecutionReviewAttempt {
   taskId: string; contractHash: string; evidenceHash: string; viewRef: string; viewHash: string; createdAt: string;
@@ -172,6 +192,12 @@ export interface ChatRecord {
   cliRoster?: Roster;
   /** Frozen summary of a user-configured per-task custom multi-agent team (API or CLI mode). */
   team?: FrozenChatTeam;
+  /** Auto-routed scene profile (e.g. claudedesign or astra6.2max + claude-science). */
+  sceneProfile?: ChatSceneProfile;
+  /** Fabel rapid workflow orchestration plan frozen onto the chat. */
+  fabelPlan?: import('./fabel-orchestrator.js').FabelWorkflowPlan;
+  /** Structured kickoff context synthesized by Fabel rapid orchestration. */
+  fabelKickoffContext?: string;
   fanoutGroups?: FanoutGroup[];
   apiBudget?: ApiBudget;
   apiUsage?: { tokens: number; usd: number; unpriced: number };

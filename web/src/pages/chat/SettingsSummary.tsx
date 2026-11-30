@@ -19,8 +19,24 @@ export interface SettingsSummaryProps {
 export default function SettingsSummary({ chat, capabilities, globalCapabilities, fixedDemo, labels = {} }: SettingsSummaryProps) {
   const exec = globalCapabilities?.exec;
   const team = fixedDemo ? undefined : chat?.team;
+  const sceneProfile = fixedDemo ? undefined : chat?.sceneProfile;
+  const fabelPlan = fixedDemo ? undefined : chat?.fabelPlan;
   return <section className="settings-summary" aria-label="设置摘要">
     {fixedDemo ? <p className="insp-demo-note"><Tag tone="mock">▷ 预设演示</Tag>预设演示会话：以下为本机真实全局配置</p> : null}
+    {sceneProfile ? <div className="insp-sec">
+      <div className="insp-sec-title"><h3>场景自动路由</h3><small>{sceneProfile.profileId}</small></div>
+      <div className="insp-team-card">
+        <div className="insp-team-lead"><b>{sceneProfile.displayName}</b><Tag tone="ok">{sceneProfile.scene}{sceneProfile.subtype ? ` · ${sceneProfile.subtype}` : ''}</Tag></div>
+        {sceneProfile.recommendedSkills.length ? <small className="mono muted">推荐 Skill：{sceneProfile.recommendedSkills.join(', ')}</small> : null}
+      </div>
+    </div> : null}
+    {fabelPlan ? <div className="insp-sec">
+      <div className="insp-sec-title"><h3>Fabel 编排计划</h3><small>{fabelPlan.steps.length} 个步骤</small></div>
+      <div className="insp-team-card">
+        <p className="muted">{fabelPlan.summary}</p>
+        <small className="mono muted">主控：{fabelPlan.lead.label} ({fabelPlan.lead.model})</small>
+      </div>
+    </div> : null}
     {team ? <div className="insp-sec">
       <div className="insp-sec-title"><h3>本会话协作团队</h3><small>已冻结 · {DRIVER_MODE_LABELS[team.driverMode]}</small></div>
       <div className="insp-team-card">

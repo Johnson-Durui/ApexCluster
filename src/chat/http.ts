@@ -5,6 +5,9 @@ import { pipelineCreateSchema, pipelineGateActionSchema, type PipelineGateId } f
 import { HttpError } from '../orchestrator/errors.js';
 import { safePlanFeedback } from './plans.js';
 import { SECURITY_HEADERS, allowedHosts } from '../server/security.js';
+import { botChatMessageSchema, botDeployModeSchema, botIdSchema } from './bots/index.js';
+import { fabelWorkflowPlanSchema } from './fabel-orchestrator.js';
+import { EFFORT_LEVELS } from './scene-router.js';
 import type { ChatRuntime } from './runtime.js';
 import { chatTeamInputSchema } from './team.js';
 import type { WorkspaceGrant, WorkspaceRegistry } from './workspace.js';
@@ -87,6 +90,85 @@ export function createChatHttp(options: ChatHttpOptions) {
       if (method === 'GET') { send(res, 200, runtime().serviceSettings()); return true; }
       if (method === 'PUT') { send(res, 200, await runtime().configureServices(await body(req))); return true; }
     }
+    if (pathname === '/api/chat-route/preview') {
+      if (method !== 'POST') throw new HttpError(405, '路由预览接口只接受POST');
+      const input = z.object({
+        prompt: z.string().max(100_000),
+        chatId: z.string().min(1).max(100).optional(),
+        hasAttachments: z.boolean().optional(),
+        explicitTeamOrBot: z.boolean().optional(),
+      }).strict().parse(await body(req));
+      send(res, 200, await runtime().previewRoute(input));
+      return true;
+    }
+    if (pathname === '/api/fabel/orchestrate') {
+      if (method !== 'POST') throw new HttpError(405, 'Fabel 编排接口只接受POST');
+      const input = z.object({
+        prompt: z.string().trim().min(1).max(100_000),
+        chatId: z.string().min(1).max(100).optional(),
+        applyToChat: z.boolean().optional(),
+        model: z.string().trim().min(1).max(160).optional(),
+        effort: z.enum(EFFORT_LEVELS).optional(),
+        offline: z.boolean().optional(),
+        createChat: z.boolean().optional(),
+        title: z.string().trim().min(1).max(200).optional(),
+        workspaceId: z.string().max(100).optional(),
+      }).strict().parse(await body(req));
+      const result = await runtime().orchestrateFabel(input);
+      send(res, input.createChat ? 201 : 200, result);
+      return true;
+    }
+    if (pathname === '/api/bots') {
+      if (method !== 'GET') throw new HttpError(405, 'Bot 状态接口只接受GET');
+      send(res, 200, await runtime().botsStatus());
+      return true;
+    }
+    const botRoute = new RegExp(`^/api/bots/(${idPattern})/(deploy|stop|chat)$`).exec(pathname);
+    if (botRoute) {
+      if (method !== 'POST') throw new HttpError(405, '该 Bot 接口只接受POST');
+      const parsedId = botIdSchema.safeParse(botRoute[1]);
+      if (!parsedId.success) throw new HttpError(404, `未知 Bot：${botRoute[1]}`);
+      const botId = parsedId.data;
+      const botAction = botRoute[2];
+      if (botAction === 'deploy') {
+        const input = z.object({
+          mode: botDeployModeSchema.optional(),
+          port: z.number().int().min(0).max(65535).optional(),
+          upstreamBaseUrl: z.string().url().max(2_000).optional(),
+          model: z.string().min(1).max(160).optional(),
+          mockMode: z.boolean().optional(),
+          readyTimeoutMs: z.number().int().min(1_000).max(120_000).optional(),
+        }).strict().parse(await body(req));
+        send(res, 200, await runtime().deployBot(botId, input));
+        return true;
+      }
+      if (botAction === 'stop') {
+        z.object({}).strict().parse(await body(req));
+        send(res, 200, await runtime().stopBot(botId));
+        return true;
+      }
+      const input = z.object({
+        message: z.string().trim().min(1).max(200_000),
+        sessionId: z.string().regex(/^[A-Za-z0-9._:-]{1,128}$/).optional(),
+        chatId: z.string().min(1).max(100).optional(),
+        history: z.array(botChatMessageSchema).max(100).optional(),
+        model: z.string().min(1).max(160).optional(),
+        autoDeployIfStopped: z.boolean().optional(),
+      }).strict().parse(await body(req));
+      send(res, 200, await runtime().chatWithBot(botId, input));
+      return true;
+    }
+    if (pathname === '/api/skills/catalog') {
+      if (method !== 'GET') throw new HttpError(405, '内置 Skill 目录接口只接受GET');
+      send(res, 200, runtime().builtinSkillsCatalog());
+      return true;
+    }
+    const skillDetail = new RegExp(`^/api/skills/catalog/(${idPattern})$`).exec(pathname);
+    if (skillDetail) {
+      if (method !== 'GET') throw new HttpError(405, '内置 Skill 详情接口只接受GET');
+      send(res, 200, runtime().builtinSkillDetail(skillDetail[1]!));
+      return true;
+    }
     if (pathname === '/api/workspaces' && method === 'GET') { send(res, 200, registry().list()); return true; }
     if (pathname === '/api/workspaces/select' && method === 'POST') { z.object({}).strict().parse(await body(req)); if (!options.picker) throw new HttpError(503, '原生目录选择不可用'); send(res, 202, options.picker.request()); return true; }
     const selection = new RegExp(`^/api/workspaces/select/(${idPattern})$`).exec(pathname);
@@ -95,7 +177,21 @@ export function createChatHttp(options: ChatHttpOptions) {
     if (workspace && method === 'DELETE') { z.object({}).strict().parse(await body(req)); registry().revoke(workspace[1]!); options.runtime?.revokeWorkspace(workspace[1]!); send(res, 200, { revoked: true }); return true; }
     if (pathname === '/api/chats') {
       if (method === 'GET') { send(res, 200, runtime().list()); return true; }
-      if (method === 'POST') { const input = z.object({ title: z.string().trim().min(1).max(200).optional(), workspaceId: z.string().max(100).optional(), pipeline: pipelineCreateSchema.optional(), team: chatTeamInputSchema.optional() }).strict().parse(await body(req)); send(res, 201, runtime().create(input)); return true; }
+      if (method === 'POST') {
+        const input = z.object({
+          title: z.string().trim().min(1).max(200).optional(),
+          workspaceId: z.string().max(100).optional(),
+          pipeline: pipelineCreateSchema.optional(),
+          team: chatTeamInputSchema.optional(),
+          autoScenePrompt: z.string().max(100_000).optional(),
+          autoSceneRoute: z.boolean().optional(),
+          fabelOrchestrate: z.boolean().optional(),
+          fabelPlan: fabelWorkflowPlanSchema.optional(),
+          directBot: botIdSchema.optional(),
+        }).strict().parse(await body(req));
+        send(res, 201, await runtime().createAsync(input));
+        return true;
+      }
     }
     const pipelineGate = new RegExp(`^/api/chats/(${idPattern})/gates/(A|B)$`).exec(pathname);
     if (pipelineGate) {
@@ -108,7 +204,23 @@ export function createChatHttp(options: ChatHttpOptions) {
     const rt = runtime(); const id = chat[1]!; const action = chat[2]; rt.get(id);
     if (!action && method === 'GET') { const page = rt.store.messages(id); const record = rt.get(id); send(res, 200, { chat: record, messages: page.items, nextBefore: page.nextBefore, capabilities: rt.chatCapabilities(id), streams: rt.streams(id), recentEvents: rt.store.events(id, Math.max(0, record.seq - 500), 500).items }); return true; }
     if (action === 'messages' && method === 'GET') { send(res, 200, rt.store.messages(id, { before: url.searchParams.has('before') ? number(url.searchParams.get('before'), 0) : undefined, limit: number(url.searchParams.get('limit'), 50, 50) })); return true; }
-    if (action === 'messages' && method === 'POST') { const input = z.object({ text: z.string().min(1).max(100_000), clientMessageId: z.string().min(1).max(100), confirmCost: z.boolean().optional(), attachmentIds: z.array(z.string()).max(10).optional() }).strict().parse(await body(req)); send(res, 202, rt.send(id, input)); return true; }
+    if (action === 'messages' && method === 'POST') {
+      const input = z.object({
+        text: z.string().min(1).max(100_000),
+        clientMessageId: z.string().min(1).max(100),
+        confirmCost: z.boolean().optional(),
+        attachmentIds: z.array(z.string()).max(10).optional(),
+        directBot: botIdSchema.optional(),
+        autoDeployIfStopped: z.boolean().optional(),
+        bypassSmallModelGuard: z.boolean().optional(),
+        smallModelGuard: z.boolean().optional(),
+        autoScenePrompt: z.string().max(100_000).optional(),
+        autoSceneRoute: z.boolean().optional(),
+        fabelOrchestrate: z.boolean().optional(),
+      }).strict().parse(await body(req));
+      send(res, 202, await rt.sendAsync(id, input));
+      return true;
+    }
     if (action === 'answers' && method === 'POST') { send(res, 202, rt.answer(id, z.object({ ticketId: z.string(), text: z.string().min(1).max(100_000), clientMessageId: z.string().min(1).max(100) }).strict().parse(await body(req)))); return true; }
     if (action === 'cancel' && method === 'POST') { z.object({}).strict().parse(await body(req)); send(res, 200, rt.cancel(id)); return true; }
     if (action === 'trace' && method === 'GET') {

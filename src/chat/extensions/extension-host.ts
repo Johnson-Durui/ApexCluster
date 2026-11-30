@@ -5,6 +5,7 @@ import { z } from 'zod/v4';
 import type { CapabilityCall, CapabilityReply, CapabilityStatus, ChatCapabilityHost, ProducedFile } from '../capability-contract.js';
 import type { AgentTask, ChatAttachment, ChatRecord, ToolDefinition } from '../types.js';
 import { emptyExtensionConfig, extensionConfigSchema, type ExtensionConfig, type McpConfig } from './config.js';
+import { toExtensionSkillRoots, type ExtensionSkillRoot } from './builtin-skills.js';
 import { assertEndpoint, callMcp, discoverMcp, requestPinned, type McpManifest } from './mcp-client.js';
 
 export interface ExtensionHostOptions {
@@ -13,6 +14,12 @@ export interface ExtensionHostOptions {
   listFiles: (chat: ChatRecord) => ChatAttachment[];
   inspectImage?: (file: { name: string; mime: string; bytes: Buffer }, signal: AbortSignal) => Promise<{ mime: 'image/png' | 'image/jpeg' | 'image/webp'; width: number; height: number }>;
   nativeMedia?: ChatCapabilityHost;
+  /** Optional initial config used only when `configFile` does not exist yet (e.g. `.env` defaults in bootstrap). */
+  defaultConfig?: ExtensionConfig;
+  /** Opt-in bundled open-source skills root (omitted in bare unit-test hosts). */
+  builtinSkillsDir?: string;
+  disabledBuiltinSkillIds?: readonly string[];
+  onConfigured?: (config: ExtensionConfig) => void;
 }
 type SkillMeta = { id: string; name: string; description: string; root: string; hash: string };
 const object = (properties: Record<string, unknown>, required: string[] = []) => ({ type: 'object', properties, required, additionalProperties: false });
@@ -54,11 +61,15 @@ export class ExtensionHost implements ChatCapabilityHost {
   private readonly manifests = new Map<string, McpManifest>();
   private readonly skillAvailability = new Map<string, boolean>();
   constructor(private readonly options: ExtensionHostOptions) {
-    this.config = existsSync(options.configFile) ? extensionConfigSchema.parse(JSON.parse(readFileSync(options.configFile, 'utf8'))) : emptyExtensionConfig();
+    this.config = existsSync(options.configFile)
+      ? extensionConfigSchema.parse(JSON.parse(readFileSync(options.configFile, 'utf8')))
+      : options.defaultConfig
+        ? extensionConfigSchema.parse(options.defaultConfig)
+        : emptyExtensionConfig();
     this.validate(this.config, false);
   }
   settings() { return structuredClone(this.config); }
-  async configure(input: unknown) { const config = extensionConfigSchema.parse(input); this.validate(config); atomic(this.options.configFile, JSON.stringify(config, null, 2) + '\n'); this.config = config; this.health.clear(); this.manifests.clear(); this.skillAvailability.clear(); return this.settings(); }
+  async configure(input: unknown) { const config = extensionConfigSchema.parse(input); this.validate(config); atomic(this.options.configFile, JSON.stringify(config, null, 2) + '\n'); this.config = config; this.health.clear(); this.manifests.clear(); this.skillAvailability.clear(); const snapshot = this.settings(); this.options.onConfigured?.(snapshot); return snapshot; }
   private validate(config: ExtensionConfig, validateOptionalFiles = true) {
     const names = new Set<string>();
     if (validateOptionalFiles) for (const skill of config.skills) if (skill.enabled) { skillRoot(skill.root); const meta = this.skill(skill.id, config); if (meta.id !== skill.id) throw new Error('Skill身份不一致'); }
@@ -66,12 +77,32 @@ export class ExtensionHost implements ChatCapabilityHost {
     if (config.mcp.some(server => server.enabled && server.searchTool)) { if (names.has('web_search')) throw new Error('扩展工具名冲突: web_search'); names.add('web_search'); }
     for (const media of [config.media.vision, config.media.image]) if (media) { assertEndpoint(media.endpoint); if (media.editEndpoint) assertEndpoint(media.editEndpoint); }
   }
+  private builtinSkillSources(config = this.config): ExtensionSkillRoot[] {
+    if (!this.options.builtinSkillsDir) return [];
+    const disabled = new Set([...(this.options.disabledBuiltinSkillIds ?? []), ...(config.builtinSkills?.disabledIds ?? [])]);
+    const globalEnabled = config.builtinSkills?.enabled !== false;
+    try {
+      return toExtensionSkillRoots(this.options.builtinSkillsDir).map(item => ({
+        ...item,
+        enabled: globalEnabled && item.enabled && !disabled.has(item.id),
+      }));
+    } catch {
+      return [];
+    }
+  }
+  private allSkillSources(config = this.config): Array<{ id: string; root: string; enabled: boolean; builtin?: boolean }> {
+    const userIds = new Set(config.skills.map(item => item.id));
+    const builtins = this.builtinSkillSources(config)
+      .filter(item => !userIds.has(item.id))
+      .map(item => ({ ...item, builtin: true }));
+    return [...config.skills, ...builtins];
+  }
   private skill(id: string, config = this.config): SkillMeta {
-    const source = config.skills.find(item => item.id === id && item.enabled); if (!source) throw new Error('Skill未启用'); const root = skillRoot(source.root);
+    const source = this.allSkillSources(config).find(item => item.id === id && item.enabled); if (!source) throw new Error('Skill未启用'); const root = skillRoot(source.root);
     const file = inside(root, 'SKILL.md'); const text = readFileSync(file, 'utf8'); const parsed = frontmatter(text); return { id, ...parsed, root, hash: sha(text) };
   }
   private probeSkill(id: string): { meta?: SkillMeta; reason?: string } { try { const meta = this.skill(id); this.skillAvailability.set(id, true); return { meta }; } catch (error) { this.skillAvailability.set(id, false); return { reason: error instanceof Error ? error.message : String(error) }; } }
-  private hasAvailableSkill() { for (const item of this.config.skills) if (item.enabled) { const cached = this.skillAvailability.get(item.id); if (cached === true) return true; if (cached === undefined && this.probeSkill(item.id).meta) return true; } return false; }
+  private hasAvailableSkill() { for (const item of this.allSkillSources(this.config)) if (item.enabled) { const cached = this.skillAvailability.get(item.id); if (cached === true) return true; if (cached === undefined && this.probeSkill(item.id).meta) return true; } return false; }
   definitions(_task: AgentTask): ToolDefinition[] {
     const result: ToolDefinition[] = [{ name: 'skill_create', description: '生成待发布的Skill ZIP候选包；校验正文和资源，不会安装或执行。', inputSchema: object({ name: string, description: string, instructions: string, resources: { type: 'array', items: object({ path: string, text: string }, ['path', 'text']), maxItems: 20 } }, ['name', 'description', 'instructions']) }];
     if (this.hasAvailableSkill()) result.push(
@@ -91,6 +122,24 @@ export class ExtensionHost implements ChatCapabilityHost {
   }
   async status(): Promise<CapabilityStatus[]> {
     const statuses: CapabilityStatus[] = [];
+    if (this.options.builtinSkillsDir) {
+      const builtins = this.builtinSkillSources(this.config);
+      let readyCount = 0;
+      const hashes: string[] = [];
+      for (const item of builtins) {
+        if (!item.enabled) { this.skillAvailability.set(item.id, false); continue; }
+        const { meta } = this.probeSkill(item.id);
+        if (meta) { readyCount++; hashes.push(`${meta.id}:${meta.hash}`); }
+      }
+      statuses.push({
+        id: 'skills:builtin',
+        name: '内置开源 Skills',
+        state: this.config.builtinSkills?.enabled === false ? 'disabled' : readyCount > 0 ? 'ready' : 'unavailable',
+        reason: this.config.builtinSkills?.enabled === false ? '已在设置中停用内置 Skills' : `${readyCount}/${builtins.length} 项已就绪`,
+        tools: ['skill_list', 'skill_read', 'skill_evaluate'],
+        ...(hashes.length ? { fingerprint: sha(hashes.join('\n')) } : {}),
+      });
+    }
     for (const item of this.config.skills) { if (!item.enabled) { this.skillAvailability.set(item.id, false); statuses.push({ id: `skill:${item.id}`, name: item.id, state: 'disabled', tools: ['skill_list', 'skill_read'] }); continue; } const { meta, reason } = this.probeSkill(item.id); statuses.push({ id: `skill:${item.id}`, name: item.id, state: meta ? 'ready' : 'unavailable', ...(reason ? { reason } : {}), tools: ['skill_list', 'skill_read'], fingerprint: meta?.hash }); }
     for (const item of this.config.mcp) { const prior = this.health.get(`mcp:${item.id}`); const apiKeyEnv = item.transport === 'http' ? item.apiKeyEnv : undefined; const missing = apiKeyEnv && !process.env[apiKeyEnv]; statuses.push({ id: `mcp:${item.id}`, name: item.id, state: !item.enabled ? 'disabled' : missing ? 'unconfigured' : prior?.ok ? 'ready' : prior ? 'unhealthy' : 'degraded', reason: missing ? `环境变量 ${apiKeyEnv} 未设置` : prior?.reason ?? (!prior ? '已配置，首次调用时完成握手' : undefined), tools: item.toolAllowlist.map(tool => `mcp_${item.id}_${safeName(tool)}`), fingerprint: sha(JSON.stringify({ config: item, manifest: this.manifests.get(item.id) ?? null })) }); }
     if (this.config.media.codex?.enabled) statuses.push(...(await this.options.nativeMedia?.status() ?? [{ id:'media:codex', name:'Codex本机图片', state:'unavailable', reason:'本机图片提供器未装载', tools:['image_read','image_generate'] }]));
@@ -98,7 +147,7 @@ export class ExtensionHost implements ChatCapabilityHost {
     return statuses;
   }
   async call(name: string, input: unknown, context: CapabilityCall): Promise<CapabilityReply> {
-    if (name === 'skill_list') { z.object({}).strict().parse(input); const skills = this.config.skills.filter(item => item.enabled).flatMap(item => { const { meta } = this.probeSkill(item.id); if (!meta) return []; const { root: _root, ...publicMeta } = meta; return [publicMeta]; }); return { text: JSON.stringify(skills), data: skills }; }
+    if (name === 'skill_list') { z.object({}).strict().parse(input); const skills = this.allSkillSources(this.config).filter(item => item.enabled).flatMap(item => { const { meta } = this.probeSkill(item.id); if (!meta) return []; const { root: _root, ...publicMeta } = meta; return [publicMeta]; }); return { text: JSON.stringify(skills), data: skills }; }
     if (name === 'skill_read') {
       const value = z.object({ skillId: z.string(), resource: z.string().optional() }).strict().parse(input); const meta = this.skill(value.skillId); const relative = value.resource ?? 'SKILL.md'; const bytes = readFileSync(inside(meta.root, relative));
       return { text: `Skill ${meta.id}; source=${relative}; SHA256=${sha(bytes)}\n${bytes.toString('utf8')}`, data: { skillId: meta.id, source: relative, hash: sha(bytes) } };

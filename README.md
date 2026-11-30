@@ -25,7 +25,8 @@
   <img src="https://img.shields.io/badge/Node.js-%E2%89%A522.12-339933?logo=node.js&logoColor=white" alt="Node.js >= 22.12" />
   <img src="https://img.shields.io/badge/Auth-Local%20Subscriptions%20%2B%20BYOK-0EA5E9" alt="Local Subscriptions + BYOK API" />
   <img src="https://img.shields.io/badge/Orchestration-Custom%20Lead%20%26%20Per--Task%20Teams-7C3AED" alt="Custom Lead & Per-Task Teams" />
-  <img src="https://img.shields.io/badge/Providers-5%20Frontier%20Labs-8A2BE2" alt="5 Frontier Providers" />
+  <img src="https://img.shields.io/badge/Providers-6%20Frontier%20Labs-8A2BE2" alt="6 Frontier Providers" />
+  <img src="https://img.shields.io/badge/Skills-14%20Built--in%20Open%20Skills-059669" alt="14 Built-in Open-Source Skills" />
   <img src="https://img.shields.io/badge/Sandbox-Immutable%20Docker-2496ED?logo=docker&logoColor=white" alt="Immutable Docker Sandbox" />
   <img src="https://img.shields.io/badge/License-MIT-0E8A16" alt="MIT License" />
 </p>
@@ -55,8 +56,8 @@
    双模型评审工作台（`/api/runs`、`npm run probe`）开箱复用本机已登录的 **Claude Code（Claude Pro/Max）** 与 **Codex CLI（ChatGPT Plus/Pro）** 订阅，无需额外 API Key；子进程启动前自动隔离 `ANTHROPIC_API_KEY`、`OPENAI_API_KEY`、`CODEX_API_KEY` 及全部 `*_API_KEY` 环境变量，确保严格走本地订阅通道。同时支持经隔离证明门控的本地 CLI 聊天（含可选 Cursor Agent CLI）与完整 BYOK API 模式。
 2. **不用自己选模型，一句话自由调度**
    输入一句话业务目标，主 Agent 即可自动拆解任务边界，动态调度授权的旗舰席位与最高 `64` 并发的 Worker 算力池（`agent_submit` / `worker_submit` / `fanout_submit`），并回收校验结果——告别手工切模型、人工搬运上下文的繁琐流程。
-3. **最佳模型工作流，每个环节交给最擅长的模型**
-   原生编排 **Anthropic · OpenAI · Google · xAI · DeepSeek** 五大前沿厂商：`Claude Fable` 主控澄清、`Gemini Carbon` 方案发散、`GPT Sol` 主区构建与集成、`Claude Opus` 隔离编码与跨厂评审、`GPT Astra` 独立验收，`Grok / Gemini Hydrogen / DeepSeek` 承担高并发子任务——**关卡 A** 直出完整 PRD 与原型（产品经理独立可用），**关卡 B** 沙箱实证交付。
+3. **最佳模型工作流与场景自动路由，每个环节交给最擅长的模型**
+   原生编排 **Anthropic · OpenAI · Google · xAI · DeepSeek · Meta** 六大前沿厂商：`Claude Fable` 主控澄清与快速工作流编排、`Gemini Carbon` 方案发散、`GPT Sol` 主区构建与集成、`Claude Opus` 隔离编码与跨厂评审、`GPT Astra` 独立验收，`Grok / Gemini Hydrogen / DeepSeek / Meta Muse` 承担高并发子任务与直连对话；美术/PPT/网页/软件 UI 任务自动路由至 **`claudedesign`**，学术论文与科研任务自动路由至 **`astra6.2max` + `claude science`**——**关卡 A** 直出完整 PRD 与原型（产品经理独立可用），**关卡 B** 沙箱实证交付。
 4. **缺少模型也没事，现有模型照样完美调度**
    无需配齐 5 家厂商——仅有 1 个、2 个或任意子集模型即可直接启动，缺失模型清晰标明原因、**绝不静默降级**。在指挥台（或 `POST /api/chats`）中可按任务自由指定**任意可用 API 模型或本地 CLI 席位作为 `主 Agent`**，选配 `0–16` 位协作者并显式授予调度权限（`proactive` / `explicit` / `none`）；即使只有单家 API（`single-provider`），也能跑通完整架构层直出 PRD 与原型。
 5. **生产级复杂多 Agent 工程集群，程序掌权**
@@ -133,7 +134,7 @@ flowchart TD
 | :--- | :--- | :--- | :---: | :--- |
 | **双模型评审工作台**<br>（`/api/runs` · `npm run probe` · Web「新建评审」） | 本地订阅 CLI | **Claude Code**（Claude Pro/Max）<br>**Codex CLI**（ChatGPT Plus/Pro）<br>可选 **Cursor Agent CLI**（Grok） | **✅ 开箱即用**<br>（Claude Code + Codex CLI） | 子进程自动剥离 `ANTHROPIC_API_KEY`、`ANTHROPIC_AUTH_TOKEN`、`OPENAI_API_KEY`、`CODEX_API_KEY`、`CURSOR_API_KEY` 及全部 `*_API_KEY`，严格走本地订阅通道；`npm run probe` 核验 `claude auth status` 与 `codex login status`。Cursor CLI 需 H7 能力记录 |
 | **指挥台 CLI 聊天模式**<br>（`driverMode: "cli"`） | 本地订阅 CLI | `claude`（Claude Code）、`astra` / `sol`（Codex CLI）、`grok`（Cursor Agent CLI） | **🔒 隔离证明门控**<br>（无需 API Key） | 支持动态宿主机工具与**按任务自由指定任意已验证 CLI 席位作为主 Agent**（`cliRoster`）；需本地能力证明 `capabilities/models.json` 与 Windows Job 隔离监督器（Cursor 聊天另需 WSL2 `bwrap` 隔离） |
-| **指挥台 API 聊天模式**<br>（`driverMode: "api"`，默认） | BYOK API Key | Anthropic · OpenAI · Google Gemini · xAI · DeepSeek + 自定义/本地 OpenAI 兼容端点 | 配置已有厂商 Key | 支持按需仅核对已有厂商（`npm run models:verify -- --provider <p>`）；通过 `config/models.registry.local.json` 可接入 `127.0.0.1` / `localhost` 等 OpenAI 兼容端点；完整支持按任务自由配队 |
+| **指挥台 API 聊天模式**<br>（`driverMode: "api"`，默认） | BYOK API Key | Anthropic · OpenAI · Google Gemini · xAI · DeepSeek · Meta Muse + 自定义/本地 OpenAI 兼容端点 | 配置已有厂商 Key | 支持按需仅核对已有厂商（`npm run models:verify -- --provider <p>`）；通过 `config/models.registry.local.json` 可接入 `127.0.0.1` / `localhost` 等 OpenAI 兼容端点；完整支持自动场景路由、Fabel 快速编排、小模型守卫与按任务自由配队 |
 | **v1 双层旗舰流水线**<br>（`npm run pipeline` · Web「流水线」） | BYOK API Key | 同上五大厂商（单厂商 `single-provider` 至**关卡 A**；跨厂商跑完整实现） | 仅 API 模式 | v1 双层流水线强制要求 API 模式；Google Gemini 与 DeepSeek 仅支持 API Key；单会话内不支持 CLI 与 API 混编，且无静默降级 |
 
 ### 2. 你手里有什么模型，就能直接跑什么
@@ -174,6 +175,29 @@ flowchart TD
   }
 }
 ```
+
+---
+
+## 智能场景路由 · Fabel 快速编排 · 一键 Bot · 小模型守卫 · 开源 Skills
+
+在完整工程流水线之外，ApexCluster 为日常高频任务提供五项开箱即用的智能加速能力（全部支持 API / 配置驱动，**不强制触发本地 Claude CLI 认证或登录核验**）：
+
+1. **自动场景路由（`claudedesign` + `astra6.2max` & `claude science`）**
+   - **美术 / 设计类任务**（PPT、网页/落地页、软件 UI/UX、海报与视觉构图）：自动识别并路由至 **`claudedesign`** 虚拟配置（默认绑定 `claude-opus-5-5`，可通过 `CLAUDEDESIGN_MODEL` / `CLAUDEDESIGN_BASE_URL` 或设置页 `#env-routing` 自定义模型或 OpenAI/Anthropic 兼容端点），同步挂载设计系统提示词与设计/PPT Skills。
+   - **学术论文 / 科研类任务**（论文撰写、文献综述、同行评审、LaTeX 顶会模板、统计分析）：自动路由至跨厂商双核 **`astra6.2max`（`gpt-6.2-astra` @ `max`）+ `claude science`（默认 `claude-opus-5-5`，可通过 `CLAUDE_SCIENCE_MODEL` / `CLAUDE_SCIENCE_BASE_URL` 覆盖）**，同步激活科研 Skills 并保持跨家族独立复核。
+   - 指挥台输入框实时预览路由结果（`POST /api/chat-route/preview`），新建会话与首轮提问均支持自动路由（`autoSceneRoute` / `autoScenePrompt`）。
+2. **Fabel 快速工作流编排（`claude-fable-5-2` / `fabel`）**
+   - 提问前可一键切换 **「Fabel 快速编排」**（或调用 `POST /api/fabel/orchestrate`），由 `claude-fable-5-2`（别名 `fabel`，默认 `low` 推理档位低延迟规划，可通过 `FABEL_ORCHESTRATOR_MODEL` / `FABEL_ORCHESTRATOR_EFFORT` 调整）快速输出多 Agent 角色分工、DAG 执行步骤与推荐 Skills，在输入框卡片预览后**一键启动**并无缝融入既有 `FrozenChatTeam` 工作流框架。
+3. **GrokBot 与 Muse 一键部署与直接问答**
+   - 内置加固的 loopback 本地服务（`services/grokbot` 默认 `127.0.0.1:18782`，默认对接 xAI `https://api.x.ai/v1` / `grok-4.7`；`services/muse` 默认 `127.0.0.1:18783`，默认对接 Meta Model API `https://api.meta.ai/v1` / `muse-spark-1.3`），同时支持经 SSRF 校验的自定义 OpenAI 兼容上游地址（不抓取浏览器 Cookie）。
+   - 在设置页 **「环境与连接 → Bot 一键部署（`#env-bots`）」**、聊天输入框就地部署按钮、或命令行一键启停（`compose.bots.yaml` / `scripts/deploy-bots.ps1` / `scripts/deploy-bots.sh`，`auto` 模式优先 Docker Compose，无 Docker 时自动回退零依赖本地 Node 进程）。部署后在输入框切换 `@GrokBot` / `@Muse` 或直接输入 `@grokbot ...` / `@muse ...` 即可直连问答。
+4. **小模型守卫（重复/相似问题自动取消 & 低价值话题直答）**
+   - 内置轻量小模型守卫（默认 `gpt-6-luna`，可选 `claude-haiku-5-5`、`deepseek-flash`、`muse-ember-1.0`，并支持确定性离线启发式兜底）：
+     - **重复/相似问题自动取消**：在时间窗口内检测到相同或语义高度相似的提问（同时覆盖用户消息与 `worker_submit` / `agent_submit` / `grok_submit` 委派子任务，排除独立评审任务），自动取消重复任务并在消息流中提供原对话跳转与 **「忽略去重并发送」**（`bypassSmallModelGuard: true`）一键绕过。
+     - **寒暄与低价值话题直答**：对简短问候、客套、纯闲聊与基础常识速问由小模型直接返回答案（标注「小模型直答」徽章），避免误触发重型多 Agent 集群；带有附件、代码、设计/学术任务或显式指定团队/Bot 的提问绝不误拦。
+5. **14 个内置开源 GitHub Skills（`agentskills.io` 标准）**
+   - 在保留原生 `document-delivery` 与 `source-research` 的基础上，精选整合 12 个经实核 **MIT / Apache-2.0** 许可的开源高星 Skill（涵盖前端/UI 设计、PPT/HTML 幻灯片、视觉海报、学术论文/文献综述/同行评审/LaTeX 模板/统计分析、工作流规划与系统排障），完整清单与版权修改说明见 [`src/chat/skills/catalog.json`](src/chat/skills/catalog.json) 与 [`src/chat/skills/ATTRIBUTION.md`](src/chat/skills/ATTRIBUTION.md)。
+   - 支持按场景自动推荐、通过 `GET /api/skills/catalog` 与 `GET /api/skills/catalog/:id` 查询，并在设置页 **Built-in Skills 浏览器（`#env-skills`）** 中按分类检索、预览完整 `SKILL.md` 与开关启停。
 
 ---
 
@@ -244,7 +268,17 @@ npm ci --prefix web && npm run build:web && npm start
 ```
 
 打开 <http://127.0.0.1:5170>（后端绝不向前端暴露密钥值）：
+- 在输入框左侧直接切换 **「智能路由 / Fabel 快速编排 / @GrokBot / @Muse」**，自动识别美术设计（`claudedesign`）与学术科研（`astra6.2max` + `claude science`）场景，或一键预览并启动 Fabel 多 Agent 工作流；
 - 点击输入框旁 **「自动协作 → 自定义协作团队」**，任选可用模型作为 **主 Agent**、勾选 `0–16` 位协作者与职责、设定调度及读写/验收权限（API 详见 [配置指南](docs/CONFIGURATION.md#per-task-custom-teams-and-lead-agent-dispatch)）；
+- 一键部署 **GrokBot / Muse** 本地桥接服务（也可在 Web 设置页 `#env-bots` 直接点击「一键部署」）：
+  ```sh
+  # PowerShell (Windows) — auto 模式自动优先 Docker Compose，无 Docker 时回退本地 Node loopback 进程
+  ./scripts/deploy-bots.ps1 all deploy
+  # Bash (macOS / Linux)
+  ./scripts/deploy-bots.sh all deploy
+  # 或直接使用 Docker Compose Profile
+  docker compose -f compose.bots.yaml --profile all up -d
+  ```
 - 若只配了 OpenAI Key，也可在「流水线」模式中直接选择 `single-provider` 跑通架构层并在 **关卡 A** 导出 PRD 与原型。
 
 > **注意**：通过 `npm start` 启动时，浏览器端无法授权新的本地产品目录；针对本地目录运行完整工程流水线请使用下方 `npm run pipeline`。
@@ -281,14 +315,16 @@ npm run pipeline -- --preset flagship        --requirement tests/fixtures/pipeli
 
 ```text
 ├── src/
-│   ├── providers/   # Anthropic Messages / OpenAI Responses / Google GenAI 统一适配与 ScriptedProvider
-│   ├── chat/        # 持久化对话运行时、加权调度、按任务自定义团队、窗口轮换、权限与工具边界
+│   ├── providers/   # Anthropic Messages / OpenAI Responses & Chat (含 Meta Muse) / Google GenAI 与 ScriptedProvider
+│   ├── chat/        # 对话运行时、场景路由、Fabel 编排、小模型守卫、Bot 管理器、内置开源 Skills 与工具边界
 │   ├── pipeline/    # 架构集群、关卡 A/B、契约校验、里程碑 DAG、跨厂商互审、集成、独立验收与 TRACE
 │   ├── exec/        # Docker 不可变沙箱、WSL bwrap、Windows MXC 与命令回执封装
 │   └── server/      # 仅监听 127.0.0.1 的本地 API 与实时事件流
-├── web/             # React 19 + TypeScript + Vite 指挥台前端与零后端静态在线演示 (web/demo/)
-├── config/          # 精确模型注册表、旗舰/单厂商名册预设与运行时配置模板
-├── docker/sandbox/  # 离线非 root 隔离执行容器定义
+├── web/             # React 19 + TypeScript + Vite 指挥台前端（含路由/编排/Bot/Skills 面板）与在线演示 (web/demo/)
+├── services/        # 加固本地服务：document-worker、grokbot（18782）与 muse（18783）
+├── config/          # 18 模型精确注册表、设计/科研/Fabel/旗舰/单厂商名册预设与运行时配置模板
+├── docker/sandbox/  # 离线非 root 隔离执行容器定义（以及 compose.yaml / compose.bots.yaml）
+├── scripts/         # 离线验证、发布扫描与一键 Bot 部署脚本 (deploy-bots.ps1 / deploy-bots.sh)
 ├── tests/           # 后端与前端自动化测试套件（零真实 API 调用的确定性协议夹具）
 └── docs/            # 配置、扩展、安全文档与界面演示素材
 ```

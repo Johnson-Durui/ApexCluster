@@ -1,0 +1,111 @@
+{
+  "version": 1,
+  "rootSeat": "claudedesign",
+  "seats": [
+    {
+      "id": "claudedesign",
+      "delegationWeight": 4,
+      "kind": "lead",
+      "promptFile": "scene-design.md",
+      "strengths": "Claude Design 视觉与交互设计主导：统筹 PPT 演示文稿、网页落地页、软件原型与品牌视觉设计体系。",
+      "bindings": {
+        "default": { "model": "claude-opus-5-5", "effort": "max", "delegation": "proactive" }
+      },
+      "can": {
+        "askUser": true,
+        "delegateSeats": ["design_reviewer", "visual_ideator", "design_builder"],
+        "writeMain": false,
+        "writeIsolated": false,
+        "integrate": false,
+        "acceptance": false,
+        "exec": false
+      }
+    },
+    {
+      "id": "design_reviewer",
+      "delegationWeight": 3,
+      "kind": "secondary",
+      "promptFile": "custom-reviewer.md",
+      "strengths": "跨家族独立视觉与可用性评审：检查信息层级、对比度、响应式布局与演示文稿渲染证据。",
+      "bindings": {
+        "default": { "model": "gpt-6.2-astra", "effort": "high", "delegation": "explicit" }
+      },
+      "can": {
+        "askUser": false,
+        "delegateSeats": ["design_builder"],
+        "writeMain": false,
+        "writeIsolated": false,
+        "integrate": false,
+        "acceptance": true,
+        "exec": true
+      }
+    },
+    {
+      "id": "visual_ideator",
+      "delegationWeight": 2,
+      "kind": "ideator",
+      "promptFile": "carbon.md",
+      "strengths": "视觉创意发散、色彩/版式备选方案与多维交互构思，不作最终裁决。",
+      "bindings": {
+        "default": { "model": "gemini-4-carbon", "effort": "high", "delegation": "explicit" }
+      },
+      "can": {
+        "askUser": false,
+        "delegateSeats": [],
+        "writeMain": false,
+        "writeIsolated": false,
+        "integrate": false,
+        "acceptance": false,
+        "exec": false
+      }
+    },
+    {
+      "id": "design_builder",
+      "delegationWeight": 2,
+      "kind": "builder",
+      "promptFile": "custom-writer.md",
+      "strengths": "设计产物唯一主写者：负责前端页面、组件代码、SVG 资产与演示文稿文件的落盘与构建验证。",
+      "bindings": {
+        "default": { "model": "claude-sonnet-5-5", "effort": "high", "delegation": "explicit" },
+        "implementation": { "model": "claude-sonnet-5-5", "effort": "high", "delegation": "proactive" }
+      },
+      "can": {
+        "askUser": false,
+        "delegateSeats": [],
+        "writeMain": true,
+        "writeIsolated": false,
+        "integrate": true,
+        "acceptance": false,
+        "exec": true
+      }
+    }
+  ],
+  "pools": [
+    {
+      "id": "fast_ui",
+      "delegationWeight": 1,
+      "binding": { "model": "grok-4.7", "effort": "high", "delegation": "none" },
+      "maxConcurrent": 32,
+      "maxWindowsPerTask": 2,
+      "strengths": "快速构建样式片段、图标/SVG 素材与独立副本前端验证任务。"
+    },
+    {
+      "id": "mini",
+      "delegationWeight": 1,
+      "binding": {
+        "byParentProvider": {
+          "anthropic": { "model": "claude-haiku-5-5", "effort": "medium", "delegation": "none" },
+          "openai": { "model": "gpt-6-luna", "effort": "medium", "delegation": "none" },
+          "google": { "model": "gemini-4-hydrogen", "effort": "medium", "delegation": "none" }
+        }
+      },
+      "maxConcurrent": 32,
+      "maxWindowsPerTask": 2,
+      "strengths": "低成本文案润色、标签整理与轻量设计校验子任务。"
+    }
+  ],
+  "layers": {
+    "architecture": { "pools": ["fast_ui", "mini"] },
+    "implementation": { "pools": ["fast_ui", "mini"] }
+  }
+}

@@ -57,6 +57,35 @@ Never silently fall back to `local-unsafe`. A missing backend blocks evidence-de
 
 Pipeline transitions are program-owned. Validate boundary data, persist the transition, and make event replay idempotent. Do not let model prose set completion. New artifacts should carry stable references and hashes, and recovery must stop when referenced input cannot be proved.
 
+## Add a built-in skill
+
+Built-in skills follow the `agentskills.io` `SKILL.md` convention under `src/chat/skills/<skill-id>/`:
+
+1. Create `src/chat/skills/<skill-id>/SKILL.md` (<= 1 MiB) with single-line YAML frontmatter conforming to `ExtensionHost`'s strict validator:
+   - `name`: must match `<skill-id>` and `^[a-z][a-z0-9_-]{0,39}$`;
+   - `description`: non-empty single line `<= 500` characters describing purpose and trigger conditions;
+   - optional `license` and `source` fields.
+2. Keep built-in skills self-contained prose/checklists — never rely on executable `scripts/` (which `ExtensionHost` intentionally blocks from `skill_read`).
+3. Register the skill in `src/chat/skills/catalog.json` (`id`, `name`, `title`, `titleZh`, `category`, `scenes`, `tags`, `sourceRepo`, `sourceUrl`, `license`, `description`, `enabledByDefault`) and record third-party copyright, source URL, and license/modification notices (MIT or Apache-2.0) in `src/chat/skills/ATTRIBUTION.md`. Never include personal email addresses or local paths.
+4. Validate with `npx tsx --test tests/chat-builtin-skills.test.ts tests/chat-extensions.test.ts`.
+
+## Add or customize a scene routing profile or Fabel workflow strategy
+
+- Scene classification and virtual profile alias resolution live in `src/chat/scene-router.ts` (`classifyChatScene`, `resolveModelAlias`, `resolveSceneRoute`), paired with prompt files under `src/chat/prompts/scene-*.md` and roster presets under `config/presets/roster.*.json`.
+- Keep virtual product names (such as `claudedesign`, `astra6.2max`, `claude-science`, `fabel`) mapped at the routing layer to exact registered model IDs rather than introducing bare aliases into `config/models.registry.json`.
+- Validate any custom upstream URL with SSRF checks (public HTTPS or loopback HTTP without embedded credentials, query strings, or fragments) and cover both positive and negative disambiguation cases in `tests/chat-scene-router.test.ts` and `tests/chat-fabel-orchestrator.test.ts` using `ScriptedProvider` or offline mode.
+
+## Add a one-click loopback bot bridge
+
+- Implement a zero-dependency loopback HTTP server under `services/<bot>/server.mjs` (plus a non-root read-only `Dockerfile` and an optional profile in `compose.bots.yaml`) exposing `GET /health`, `GET /v1/models`, and `POST /v1/chat/completions` with bounded session memory and `BOT_MOCK_MODE=1` offline test support.
+- Register defaults, SSRF endpoint validation, and deploy lifecycle hooks in `src/chat/bots/{config,deployer,client}.ts`. Spawn subprocesses exclusively with structured `argv` (`shell: false`), bound startup readiness waits, and guarantee clean process termination in `dispose()`.
+- Never scrape browser cookies or embed secrets in container args; read API keys strictly from named environment variables and verify offline end-to-end tests in `tests/chat-bot-deploy.test.ts`.
+
+## Customize small-model guard policies
+
+- Guard defaults and schemas live in `src/chat/small-model-config.ts`; classification, similarity scoring, subtask dedup, and non-interception guardrails live in `src/chat/small-model-guard.ts`.
+- Keep heavy/high-value tasks (attachments, code/debugging, design/academic prompts, explicit teams or direct bots, and `execution_review` subtasks) strictly exempted from trivial interception, always provide deterministic offline fallback behavior, and test with `ScriptedProvider` in `tests/chat-small-model-guard.test.ts`.
+
 ## Verification checklist
 
 ```sh

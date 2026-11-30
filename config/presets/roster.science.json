@@ -1,0 +1,120 @@
+{
+  "version": 1,
+  "rootSeat": "claude_science",
+  "seats": [
+    {
+      "id": "claude_science",
+      "delegationWeight": 4,
+      "kind": "lead",
+      "promptFile": "scene-science.md",
+      "strengths": "Claude Science 学术主导：负责论文框架设计、文献综合、学术写作统筹与目标期刊规范把控。",
+      "bindings": {
+        "default": { "model": "claude-opus-5-5", "effort": "max", "delegation": "proactive" }
+      },
+      "can": {
+        "askUser": true,
+        "delegateSeats": ["astra_max", "lit_analyst", "manuscript_writer"],
+        "writeMain": false,
+        "writeIsolated": false,
+        "integrate": false,
+        "acceptance": false,
+        "exec": false
+      }
+    },
+    {
+      "id": "astra_max",
+      "delegationWeight": 3,
+      "kind": "secondary",
+      "promptFile": "astra.md",
+      "strengths": "Astra 6.2 Max 跨家族科研核验与同行评审：负责数学推导、实验与统计严谨性核查及独立审稿验收。",
+      "bindings": {
+        "default": { "model": "gpt-6.2-astra", "effort": "max", "delegation": "explicit" },
+        "cluster": { "model": "gpt-6.2-astra", "effort": "max", "delegation": "proactive" }
+      },
+      "can": {
+        "askUser": false,
+        "delegateSeats": ["lit_analyst", "manuscript_writer"],
+        "writeMain": false,
+        "writeIsolated": false,
+        "integrate": false,
+        "acceptance": true,
+        "exec": true
+      }
+    },
+    {
+      "id": "lit_analyst",
+      "delegationWeight": 2,
+      "kind": "crossref",
+      "promptFile": "custom-collaborator.md",
+      "strengths": "长上下文文献阅读、相关工作分类矩阵整理与引用缺口标记。",
+      "bindings": {
+        "default": { "model": "gemini-4-carbon", "effort": "high", "delegation": "explicit" }
+      },
+      "can": {
+        "askUser": false,
+        "delegateSeats": [],
+        "writeMain": false,
+        "writeIsolated": false,
+        "integrate": false,
+        "acceptance": false,
+        "exec": false
+      }
+    },
+    {
+      "id": "manuscript_writer",
+      "delegationWeight": 2,
+      "kind": "builder",
+      "promptFile": "custom-writer.md",
+      "strengths": "学术手稿与实验脚本主写者：负责 LaTeX / BibTeX / Markdown 论文落盘与统计分析代码执行。",
+      "bindings": {
+        "default": { "model": "claude-fable-5-2", "effort": "high", "delegation": "explicit" },
+        "implementation": { "model": "claude-fable-5-2", "effort": "high", "delegation": "proactive" }
+      },
+      "can": {
+        "askUser": false,
+        "delegateSeats": [],
+        "writeMain": true,
+        "writeIsolated": false,
+        "integrate": true,
+        "acceptance": false,
+        "exec": true
+      }
+    }
+  ],
+  "pools": [
+    {
+      "id": "hydrogen",
+      "delegationWeight": 1,
+      "binding": { "model": "gemini-4-hydrogen", "effort": "high", "delegation": "none" },
+      "maxConcurrent": 32,
+      "maxWindowsPerTask": 2,
+      "strengths": "长上下文批量文献提取、附录材料整理与一致性交叉检查。"
+    },
+    {
+      "id": "deepseek",
+      "delegationWeight": 1,
+      "binding": { "model": "deepseek-v4-pro", "effort": "high", "delegation": "none" },
+      "maxConcurrent": 32,
+      "maxWindowsPerTask": 2,
+      "strengths": "公式推导、实验统计脚本编写与数值复现检查。"
+    },
+    {
+      "id": "mini",
+      "delegationWeight": 1,
+      "binding": {
+        "byParentProvider": {
+          "anthropic": { "model": "claude-haiku-5-5", "effort": "medium", "delegation": "none" },
+          "openai": { "model": "gpt-6-luna", "effort": "medium", "delegation": "none" },
+          "google": { "model": "gemini-4-hydrogen", "effort": "medium", "delegation": "none" }
+        }
+      },
+      "maxConcurrent": 32,
+      "maxWindowsPerTask": 2,
+      "strengths": "术语统一、格式核对与轻量文献摘要抽取子任务。"
+    }
+  ],
+  "layers": {
+    "architecture": { "pools": ["hydrogen", "mini"] },
+    "implementation": { "pools": ["deepseek", "hydrogen", "mini"] }
+  }
+}

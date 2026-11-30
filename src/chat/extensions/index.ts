@@ -1,2 +1,33 @@
 export { ExtensionHost, type ExtensionHostOptions } from './extension-host.js';
-export { extensionConfigSchema, emptyExtensionConfig, type ExtensionConfig } from './config.js';
+export {
+  extensionConfigSchema,
+  emptyExtensionConfig,
+  botsConfigFromEnv,
+  extensionConfigFromEnv,
+  builtinSkillsConfigSchema,
+  defaultBuiltinSkillsConfig,
+  type ExtensionConfig,
+  type ChatServicesConfig,
+  type BuiltinSkillsConfig,
+} from './config.js';
+export {
+  builtinSkillCategorySchema,
+  builtinSkillSceneSchema,
+  builtinSkillEntrySchema,
+  builtinSkillCatalogSchema,
+  parseSkillFrontmatter,
+  getDefaultBuiltinSkillsDir,
+  loadBuiltinSkillCatalog,
+  listBuiltinSkills,
+  readBuiltinSkillContent,
+  getRecommendedBuiltinSkills,
+  toExtensionSkillRoots,
+  type BuiltinSkillCategory,
+  type BuiltinSkillScene,
+  type BuiltinSkillEntry,
+  type BuiltinSkillCatalog,
+  type BuiltinSkillFrontmatter,
+  type BuiltinSkillContentResult,
+  type BuiltinSkillRecord,
+  type ExtensionSkillRoot,
+} from './builtin-skills.js';

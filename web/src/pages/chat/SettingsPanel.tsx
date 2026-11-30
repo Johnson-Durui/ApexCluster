@@ -8,9 +8,11 @@ import { ApiError } from '../../lib/api';
 import { chatApi, type ApiChatConfiguration, type ChatCapabilities, type ChatSettings, type ExecCapability, type ServiceCapability } from '../../lib/chat-api';
 import { AdvancedSection } from './settings/AdvancedSection';
 import { ApiConfigurationStatus } from './settings/ApiSection';
+import { BotsDeploySection } from './settings/BotsDeploySection';
 import { McpSection } from './settings/McpSection';
 import { MediaSettingsSection } from './settings/MediaSection';
 import { draftWrite, initialPanelState, panelReducer } from './settings/panelState';
+import { RoutingGuardSection } from './settings/RoutingGuardSection';
 import { SettingsSaveBar, StaleDraftPrompt } from './settings/SaveBar';
 import { DocWorkerSection, RuntimeSection } from './settings/ServicesSection';
 import { SkillsSection } from './settings/SkillsSection';
@@ -20,6 +22,9 @@ import './settings.css';
 // Every export the tests and other pages import from this module stays here.
 export { ServiceStatusList } from './settings/ServicesSection';
 export { ApiConfigurationStatus } from './settings/ApiSection';
+export { BotsDeploySection } from './settings/BotsDeploySection';
+export { RoutingGuardSection } from './settings/RoutingGuardSection';
+export { BuiltinSkillsBrowser } from './settings/BuiltinSkillsBrowser';
 export { mcpApiKeyHeader, renameTool, setToolAccess } from './settings/McpSection';
 export { MediaSettingsSection, mediaProvider, newCodexMedia, newMedia, selectMediaProvider, updateCodexMedia, type MediaProvider } from './settings/MediaSection';
 
@@ -145,6 +150,8 @@ export default function SettingsPanel({ onDirtyChange }: SettingsPanelProps = {}
     <RuntimeSection exec={exec} services={services} loading={loading} saving={saving} dirty={dirty} headingRef={runtimeHeading}
       onReload={() => void reloadThenAnnounce(() => load(undefined, { discard: dirty > 0 }))} />
     <ApiConfigurationStatus configuration={apiConfiguration} />
+    <RoutingGuardSection settings={settings} onChange={commit} />
+    <BotsDeploySection settings={settings} onChange={commit} />
     <DocWorkerSection settings={settings} onChange={commit} />
     <McpSection settings={settings} onChange={commit} rowKeys={rowKeys.mcp} />
     <SkillsSection settings={settings} onChange={commit} rowKeys={rowKeys.skills} />

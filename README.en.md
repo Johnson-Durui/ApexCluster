@@ -25,7 +25,8 @@
   <img src="https://img.shields.io/badge/Node.js-%E2%89%A522.12-339933?logo=node.js&logoColor=white" alt="Node.js >= 22.12" />
   <img src="https://img.shields.io/badge/Auth-Local%20Subscriptions%20%2B%20BYOK-0EA5E9" alt="Local Subscriptions + BYOK API" />
   <img src="https://img.shields.io/badge/Orchestration-Custom%20Lead%20%26%20Per--Task%20Teams-7C3AED" alt="Custom Lead & Per-Task Teams" />
-  <img src="https://img.shields.io/badge/Providers-5%20Frontier%20Labs-8A2BE2" alt="5 Frontier Providers" />
+  <img src="https://img.shields.io/badge/Providers-6%20Frontier%20Labs-8A2BE2" alt="6 Frontier Providers" />
+  <img src="https://img.shields.io/badge/Skills-14%20Built--in%20Open%20Skills-059669" alt="14 Built-in Open-Source Skills" />
   <img src="https://img.shields.io/badge/Sandbox-Immutable%20Docker-2496ED?logo=docker&logoColor=white" alt="Immutable Docker Sandbox" />
   <img src="https://img.shields.io/badge/License-MIT-0E8A16" alt="MIT License" />
 </p>
@@ -55,8 +56,8 @@ Run the same demo locally: `npm ci --prefix web && npm --prefix web run dev:demo
    The Dual-Model Review Workbench (`/api/runs`, `npm run probe`) plugs directly into your existing local **Claude Code (Claude Pro/Max)** and **Codex CLI (ChatGPT Plus/Pro)** logins with no extra API keys. Child processes automatically isolate `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `CODEX_API_KEY`, and all `*_API_KEY` env vars so invocations stay purely on your subscription channel. Proof-gated local CLI chats (incl. optional Cursor Agent CLI) and full BYOK API mode are also supported.
 2. **One Prompt Dispatches the Right Models Automatically**
    Describe your goal in a single sentence; the Lead Agent decomposes tasks and dynamically dispatches authorized flagship seats and up to `64`-way parallel worker pools (`agent_submit` / `worker_submit` / `fanout_submit`), collecting and adjudicating results without manual model switching or context copying.
-3. **Best-Fit Model Workflow for Every Stage**
-   Natively orchestrating **Anthropic, OpenAI, Google, xAI, and DeepSeek**: `Claude Fable` leads & clarifies, `Gemini Carbon` diverges, `GPT Sol` builds & integrates, `Claude Opus` implements in isolation & cross-reviews, `GPT Astra` runs independent acceptance, and `Grok / Gemini Hydrogen / DeepSeek` power high-concurrency worker pools — outputting a complete PRD & prototype at **Gate A** (standalone for PMs) through verified delivery at **Gate B**.
+3. **Best-Fit Model Workflow & Auto Scene Routing**
+   Natively orchestrating **Anthropic, OpenAI, Google, xAI, DeepSeek, and Meta**: `Claude Fable` leads, clarifies, and rapidly plans multi-agent workflows; `Gemini Carbon` diverges; `GPT Sol` builds & integrates; `Claude Opus` implements in isolation & cross-reviews; `GPT Astra` runs independent acceptance; and `Grok / Gemini Hydrogen / DeepSeek / Meta Muse` power worker pools and direct chats. Art, PPT, web, and software UI prompts auto-route to **`claudedesign`**, while academic paper & research prompts auto-route to **`astra6.2max` + `claude science`** — outputting a complete PRD & prototype at **Gate A** (standalone for PMs) through verified delivery at **Gate B**.
 4. **Partial-Model Ready — Per-Task Teams & Custom Lead Agent**
    No need for all 5 labs: start cleanly with 1, 2, or any subset of available models, with unavailable options transparently reported and **zero silent downgrade**. In Command Deck (or `POST /api/chats`), freely designate **any available API model or local CLI seat as the Lead Agent**, pick `0–16` collaborators, and grant explicit dispatch permissions (`proactive` / `explicit` / `none`); even one API provider (`single-provider`) delivers complete PRDs & prototypes at Gate A.
 5. **Production-Grade Multi-Agent Engineering Cluster**
@@ -133,7 +134,7 @@ The flagship roster is the full ceiling, not a starting prerequisite. ApexCluste
 | :--- | :--- | :--- | :---: | :--- |
 | **Dual-Model Review Workbench**<br>(`/api/runs` · `npm run probe` · Web *New Review*) | Local Subscription CLI | **Claude Code** (Claude Pro/Max)<br>**Codex CLI** (ChatGPT Plus/Pro)<br>Optional **Cursor Agent CLI** (Grok) | **✅ Out of the Box**<br>(Claude Code + Codex CLI) | Child processes automatically isolate `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `OPENAI_API_KEY`, `CODEX_API_KEY`, `CURSOR_API_KEY`, and all `*_API_KEY` env vars to stay purely on local subscriptions; `npm run probe` verifies `claude auth status` & `codex login status`. Cursor CLI requires H7 capability records |
 | **Command Deck Chat CLI Mode**<br>(`driverMode: "cli"`) | Local Subscription CLI | `claude` (Claude Code), `astra` / `sol` (Codex CLI), `grok` (Cursor Agent CLI) | **🔒 Proof-Gated**<br>(No API Keys) | Dynamic host tools + **per-task custom Lead Agent across any qualified CLI seat** (`cliRoster`); requires local `capabilities/models.json` proofs + Windows Job supervisor isolation (plus WSL2 `bwrap` for Cursor chat) |
-| **Command Deck Chat API Mode**<br>(`driverMode: "api"`, default) | BYOK API Keys | Anthropic · OpenAI · Google Gemini · xAI · DeepSeek + custom/local OpenAI-compatible endpoints | Configured provider keys | Verify only the providers you own (`npm run models:verify -- --provider <p>`); supports loopback `127.0.0.1` / `localhost` endpoints via `config/models.registry.local.json`; full per-task custom team support |
+| **Command Deck Chat API Mode**<br>(`driverMode: "api"`, default) | BYOK API Keys | Anthropic · OpenAI · Google Gemini · xAI · DeepSeek · Meta Muse + custom/local OpenAI-compatible endpoints | Configured provider keys | Verify only the providers you own (`npm run models:verify -- --provider <p>`); supports loopback `127.0.0.1` / `localhost` endpoints via `config/models.registry.local.json`; full auto scene routing, Fabel rapid orchestration, small-model guard & per-task custom teams |
 | **v1 Two-Layer Flagship Pipeline**<br>(`npm run pipeline` · Web *Pipeline*) | BYOK API Keys | Same 5 labs (`single-provider` through **Gate A**; multi-family for full delivery) | API mode only | v1 Two-Layer Pipeline requires API mode; Google Gemini and DeepSeek are API-key only; single chats do not mix CLI and API seats, with zero silent downgrade |
 
 ### 2. What You Have → Ready Immediately
@@ -174,6 +175,29 @@ Example (`POST /api/chats` — designating a custom Lead Agent and collaborators
   }
 }
 ```
+
+---
+
+## Smart Scene Routing · Fabel Rapid Orchestration · One-Click Bots · Small-Model Guard · Built-In Open-Source Skills
+
+Alongside the full two-layer engineering pipeline, ApexCluster adds five out-of-the-box productivity & efficiency pillars (100% API/config-driven with **zero forced local Claude CLI verification or auth prompts**):
+
+1. **Auto Scene Routing (`claudedesign` + `astra6.2max` & `claude science`)**
+   - **Art & Design tasks** (PPT decks, websites/landing pages, software UI/UX, posters & visual layouts): automatically route to the **`claudedesign`** profile (defaulting to `claude-opus-5-5`, overridable via `CLAUDEDESIGN_MODEL` / `CLAUDEDESIGN_BASE_URL` or Settings `#env-routing`) paired with design system prompts and design/slides skills.
+   - **Academic Paper & Scientific Research tasks** (manuscript drafting, literature reviews, peer review, LaTeX venue formatting, statistical analysis): automatically route to cross-family **`astra6.2max` (`gpt-6.2-astra` @ `max`) + `claude science` (defaulting to `claude-opus-5-5`, overridable via `CLAUDE_SCIENCE_MODEL` / `CLAUDE_SCIENCE_BASE_URL`)**, loading scientific skills with independent cross-vendor verification.
+   - Command Deck previews matched routes live in the composer (`POST /api/chat-route/preview`) and supports automatic scene routing at chat creation or first turn (`autoSceneRoute` / `autoScenePrompt`).
+2. **Fabel Rapid Workflow Orchestration (`claude-fable-5-2` / `fabel`)**
+   - Switch the composer target to **Fabel Rapid Orchestration** (or call `POST /api/fabel/orchestrate`) to let `claude-fable-5-2` (alias `fabel`, default `low` effort for fast planning; configurable via `FABEL_ORCHESTRATOR_MODEL` / `FABEL_ORCHESTRATOR_EFFORT`) rapidly synthesize a multi-agent team, ordered DAG workflow steps, and recommended skills — then preview and launch directly into the existing `FrozenChatTeam` framework in one click.
+3. **One-Click Deployment & Direct Chat for `grokbot` and `muse`**
+   - Ships hardened loopback-only bridge services (`services/grokbot` on `127.0.0.1:18782`, defaulting to xAI `https://api.x.ai/v1` / `grok-4.7`; `services/muse` on `127.0.0.1:18783`, defaulting to Meta Model API `https://api.meta.ai/v1` / `muse-spark-1.3`), plus SSRF-validated custom OpenAI-compatible upstream URLs (no browser cookie scraping).
+   - Deploy, inspect, or stop in one click via **Environment → Bot Deploy (`#env-bots`)**, inline composer controls, `compose.bots.yaml`, or `scripts/deploy-bots.{ps1,sh}` (`auto` mode prefers Docker Compose and falls back seamlessly to a zero-dependency local Node process when Docker is unavailable). Once running, select `@GrokBot` / `@Muse` or prefix messages with `@grokbot` / `@muse` right inside the chat box.
+4. **Small-Model Guard (Duplicate Auto-Cancellation & Trivial Topic Fast-Path)**
+   - A configurable lightweight small model (default `gpt-6-luna`; supports `claude-haiku-5-5`, `deepseek-flash`, `muse-ember-1.0`, plus deterministic offline heuristic fallback) intercepts low-value overhead before invoking heavy multi-agent workflows:
+     - **Duplicate / Similar Question Auto-Cancellation**: detects identical or semantically similar prompts within a configurable window (covering both user turns and delegated subtasks in `worker_submit` / `agent_submit` / `grok_submit`, while exempting independent reviews), cancels redundant work, links the original turn, and provides a one-click bypass (`bypassSmallModelGuard: true`).
+     - **Trivial / Chitchat Direct Answer**: answers short greetings, filler, and simple quick-QA directly with the small model (badged in the thread) while strictly preserving non-interception guardrails for attachments, design/academic prompts, coding/analysis requests, and explicit team/bot targets.
+5. **14 Built-In Open-Source GitHub Skills (`agentskills.io` Format)**
+   - Preserves ApexCluster's native `document-delivery` and `source-research` skills and bundles 12 curated, license-verified **MIT / Apache-2.0** skills adapted from `anthropics/skills`, `nextlevelbuilder/ui-ux-pro-max-skill`, `hugohe3/ppt-master`, `zarazhangrui/frontend-slides`, `K-Dense-AI/scientific-agent-skills`, and `obra/superpowers` — complete with structured metadata in [`src/chat/skills/catalog.json`](src/chat/skills/catalog.json) and full attribution/modification notices in [`src/chat/skills/ATTRIBUTION.md`](src/chat/skills/ATTRIBUTION.md).
+   - Browse by category, inspect full `SKILL.md` bodies lazily, and toggle individual skills on/off via **Settings → Built-in Skills (`#env-skills`)** or `GET /api/skills/catalog`.
 
 ---
 
@@ -244,7 +268,17 @@ npm ci --prefix web && npm run build:web && npm start
 ```
 
 Open <http://127.0.0.1:5170> (raw API key values are never exposed to the browser):
+- Pick **Smart Route / Fabel Rapid Orchestration / @GrokBot / @Muse** right next to the composer to auto-route design (`claudedesign`) or academic (`astra6.2max` + `claude science`) prompts, preview Fabel workflow plans, or chat directly with bots;
 - Click **Auto Collab (`自动协作`) → Custom Team (`自定义协作团队`)** next to the composer to designate any available model as **Lead Agent**, pick `0–16` collaborators & roles, and set dispatch / write / acceptance permissions (API details in [Configuration](docs/CONFIGURATION.md#per-task-custom-teams-and-lead-agent-dispatch));
+- One-click deploy **GrokBot / Muse** local bridge services (or click Deploy inside Web Settings `#env-bots`):
+  ```sh
+  # PowerShell (Windows) — auto mode uses Docker Compose when available, otherwise falls back to local Node loopback
+  ./scripts/deploy-bots.ps1 all deploy
+  # Bash (macOS / Linux)
+  ./scripts/deploy-bots.sh all deploy
+  # Or directly via Docker Compose profile
+  docker compose -f compose.bots.yaml --profile all up -d
+  ```
 - With only an OpenAI key, switch to Pipeline mode and pick `single-provider` right in the UI to produce the full PRD & prototype through **Gate A**.
 
 > **Note**: When started via `npm start`, the browser UI cannot grant access to a new project directory. To run a full pipeline against a local directory, use `npm run pipeline` below.
@@ -281,14 +315,16 @@ Exit codes (streaming NDJSON): `0` completed · `2` invalid args/paths · `3` ca
 
 ```text
 ├── src/
-│   ├── providers/   # Normalized Anthropic Messages, OpenAI Responses & Google GenAI adapters + ScriptedProvider
-│   ├── chat/        # Durable event-sourced runtime, weighted scheduler, custom per-task teams, window rotation & tools
+│   ├── providers/   # Normalized Anthropic Messages, OpenAI Responses/Chat (incl. Meta Muse) & Google GenAI + ScriptedProvider
+│   ├── chat/        # Durable runtime, scene router, Fabel orchestrator, small-model guard, bot deployer & built-in skills
 │   ├── pipeline/    # Architecture cluster, Gates A/B, contracts, milestone DAG, cross-review, acceptance & TRACE
 │   ├── exec/        # Immutable Docker sandbox, WSL bwrap, Windows MXC & command receipts
 │   └── server/      # Loopback-only local API & real-time event stream
-├── web/             # React 19 + TypeScript + Vite Command Deck UI & backend-free online demo (web/demo/)
-├── config/          # Exact model registry, flagship/single-provider rosters & runtime config templates
-├── docker/sandbox/  # Offline non-root execution container definition
+├── web/             # React 19 + TypeScript + Vite Command Deck UI (routing, bots & skills panels) & online demo (web/demo/)
+├── services/        # Hardened local services: document-worker, grokbot (18782) & muse (18783)
+├── config/          # 18-model exact registry, design/science/fabel/flagship/single-provider presets & config templates
+├── docker/sandbox/  # Offline non-root execution container definition (plus compose.yaml & compose.bots.yaml)
+├── scripts/         # Verification, prepublish scan & one-click bot deploy CLIs (deploy-bots.ps1 / deploy-bots.sh)
 ├── tests/           # Deterministic backend & frontend test suites (zero live API calls)
 └── docs/            # Configuration, extending, security docs & UI screenshots
 ```

@@ -7,6 +7,7 @@ import { seatInk, SEAT_INKS } from '../observatoryTheme';
 const NAMES: Record<string, string> = {
   claude: 'Claude', astra: 'Astra', sol: 'Sol', grok: 'Grok', opus: 'Opus',
   carbon: 'Carbon', hydrogen: 'Hydrogen', deepseek: 'DeepSeek', mini: 'Mini',
+  grokbot: 'GrokBot', muse: 'Muse',
 };
 
 /** Display name of a seat id; unknown seats keep their id (never a borrowed name). */

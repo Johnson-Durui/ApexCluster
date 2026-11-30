@@ -2,13 +2,93 @@
 // names only — never model-generated text), plus the real-state thinking placeholder. ActivityList is re-exported by
 // ChatPanels, so its strings stay pinned by ChatPanels.test.tsx.
 import { Fragment, memo, useState } from 'react';
-import type { AgentTask, ChatRecord } from '../../../lib/chat-api';
+import type { AgentTask, ChatRecord, ChatTurn } from '../../../lib/chat-api';
 import { Status, Tag, type StatusKind } from '../../../components/ui';
 import { isFixedDemoId } from '../../../lib/fixed-demo';
 import { activeTask, publicActivities, type PublicActivity, type ToolEvidence } from '../chatModel';
 import type { ActivityListExtraProps } from '../workspaceContracts';
 import { Elapsed } from './Elapsed';
 import { SeatMark, seatLabel, seatStyle, TASK_KIND, TASK_WORD } from './seats';
+
+export function sceneProfileLabel(profileId?: string, displayName?: string): string | null {
+  if (profileId === 'claudedesign') return 'Claude Design';
+  if (profileId === 'academic-astra-science') return 'Astra 6.2 Max + Claude Science';
+  return displayName?.trim() || null;
+}
+
+export interface TurnMetaProps {
+  userText?: string;
+  sending?: boolean;
+  onBypassDuplicate?(text: string): void;
+  onJumpTurn?(turnId: string): void;
+}
+
+function TurnGuardBanner({
+  turn,
+  userText,
+  sending,
+  onBypassDuplicate,
+  onJumpTurn,
+}: { turn: ChatTurn } & TurnMetaProps) {
+  if (turn.guardOutcome === 'cancel_duplicate') {
+    const matchedShort = turn.guardMatchedId ? turn.guardMatchedId.slice(0, 8) : undefined;
+    return <section className="turn-callout turn-guard-duplicate" role="status" aria-label="重复问题拦截提示">
+      <div className="turn-callout-head">
+        <Status kind="stop">小模型已自动取消重复/相似问题</Status>
+        {turn.guardModel ? <Tag className="mono">{turn.guardModel}</Tag> : null}
+      </div>
+      {turn.guardReason ? <p className="turn-callout-reason">{turn.guardReason}</p> : null}
+      <div className="turn-callout-actions">
+        {turn.guardMatchedId ? (
+          <a
+            className="btn sm ghost turn-matched-link"
+            href={`#turn-${encodeURIComponent(turn.guardMatchedId)}`}
+            data-matched-turn={turn.guardMatchedId}
+            onClick={event => {
+              if (!onJumpTurn) return;
+              event.preventDefault();
+              onJumpTurn(turn.guardMatchedId!);
+            }}
+          >
+            定位相似历史轮次{matchedShort ? ` · #${matchedShort}` : ''}
+          </a>
+        ) : null}
+        {onBypassDuplicate && userText ? (
+          <button
+            type="button"
+            className="btn sm turn-bypass-btn"
+            disabled={sending}
+            onClick={() => onBypassDuplicate(userText)}
+          >
+            忽略去重并发送
+          </button>
+        ) : null}
+      </div>
+    </section>;
+  }
+
+  if (turn.guardOutcome === 'direct_answer') {
+    return <div className="turn-callout turn-guard-direct" role="status">
+      <Tag tone="ok">小模型直答{turn.guardModel ? ` · ${turn.guardModel}` : ''}</Tag>
+      {turn.guardReason ? <span className="turn-callout-note">{turn.guardReason}</span> : null}
+    </div>;
+  }
+
+  if (turn.directBot === 'grokbot' || turn.directBot === 'muse') {
+    const botName = turn.directBot === 'grokbot' ? 'GrokBot' : 'Muse';
+    const meta = [
+      turn.directBotModel,
+      typeof turn.directBotLatencyMs === 'number' ? `${turn.directBotLatencyMs} ms` : undefined,
+    ].filter(Boolean).join(' · ');
+    return <div className="turn-callout turn-bot-direct" data-seat={turn.directBot} style={seatStyle(turn.directBot)}>
+      <SeatMark seat={turn.directBot} />
+      <Tag tone="ok">{botName}</Tag>
+      <span className="turn-bot-meta mono">{meta || '直连对话'}</span>
+    </div>;
+  }
+
+  return null;
+}
 
 const activityLabels: Record<PublicActivity['status'], string> = { ...TASK_WORD, pending: '等待开始', in_progress: '正在处理', running: '开始工作' };
 const activityKinds: Record<PublicActivity['status'], StatusKind> = { ...TASK_KIND, pending: 'queue', in_progress: 'run', running: 'run' };
@@ -37,23 +117,40 @@ function ActivityRow({ item, lead }: { item: PublicActivity; lead: string }) {
   </tr>;
 }
 
-export const ActivityList = memo(function ActivityList({ chat, tools, turnId, lead }: { chat: ChatRecord; tools: ToolEvidence[]; turnId: string } & ActivityListExtraProps) {
+export const ActivityList = memo(function ActivityList({
+  chat, tools, turnId, lead, userText, sending, onBypassDuplicate, onJumpTurn,
+}: { chat: ChatRecord; tools: ToolEvidence[]; turnId: string } & ActivityListExtraProps & TurnMetaProps) {
   const tasks = chat.tasks.filter(task => task.turnId === turnId);
   const root = tasks.find(task => !task.parentTaskId);
-  if (!root) return null;
+  const turn = chat.turns.find(item => item.id === turnId);
   const items = publicActivities(chat, tools, turnId);
   const rows = activityRows(items);
+  const hasGuardOrBot = Boolean(
+    turn && (turn.guardOutcome === 'cancel_duplicate' || turn.guardOutcome === 'direct_answer' || turn.directBot === 'grokbot' || turn.directBot === 'muse'),
+  );
+  if (hasGuardOrBot && turn && (!root || rows.length === 0)) {
+    return <TurnGuardBanner turn={turn} userText={userText} sending={sending} onBypassDuplicate={onBypassDuplicate} onJumpTurn={onJumpTurn} />;
+  }
+  if (!root) return null;
   const working = tasks.some(activeTask);
   // "Active" (§7): queued | running | waiting_children. A turn that only waits on the user does not tick.
   const ticking = tasks.some(task => task.status === 'queued' || task.status === 'running' || task.status === 'waiting_children');
   const demo = isFixedDemoId(chat.id);
-  const turn = chat.turns.find(item => item.id === turnId);
   const leadName = lead ?? seatLabel(root.role);
   const kind: StatusKind = working ? (root.status === 'waiting_user' ? 'you' : root.status === 'waiting_children' ? 'child' : 'run') : TASK_KIND[root.status];
+  const isFirstTurn = chat.turns[0]?.id === turnId;
+  const sceneTag = sceneProfileLabel(
+    turn?.sceneProfileId ?? (isFirstTurn ? chat.sceneProfile?.profileId : undefined),
+    isFirstTurn ? chat.sceneProfile?.displayName : undefined,
+  );
+  const fabelSummary = turn?.fabelPlanSummary ?? (isFirstTurn ? chat.fabelPlan?.summary : undefined);
   return <div className="turn" data-seat={root.role} style={seatStyle(root.role)}>
+    {hasGuardOrBot && turn ? <TurnGuardBanner turn={turn} userText={userText} sending={sending} onBypassDuplicate={onBypassDuplicate} onJumpTurn={onJumpTurn} /> : null}
     <header className="turn-head">
       <SeatMark seat={root.role} /><b>{leadName} · 主控</b>
       <Status kind={kind}>{working ? '正在处理任务' : TURN_WORDS[root.status]}</Status>
+      {sceneTag ? <Tag tone="ok">{sceneTag}</Tag> : null}
+      {fabelSummary ? <Tag title={fabelSummary}>Fabel 工作流编排</Tag> : null}
       {demo ? <Tag tone="mock">▷ 预设演示</Tag> : null}
       {!demo ? <Elapsed since={turn?.createdAt ?? root.createdAt} until={working ? undefined : turn?.completedAt ?? root.updatedAt} active={ticking} /> : null}
     </header>
@@ -85,9 +182,11 @@ export function ThinkingLine({ chat, turnId, lead }: { chat: ChatRecord; turnId:
 }
 
 /** ActivityList plus the thinking line when the turn has no assistant message yet. */
-export function TurnBlock({ chat, tools, turnId, lead, answered }: { chat: ChatRecord; tools: ToolEvidence[]; turnId: string; lead: string; answered: boolean }) {
+export function TurnBlock({
+  chat, tools, turnId, lead, answered, userText, sending, onBypassDuplicate, onJumpTurn,
+}: { chat: ChatRecord; tools: ToolEvidence[]; turnId: string; lead: string; answered: boolean } & TurnMetaProps) {
   return <Fragment>
-    <ActivityList chat={chat} tools={tools} turnId={turnId} lead={lead} />
+    <ActivityList chat={chat} tools={tools} turnId={turnId} lead={lead} userText={userText} sending={sending} onBypassDuplicate={onBypassDuplicate} onJumpTurn={onJumpTurn} />
     {answered ? null : <ThinkingLine chat={chat} turnId={turnId} lead={lead} />}
   </Fragment>;
 }

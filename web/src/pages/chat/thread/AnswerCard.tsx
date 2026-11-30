@@ -42,13 +42,13 @@ export function AnswerCard({ message, lead, seat, demo, fresh }: { message: Chat
   </article>;
 }
 
-export function MessageItem({ message, lead, seat, demo, fresh, attachments }: { message: ChatMessage; lead: string; seat?: string; demo: boolean; fresh: boolean; attachments?: ReactNode }) {
+export function MessageItem({ message, lead, seat, demo, fresh, attachments, id }: { message: ChatMessage; lead: string; seat?: string; demo: boolean; fresh: boolean; attachments?: ReactNode; id?: string }) {
   if (message.pipelineGate) return <GateReceipt message={message} fresh={fresh} />;
   if (message.role === 'assistant') return <AnswerCard message={message} lead={lead} seat={seat} demo={demo} fresh={fresh} />;
   if (message.role === 'system') {
-    return <article className="chat-message system"><span className="sr-only message-role">系统</span><div className="message-text">{message.text}</div></article>;
+    return <article id={id} className="chat-message system"><span className="sr-only message-role">系统</span><div className="message-text">{message.text}</div></article>;
   }
-  return <article className={`chat-message user${fresh ? ' is-fresh' : ''}`}>
+  return <article id={id} className={`chat-message user${fresh ? ' is-fresh' : ''}`}>
     <span className="sr-only message-role">你</span>
     <div className="message-text">{message.text}</div>
     {attachments}

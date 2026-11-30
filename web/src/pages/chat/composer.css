@@ -162,3 +162,44 @@
 .cost-confirm{display:inline-flex;align-items:center;gap:6px;color:var(--ink-2);cursor:pointer}
 .cost-confirmed{display:inline-flex;align-items:center;gap:4px;color:var(--ink-2)}
 .cost-confirmed button{color:var(--ink-2);font-size:12px;text-decoration:underline;text-underline-offset:2px}
+
+/* smart route & direct bot controls */
+.smart-route-bar{display:grid;gap:6px;padding-bottom:6px;border-bottom:1px solid var(--line);min-width:0}
+.smart-route-row{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px 10px;min-width:0}
+.smart-target-group{display:inline-flex;flex-wrap:wrap;align-items:center;padding:2px;gap:2px;border:1px solid var(--line-2);border-radius:var(--r2);background:var(--surface-2)}
+.smart-target-pill{position:relative;display:inline-flex;align-items:center;gap:5px;height:24px;padding:0 8px;border-radius:var(--r1);color:var(--ink-2);font-size:var(--fs-meta);font-weight:500;cursor:pointer;white-space:nowrap;transition:background-color var(--t-hover),color var(--t-hover)}
+.smart-target-pill:hover{color:var(--ink);background:var(--hover)}
+.smart-target-pill input{position:absolute;opacity:0;width:1px;height:1px;pointer-events:none}
+.smart-target-pill.is-active,.smart-target-pill:has(input:checked){background:var(--ink);color:var(--on-dark)}
+.smart-target-pill:has(input:focus-visible){outline:var(--focus-outline);outline-offset:1px}
+.smart-bot-dot{display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--idle);flex:none}
+.smart-bot-dot.is-live{background:var(--ok)}
+.smart-target-pill.is-active .smart-bot-dot{background:var(--ghost)}
+.smart-target-pill.is-active .smart-bot-dot.is-live{background:#66e09e}
+.smart-route-meta{display:flex;flex-wrap:wrap;align-items:center;gap:6px;min-width:0}
+.smart-fabel-btn{min-height:24px;height:24px;padding:0 8px;font-size:var(--fs-meta)}
+.smart-preview-pill{display:inline-flex;align-items:center;gap:5px;min-width:0}
+.smart-subtype{color:var(--muted);font-size:var(--fs-meta)}
+.smart-bot-strip{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;padding:6px 10px;border:1px solid var(--line);border-radius:var(--r2);background:var(--surface-2);font-size:var(--fs-dense)}
+.smart-bot-strip.is-live{border-color:var(--ok-line);background:var(--ok-bg)}
+.smart-bot-info{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;min-width:0}
+.smart-bot-deploy{flex:none}
+.smart-inline-error{margin:0;padding:4px 8px;border:1px solid var(--err-line);border-radius:var(--r2);background:var(--err-bg);color:var(--err);font-size:var(--fs-meta)}
+.fabel-plan-card{display:grid;gap:8px;padding:10px 12px;border:1px solid var(--line-2);border-left:3px solid var(--ink);border-radius:var(--r2);background:var(--surface);max-height:240px;overflow-y:auto}
+.fabel-plan-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px 10px}
+.fabel-plan-title{display:inline-flex;flex-wrap:wrap;align-items:center;gap:6px;font-size:var(--fs-dense)}
+.fabel-plan-actions{display:inline-flex;align-items:center;gap:6px}
+.fabel-plan-summary{margin:0;color:var(--ink-2);font-size:var(--fs-dense);line-height:1.55}
+.fabel-plan-agents{display:flex;flex-wrap:wrap;gap:6px}
+.fabel-agent-chip{display:grid;gap:1px;padding:4px 8px;border:1px solid var(--line);border-radius:var(--r2);background:var(--surface-2);font-size:var(--fs-meta)}
+.fabel-agent-chip.is-lead{border-color:var(--line-3);background:var(--surface)}
+.fabel-agent-chip b{font-weight:600;color:var(--ink)}
+.fabel-agent-chip small{color:var(--muted)}
+.fabel-plan-steps{display:grid;gap:4px;margin:0;padding:0;list-style:none}
+.fabel-step-row{display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px;align-items:baseline;padding:4px 6px;border-top:1px solid var(--line);font-size:var(--fs-meta)}
+.fabel-step-row:first-child{border-top:0}
+.fabel-step-id{color:var(--muted)}
+.fabel-step-main{display:grid;gap:1px;min-width:0}
+.fabel-step-main b{color:var(--ink);font-weight:500}
+.fabel-step-main small{color:var(--muted)}
+.fabel-plan-skills{display:flex;flex-wrap:wrap;align-items:center;gap:5px}

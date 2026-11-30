@@ -1,9 +1,116 @@
 // Settings draft and dirty logic (BUILD-SPEC-B §6.4). Pure helpers, so the rules are testable without a DOM.
 // Unsaved edits survive navigation in sessionStorage together with a hash of the settings JSON they were made on.
 // `ChatSettings.version` is a schema version and cannot detect staleness, so the hash is what decides "stale".
-import type { ChatSettings } from '../../../lib/chat-api';
+import type {
+  BotId,
+  BotsConfig,
+  BotServiceConfig,
+  BuiltinSkillsConfig,
+  ChatSettings,
+  FabelOrchestratorConfig,
+  SceneRoutingConfig,
+  SmallModelGuardConfig,
+} from '../../../lib/chat-api';
 
 export const SETTINGS_DRAFT_KEY = 'dmw:settings:draft:v1';
+
+export const DEFAULT_SCENE_ROUTING: SceneRoutingConfig = {
+  enabled: true,
+  claudeDesignModel: 'claude-opus-5-5',
+  astraScienceModel: 'gpt-6.2-astra',
+  astraScienceEffort: 'max',
+  claudeScienceModel: 'claude-opus-5-5',
+};
+
+export const DEFAULT_FABEL_ORCHESTRATOR: FabelOrchestratorConfig = {
+  enabled: true,
+  model: 'claude-fable-5-2',
+  effort: 'low',
+  maxOutputTokens: 2048,
+  timeoutMs: 30_000,
+  fallbackToHeuristic: false,
+};
+
+export const DEFAULT_SMALL_MODEL_GUARD: SmallModelGuardConfig = {
+  enabled: true,
+  model: 'gpt-6-luna',
+  dedupEnabled: true,
+  dedupThreshold: 0.82,
+  dedupWindowMs: 600_000,
+  dedupCheckSubtasks: true,
+  trivialFastPathEnabled: true,
+  maxTrivialChars: 120,
+  useLlmWhenAvailable: true,
+  heuristicFallback: true,
+};
+
+export const DEFAULT_BOTS_CONFIG: BotsConfig = {
+  grokbot: {
+    id: 'grokbot',
+    name: 'Grok Bot',
+    enabled: true,
+    mode: 'auto',
+    host: '127.0.0.1',
+    port: 18782,
+    model: 'grok-4.7',
+    upstreamBaseUrl: 'https://api.x.ai/v1',
+    apiKeyEnv: 'XAI_API_KEY',
+    fallbackApiKeyEnvs: ['GROKBOT_API_KEY'],
+    autoDeployIfStopped: false,
+    mockMode: false,
+    timeoutMs: 60_000,
+  },
+  muse: {
+    id: 'muse',
+    name: 'Muse',
+    enabled: true,
+    mode: 'auto',
+    host: '127.0.0.1',
+    port: 18783,
+    model: 'muse-spark-1.3',
+    upstreamBaseUrl: 'https://api.meta.ai/v1',
+    apiKeyEnv: 'META_MODEL_API_KEY',
+    fallbackApiKeyEnvs: ['MODEL_API_KEY', 'MUSE_API_KEY'],
+    autoDeployIfStopped: false,
+    mockMode: false,
+    timeoutMs: 60_000,
+  },
+};
+
+export const DEFAULT_BUILTIN_SKILLS: BuiltinSkillsConfig = {
+  enabled: true,
+  disabledIds: [],
+};
+
+export function effectiveSceneRouting(settings: ChatSettings): SceneRoutingConfig {
+  return { ...DEFAULT_SCENE_ROUTING, ...(settings.sceneRouting ?? {}) };
+}
+
+export function effectiveFabelOrchestrator(settings: ChatSettings): FabelOrchestratorConfig {
+  return { ...DEFAULT_FABEL_ORCHESTRATOR, ...(settings.fabelOrchestrator ?? {}) };
+}
+
+export function effectiveSmallModelGuard(settings: ChatSettings): SmallModelGuardConfig {
+  return { ...DEFAULT_SMALL_MODEL_GUARD, ...(settings.smallModelGuard ?? {}) };
+}
+
+export function effectiveBotConfig(settings: ChatSettings, id: BotId): BotServiceConfig {
+  return { ...DEFAULT_BOTS_CONFIG[id], ...(settings.bots?.[id] ?? {}), id };
+}
+
+export function effectiveBotsConfig(settings: ChatSettings): BotsConfig {
+  return {
+    grokbot: effectiveBotConfig(settings, 'grokbot'),
+    muse: effectiveBotConfig(settings, 'muse'),
+  };
+}
+
+export function effectiveBuiltinSkills(settings: ChatSettings): BuiltinSkillsConfig {
+  return {
+    enabled: settings.builtinSkills?.enabled ?? DEFAULT_BUILTIN_SKILLS.enabled,
+    disabledIds: [...(settings.builtinSkills?.disabledIds ?? DEFAULT_BUILTIN_SKILLS.disabledIds)],
+  };
+}
 
 /** JSON with object keys sorted, so key order never counts as a change. `undefined` members are dropped, as in JSON. */
 export function stableJson(value: unknown): string {
@@ -60,7 +167,17 @@ export function countSettingsChanges(base: ChatSettings | null, next: ChatSettin
   for (const kind of new Set([...Object.keys(baseMedia), ...Object.keys(nextMedia)])) {
     if (stableJson(baseMedia[kind]) !== stableJson(nextMedia[kind])) changes++;
   }
-  const known = new Set(['documentWorker', 'mcp', 'skills', 'media']);
+  const baseBots = (base.bots ?? {}) as Partial<Record<BotId, BotServiceConfig>>;
+  const nextBots = (next.bots ?? {}) as Partial<Record<BotId, BotServiceConfig>>;
+  if (base.bots !== undefined || next.bots !== undefined) {
+    for (const id of ['grokbot', 'muse'] as const) {
+      if (stableJson(baseBots[id]) !== stableJson(nextBots[id])) changes++;
+    }
+  }
+  const normalizeBuiltin = (cfg?: BuiltinSkillsConfig) =>
+    cfg ? { enabled: cfg.enabled, disabledIds: [...new Set(cfg.disabledIds)].sort() } : undefined;
+  if (stableJson(normalizeBuiltin(base.builtinSkills)) !== stableJson(normalizeBuiltin(next.builtinSkills))) changes++;
+  const known = new Set(['documentWorker', 'mcp', 'skills', 'media', 'bots', 'builtinSkills']);
   const baseRecord = base as unknown as Record<string, unknown>;
   const nextRecord = next as unknown as Record<string, unknown>;
   for (const key of new Set([...Object.keys(baseRecord), ...Object.keys(nextRecord)])) {
