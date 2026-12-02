@@ -1,5 +1,5 @@
 // Global capability settings, mounted on 环境与连接 (BUILD-SPEC-B §6.4). Sections carry the ids the page's section
-// nav scrolls to: env-runtime env-api env-docworker env-mcp env-skills env-media env-advanced (in that order, so the
+// nav scrolls to: env-runtime env-api env-docworker env-mcp env-skills env-media env-video env-advanced (in that order, so the
 // media copy "以上方运行状态为准" stays true). Unsaved edits survive navigation as a session draft; a sticky bar
 // counts them. A successful save, and a successful 重载状态, announce `workbench:capabilities-changed` so the status
 // bar and the page's nav glyphs refetch too.
@@ -16,6 +16,7 @@ import { RoutingGuardSection } from './settings/RoutingGuardSection';
 import { SettingsSaveBar, StaleDraftPrompt } from './settings/SaveBar';
 import { DocWorkerSection, RuntimeSection } from './settings/ServicesSection';
 import { SkillsSection } from './settings/SkillsSection';
+import { VideoSettingsSection } from './settings/VideoSection';
 import { clearSettingsDraft, countSettingsChanges, readSettingsDraft, resolveSettingsDraft, writeSettingsDraft } from './settings/settingsDraft';
 import './settings.css';
 
@@ -26,7 +27,18 @@ export { BotsDeploySection } from './settings/BotsDeploySection';
 export { RoutingGuardSection } from './settings/RoutingGuardSection';
 export { BuiltinSkillsBrowser } from './settings/BuiltinSkillsBrowser';
 export { mcpApiKeyHeader, renameTool, setToolAccess } from './settings/McpSection';
-export { MediaSettingsSection, mediaProvider, newCodexMedia, newMedia, selectMediaProvider, updateCodexMedia, type MediaProvider } from './settings/MediaSection';
+export {
+  MediaSettingsSection,
+  mediaProvider,
+  newCodexMedia,
+  newGptImageMedia,
+  newMedia,
+  selectMediaProvider,
+  updateCodexMedia,
+  updateGptImageMedia,
+  type MediaProvider,
+} from './settings/MediaSection';
+export { VideoSettingsSection, defaultVideoMedia, effectiveVideoMedia, updateVideoMedia, type VideoMediaPatch } from './settings/VideoSection';
 
 /** Dispatched on window after a successful save or 重载状态, so the status bar and pages refetch capabilities. */
 export const CAPABILITIES_CHANGED_EVENT = 'workbench:capabilities-changed';
@@ -156,6 +168,7 @@ export default function SettingsPanel({ onDirtyChange }: SettingsPanelProps = {}
     <McpSection settings={settings} onChange={commit} rowKeys={rowKeys.mcp} />
     <SkillsSection settings={settings} onChange={commit} rowKeys={rowKeys.skills} />
     <MediaSettingsSection settings={settings} onChange={next => commit(() => next)} />
+    <VideoSettingsSection settings={settings} onChange={commit} />
     <AdvancedSection value={advancedEdit ?? stringify(settings)} onValue={setAdvancedEdit} onApply={applyAdvanced} />
     <SettingsSaveBar dirty={dirty} saving={saving} error={error} notice={notice} onDiscard={discard} onSave={() => void save()} />
   </div>;

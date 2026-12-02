@@ -154,7 +154,8 @@ function listChanges(base: unknown[] = [], next: unknown[] = []): number {
 
 /**
  * The number of changed settings items: the document worker, each MCP service, each Skill source, each media
- * provider entry, and any other top-level field (from the advanced JSON). "N 项未保存更改" counts these items.
+ * provider entry (`vision`, `image`, `codex`, `gptImage`, `video`), each Bot, built-in skills, and any other top-level
+ * field (from the advanced JSON). "N 项未保存更改" counts these items.
  */
 export function countSettingsChanges(base: ChatSettings | null, next: ChatSettings | null): number {
   if (!base || !next) return 0;

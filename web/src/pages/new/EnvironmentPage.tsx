@@ -95,6 +95,7 @@ export default function EnvironmentPage() {
     { id: 'env-mcp', label: 'MCP 服务' },
     { id: 'env-skills', label: 'Skill 来源与内置目录' },
     { id: 'env-media', label: '多模态服务' },
+    { id: 'env-video', label: '视频生成服务' },
     { id: 'env-advanced', label: '高级 JSON 配置' },
     { id: 'env-live', label: '选择性真实探测', group: '会消耗额度', status: liveError ? 'err' : liveKind(last?.results) },
   ];

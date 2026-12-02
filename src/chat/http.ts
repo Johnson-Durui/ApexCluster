@@ -7,6 +7,7 @@ import { safePlanFeedback } from './plans.js';
 import { SECURITY_HEADERS, allowedHosts } from '../server/security.js';
 import { botChatMessageSchema, botDeployModeSchema, botIdSchema } from './bots/index.js';
 import { fabelWorkflowPlanSchema } from './fabel-orchestrator.js';
+import type { VideoMediaStatusResponse, VideoProviderRuntimeStatus } from './media/index.js';
 import { EFFORT_LEVELS } from './scene-router.js';
 import type { ChatRuntime } from './runtime.js';
 import { chatTeamInputSchema } from './team.js';
@@ -42,10 +43,45 @@ export class NativeDirectorySelector {
     return selection;
   }
 }
+export interface VideoMediaControl {
+  status(signal?: AbortSignal): Promise<VideoMediaStatusResponse>;
+  startMinimax(signal?: AbortSignal): Promise<VideoProviderRuntimeStatus>;
+  stopMinimax(): Promise<VideoProviderRuntimeStatus>;
+}
 export interface ChatHttpOptions {
   runtime?: ChatRuntime; registry?: WorkspaceRegistry; picker?: NativeDirectorySelector;
   bridgeToken: string; port: number; dataRoot: string; unavailableReason?: string;
   runner?: { available: boolean; reason?: string; platforms?: import('./runner-contract.js').RunnerAvailability[]; commands?: import('./runner-contract.js').RunnerCommandInfo[] };
+  mediaVideo?: VideoMediaControl;
+}
+function requestAbortSignal(res: ServerResponse): { signal: AbortSignal; cleanup: () => void } {
+  const controller = new AbortController();
+  const onClose = () => { if (!res.writableEnded) controller.abort(); };
+  res.once('close', onClose);
+  return { signal: controller.signal, cleanup: () => res.off('close', onClose) };
+}
+function parseSingleByteRange(header: string, total: number): { start: number; end: number } | null {
+  if (total <= 0) return null;
+  const match = /^bytes=(\d*)-(\d*)$/i.exec(header.trim());
+  if (!match) return null;
+  const [, startRaw, endRaw] = match;
+  if (!startRaw && !endRaw) return null;
+  let start: number;
+  let end: number;
+  if (!startRaw) {
+    const suffix = Number(endRaw);
+    if (!Number.isSafeInteger(suffix) || suffix <= 0) return null;
+    start = Math.max(0, total - suffix);
+    end = total - 1;
+  } else if (!endRaw) {
+    start = Number(startRaw);
+    end = total - 1;
+  } else {
+    start = Number(startRaw);
+    end = Math.min(total - 1, Number(endRaw));
+  }
+  if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start < 0 || start >= total || start > end) return null;
+  return { start, end };
 }
 function send(res: ServerResponse, status: number, value: unknown) {
   res.writeHead(status, { ...SECURITY_HEADERS, 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' }); res.end(JSON.stringify(value));
@@ -89,6 +125,42 @@ export function createChatHttp(options: ChatHttpOptions) {
     if (pathname === '/api/chat-settings') {
       if (method === 'GET') { send(res, 200, runtime().serviceSettings()); return true; }
       if (method === 'PUT') { send(res, 200, await runtime().configureServices(await body(req))); return true; }
+    }
+    if (pathname === '/api/media/video/status') {
+      if (method !== 'GET') throw new HttpError(405, '视频状态接口只接受GET');
+      if (!options.mediaVideo) throw new HttpError(503, options.unavailableReason ?? '视频媒体控制服务不可用');
+      const { signal, cleanup } = requestAbortSignal(res);
+      try { send(res, 200, await options.mediaVideo.status(signal)); return true; }
+      finally { cleanup(); }
+    }
+    if (pathname === '/api/media/video/minimax/start') {
+      if (method !== 'POST') throw new HttpError(405, 'MiniMax 启动接口只接受POST');
+      z.object({}).strict().parse(await body(req));
+      if (!options.mediaVideo) throw new HttpError(503, options.unavailableReason ?? '视频媒体控制服务不可用');
+      const { signal, cleanup } = requestAbortSignal(res);
+      try {
+        const status = await options.mediaVideo.startMinimax(signal);
+        send(res, 200, { ok: true, status });
+        return true;
+      } catch (error) {
+        if (error instanceof HttpError) throw error;
+        const message = error instanceof Error ? error.message : String(error);
+        throw new HttpError(/未找到|不存在|未配置|无效|必须|只允许/.test(message) ? 400 : 500, message);
+      } finally { cleanup(); }
+    }
+    if (pathname === '/api/media/video/minimax/stop') {
+      if (method !== 'POST') throw new HttpError(405, 'MiniMax 停止接口只接受POST');
+      z.object({}).strict().parse(await body(req));
+      if (!options.mediaVideo) throw new HttpError(503, options.unavailableReason ?? '视频媒体控制服务不可用');
+      try {
+        const status = await options.mediaVideo.stopMinimax();
+        send(res, 200, { ok: true, status });
+        return true;
+      } catch (error) {
+        if (error instanceof HttpError) throw error;
+        const message = error instanceof Error ? error.message : String(error);
+        throw new HttpError(/未找到|不存在|未配置|无效|必须|只允许/.test(message) ? 400 : 500, message);
+      }
     }
     if (pathname === '/api/chat-route/preview') {
       if (method !== 'POST') throw new HttpError(405, '路由预览接口只接受POST');
@@ -236,9 +308,26 @@ export function createChatHttp(options: ChatHttpOptions) {
       if (chat[3] && method === 'DELETE') { z.object({}).strict().parse(await body(req)); rt.removeUpload(id, chat[3]); send(res, 200, { removed: true }); return true; }
       if (chat[3] && method === 'GET') {
         const file = rt.files.read(rt.get(id), chat[3], true); const preview = url.searchParams.get('preview') === '1';
-        const canPreview = /^image\/(png|jpeg|gif|webp)$/.test(file.metadata.mime) || file.metadata.mime.startsWith('text/plain');
+        const isVideoPreview = /^video\/(mp4|webm)$/.test(file.metadata.mime);
+        const canPreview = /^image\/(png|jpeg|gif|webp)$/.test(file.metadata.mime) || isVideoPreview || file.metadata.mime.startsWith('text/plain');
         if (preview && !canPreview) throw new HttpError(415, '此文件请下载后打开，浏览器不直接执行主动内容');
-        res.writeHead(200, { ...SECURITY_HEADERS, 'Cache-Control': 'no-store', 'Content-Type': preview ? file.metadata.mime : 'application/octet-stream', 'Content-Length': String(file.bytes.length), 'Content-Security-Policy': "default-src 'none'; sandbox", 'Content-Disposition': `${preview ? 'inline' : 'attachment'}; filename="file"; filename*=UTF-8''${encodeURIComponent(file.metadata.name)}` }); res.end(file.bytes); return true;
+        const commonHeaders = { ...SECURITY_HEADERS, 'Cache-Control': 'no-store', 'Content-Security-Policy': "default-src 'none'; sandbox", 'Content-Disposition': `${preview ? 'inline' : 'attachment'}; filename="file"; filename*=UTF-8''${encodeURIComponent(file.metadata.name)}` };
+        if (preview && isVideoPreview) {
+          const rawRange = Array.isArray(req.headers.range) ? req.headers.range[0] : req.headers.range;
+          if (rawRange) {
+            const parsed = parseSingleByteRange(rawRange, file.bytes.length);
+            if (!parsed) {
+              res.writeHead(416, { ...commonHeaders, 'Accept-Ranges': 'bytes', 'Content-Range': `bytes */${file.bytes.length}`, 'Content-Length': '0' });
+              res.end(); return true;
+            }
+            const slice = file.bytes.subarray(parsed.start, parsed.end + 1);
+            res.writeHead(206, { ...commonHeaders, 'Accept-Ranges': 'bytes', 'Content-Type': file.metadata.mime, 'Content-Length': String(slice.length), 'Content-Range': `bytes ${parsed.start}-${parsed.end}/${file.bytes.length}` });
+            res.end(slice); return true;
+          }
+          res.writeHead(200, { ...commonHeaders, 'Accept-Ranges': 'bytes', 'Content-Type': file.metadata.mime, 'Content-Length': String(file.bytes.length) });
+          res.end(file.bytes); return true;
+        }
+        res.writeHead(200, { ...commonHeaders, 'Content-Type': preview ? file.metadata.mime : 'application/octet-stream', 'Content-Length': String(file.bytes.length) }); res.end(file.bytes); return true;
       }
     }
     if (action === 'artifacts' && chat[3] && method === 'GET') {

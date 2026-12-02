@@ -20,6 +20,7 @@ import { createWindowsMxcRunner } from './runner-windows.js';
 import { loadWslTestRunner } from './runner-wsl.js';
 import { SessionFiles } from './session-files.js';
 import { ExtensionHost, extensionConfigFromEnv, getDefaultBuiltinSkillsDir } from './extensions/index.js';
+import { createResilientImageInspector } from './media/index.js';
 import { BotDeployManager } from './bots/index.js';
 import { NativeCodexMediaProvider } from './codex-native-media.js';
 import { CourseCapabilities, DocumentProvider } from './document-provider.js';
@@ -160,12 +161,14 @@ export function bootstrapChats(config: WorkbenchConfig, bridgeToken: string, cwd
     let extensions!: ExtensionHost;
     const builtinSkillsDir = getDefaultBuiltinSkillsDir();
     let bots: BotDeployManager | undefined;
-    const nativeMedia = new NativeCodexMediaProvider({ config, proofFile:path.join(dataRoot,'capabilities','native-media.json'), scratchRoot:sessionWork, settings:()=>extensions.settings().media.codex, readFile:(chat,fileId)=>files.read(chat,fileId), inspectImage:(file,signal)=>documents.inspectImage(file,signal) });
+    const inspectImage = createResilientImageInspector((file, signal) => documents.inspectImage(file, signal));
+    const nativeMedia = new NativeCodexMediaProvider({ config, proofFile:path.join(dataRoot,'capabilities','native-media.json'), scratchRoot:sessionWork, settings:()=>extensions.settings().media.codex, readFile:(chat,fileId)=>files.read(chat,fileId), inspectImage });
     extensions = new ExtensionHost({
       configFile: path.join(dataRoot, 'config', 'chat-services.json'),
+      workRoot: sessionWork,
       readFile: (chat, fileId) => files.read(chat, fileId),
       listFiles: chat => files.list(chat),
-      inspectImage: (file, signal) => documents.inspectImage(file, signal),
+      inspectImage,
       nativeMedia,
       defaultConfig: extensionConfigFromEnv(process.env),
       builtinSkillsDir,
@@ -190,7 +193,12 @@ export function bootstrapChats(config: WorkbenchConfig, bridgeToken: string, cwd
     const workspace = workspaceHost?.(registry) ?? new WorkspaceGateway(registry, runner);
     const runtime = createProductionChatRuntime({ store, drivers, ...(api ? { api, apiRunSettings, executor, browserExecutor, pipelineSettings, pipelineRosters,
       ...(workspace instanceof WorkspaceGateway ? { pipelineWorkspace: workspace } : {}) } : {}), workspace, capabilities, projectOutputs, bots, builtinSkillsDir, requireCostConfirmation: true });
-    return { runtime, registry, picker, bots, sessionRoot, http: createChatHttp({ runtime, registry, picker, bridgeToken, port: config.port, dataRoot: sessionRoot, runner: availability }) };
+    const mediaVideo = {
+      status: (signal?: AbortSignal) => extensions.videoStatus(signal),
+      startMinimax: (signal?: AbortSignal) => extensions.startMinimaxVideo(signal),
+      stopMinimax: () => extensions.stopMinimaxVideo(),
+    };
+    return { runtime, registry, picker, bots, sessionRoot, http: createChatHttp({ runtime, registry, picker, bridgeToken, port: config.port, dataRoot: sessionRoot, runner: availability, mediaVideo }) };
   } catch (error) {
     const unavailableReason = `聊天运行层未启动：${error instanceof Error ? error.message : String(error)}`;
     return { runtime: undefined, registry: undefined, picker: undefined, bots: undefined, http: createChatHttp({ bridgeToken, port: config.port, dataRoot, unavailableReason }) };

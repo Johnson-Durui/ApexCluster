@@ -1,6 +1,14 @@
 import { z } from 'zod/v4';
 import { botsConfigSchema, defaultBotServiceConfig, defaultBotsConfig, parseBotsConfig, type BotsConfig } from '../bots/config.js';
 import { DEFAULT_FABEL_ORCHESTRATOR_CONFIG, fabelOrchestratorConfigFromEnv, fabelOrchestratorConfigSchema } from '../fabel-orchestrator.js';
+import {
+  defaultGptImageMediaConfig,
+  defaultVideoMediaConfig,
+  gptImageMediaSchema,
+  videoMediaSchema,
+  type GptImageMediaConfig,
+  type VideoMediaConfig,
+} from '../media/index.js';
 import { DEFAULT_SCENE_ROUTING_CONFIG, sceneRoutingConfigFromEnv, sceneRoutingConfigSchema } from '../scene-router.js';
 import { defaultSmallModelGuardConfig, smallModelGuardConfigFromEnv, smallModelGuardConfigSchema } from '../small-model-config.js';
 
@@ -27,7 +35,9 @@ const mcp = z.discriminatedUnion('transport', [stdioMcp, httpMcp]).superRefine((
   if ([...writes].some(name => value.toolAccess[name] !== 'write') || value.toolAllowlist.some(name => value.toolAccess[name] === 'write' && !writes.has(name))) ctx.addIssue({ code: 'custom', message: '写工具必须同时出现在toolAccess和writeToolAllowlist' });
   if (value.searchTool && (value.toolAccess[value.searchTool] !== 'read' || !allowed.has(value.searchTool))) ctx.addIssue({ code: 'custom', message: 'searchTool必须是已允许的只读工具' });
 });
-const media = z.object({ enabled: z.boolean().default(true), allowPaidCalls: z.boolean().default(false), endpoint: z.string().url().max(2_000), editEndpoint: z.string().url().max(2_000).optional(), model: z.string().min(1).max(200), apiKeyEnv: secretEnv, timeoutMs: timeout, maxOutputBytes: z.number().int().min(1_024).max(32 * 1024 * 1024).default(32 * 1024 * 1024) }).strict();
+const mediaTimeout = z.number().int().min(1_000).max(300_000).default(30_000);
+const visionMedia = z.object({ enabled: z.boolean().default(true), allowPaidCalls: z.boolean().default(false), endpoint: z.string().url().max(2_000), editEndpoint: z.string().url().max(2_000).optional(), model: z.string().min(1).max(200), apiKeyEnv: secretEnv, timeoutMs: timeout, maxOutputBytes: z.number().int().min(1_024).max(32 * 1024 * 1024).default(32 * 1024 * 1024) }).strict();
+const imageMedia = z.object({ enabled: z.boolean().default(true), allowPaidCalls: z.boolean().default(false), endpoint: z.string().url().max(2_000), editEndpoint: z.string().url().max(2_000).optional(), model: z.string().min(1).max(200), apiKeyEnv: secretEnv, timeoutMs: mediaTimeout, maxOutputBytes: z.number().int().min(1_024).max(32 * 1024 * 1024).default(32 * 1024 * 1024) }).strict();
 const codexMedia = z.object({ enabled:z.boolean().default(false), allowSubscriptionCalls:z.boolean().default(false), timeoutMs:z.number().int().min(1_000).max(900_000).default(180_000) }).strict();
 export const builtinSkillsConfigSchema = z.object({
   enabled: z.boolean().default(true),
@@ -54,7 +64,13 @@ const botsSettingSchema = z.preprocess(
 
 export const extensionConfigSchema = z.object({
   version: z.literal(1), skills: z.array(skill).max(20).default([]), mcp: z.array(mcp).max(20).default([]),
-  media: z.object({ vision: media.optional(), image: media.optional(), codex:codexMedia.optional() }).strict().default({}),
+  media: z.object({
+    vision: visionMedia.optional(),
+    image: imageMedia.optional(),
+    codex: codexMedia.optional(),
+    gptImage: gptImageMediaSchema.optional(),
+    video: videoMediaSchema.optional(),
+  }).strict().default({}),
   documentWorker: z.object({ enabled: z.boolean().default(true), url: z.string().url().default('http://127.0.0.1:18781') }).strict().default({ enabled: true, url: 'http://127.0.0.1:18781' }),
   sceneRouting: sceneRoutingConfigSchema.default(() => ({ ...DEFAULT_SCENE_ROUTING_CONFIG })),
   fabelOrchestrator: fabelOrchestratorConfigSchema.default(() => ({ ...DEFAULT_FABEL_ORCHESTRATOR_CONFIG })),
@@ -66,6 +82,14 @@ export const extensionConfigSchema = z.object({
   if (new Set(value.builtinSkills.disabledIds).size !== value.builtinSkills.disabledIds.length) ctx.addIssue({ code: 'custom', message: 'builtinSkills.disabledIds包含重复ID' });
   try { const url = new URL(value.documentWorker.url); if (url.protocol !== 'http:' || !['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname)) throw new Error(); } catch { ctx.addIssue({ code: 'custom', message: 'documentWorker只允许本机HTTP地址' }); }
 });
+export {
+  gptImageMediaSchema,
+  videoMediaSchema,
+  defaultGptImageMediaConfig,
+  defaultVideoMediaConfig,
+  type GptImageMediaConfig,
+  type VideoMediaConfig,
+};
 export type ExtensionConfig = z.infer<typeof extensionConfigSchema>;
 export type ChatServicesConfig = ExtensionConfig;
 export type McpConfig = ExtensionConfig['mcp'][number];

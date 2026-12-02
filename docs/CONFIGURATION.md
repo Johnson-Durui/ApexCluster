@@ -20,6 +20,7 @@ Optional feature override variables are also documented as empty entries in `.en
 - Fabel orchestrator: `FABEL_ORCHESTRATOR_MODEL`, `FABEL_ORCHESTRATOR_EFFORT`
 - One-click bots: `GROKBOT_PORT`, `GROKBOT_UPSTREAM_URL`, `GROKBOT_MODEL`, `MUSE_PORT`, `MUSE_UPSTREAM_URL`, `MUSE_MODEL`
 - Small-model guard: `SMALL_MODEL_GUARD_ENABLED`, `SMALL_MODEL_GUARD_MODEL`
+- Multimodal image/video (optional): `FFMPEG_PATH`, `SEEDANCE_MCP_TOKEN`, `FLOW_BRIDGE_API_KEY`
 
 `.env` is local and must never be committed. API mode loads it at startup. Secret values are not returned by the capabilities API; the UI sees only the variable name and whether it is present.
 
@@ -227,6 +228,25 @@ Mounts 14 validated `SKILL.md` skills from `src/chat/skills/` (cataloged in `src
 
 - HTTP endpoints: `GET /api/skills/catalog` (returns metadata and SHA-256 hashes without exposing host filesystem paths) and `GET /api/skills/catalog/:id` (returns full `SKILL.md` body).
 - Toggle individual skills in Command Deck under **Settings → Built-in Skills (`#env-skills`)** (persisted via `PUT /api/chat-settings`). Any explicitly configured custom skill in `skills[]` with the same `id` takes precedence over the built-in entry.
+
+### 6. Multimodal image (GPT Image 2.6) & video generation (`media.gptImage`, `media.video`)
+
+Stored under `media` in `GET / PUT /api/chat-settings` (configured in Command Deck under **Settings → Multimodal (`#env-media`)** and **Video Generation (`#env-video`)**):
+
+- **GPT Image 2.6 (`media.gptImage`)**: Supports `gpt-image-2.6-sunburst`, `gpt-image-2.6-flare`, or custom `gpt-image-2.6*` model IDs with three local-first modes:
+  - `local-http` (default, loopback OpenAI-compatible `/v1/images/generations` & `/v1/images/edits`; no `allowPaidCalls` gate required on loopback).
+  - `local-cli` (structured `argv` with `shell: false`, no paid API calls).
+  - `openai-api` (explicit opt-in `allowPaidCalls: true` + `OPENAI_API_KEY`).
+  - Strict routing priority for `image_generate` with zero silent fallback: `media.gptImage.enabled` → `media.codex.enabled` → `media.image.enabled`. Image validation uses Docker `document-worker` when running and falls back to fail-closed local PNG/JPEG/WebP inspection when offline.
+- **Video generation (`media.video`)**: Exposes `video_generate` (available in general, `presentation`, and `video` profiles) with four selectable engines and zero cross-engine fallback:
+  - `builtin-ffmpeg`: built-in local FFmpeg synthesizer (probes `builtin.ffmpegPath`, `FFMPEG_PATH`, `PATH`, and local media-tool paths; supports storyboard/image-to-video with Ken Burns/xfade/optional audio or prompt-only procedural motion MP4).
+  - `minimax`: local MiniMax-H3 ComfyUI (`http://127.0.0.1:8188`) with optional `autoStart` and workbench-managed start/stop (`POST /api/media/video/minimax/{start,stop}`, clean disposal on shutdown).
+  - `seedance`: local unified adapter supporting Streamable HTTP MCP (`mcp-http`, e.g., `http://127.0.0.1:19876/mcp` with optional `SEEDANCE_MCP_TOKEN` or local token file), `local-http`, and `local-cli` (`shell: false`).
+  - `flow`: configurable local bridge supporting `local-http` (optional `FLOW_BRIDGE_API_KEY`; non-loopback `https://` requires `allowPaidCalls: true`) and `local-cli` (`shell: false`).
+- **Video management & preview**:
+  - Live probe across all four video providers: `GET /api/media/video/status`.
+  - Managed MiniMax-H3 lifecycle: `POST /api/media/video/minimax/start`, `POST /api/media/video/minimax/stop`.
+  - Generated `video/mp4` and `video/webm` attachments support up to 100 MiB (keeping uploads and non-video files at 20 MiB) and inline sandboxed playback with HTTP `Range` / `206 Partial Content` at `GET /api/chats/:id/attachments/:fileId?preview=1`.
 
 ## Gates, quality, scheduling, and budget
 

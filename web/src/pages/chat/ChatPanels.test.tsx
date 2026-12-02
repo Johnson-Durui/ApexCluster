@@ -134,4 +134,31 @@ describe('chat interaction panels', () => {
     const failed = renderToStaticMarkup(<AttachmentList chatId="chat" attachments={[{ id: 'f', name: '图片.png', hash: 'h', bytes: 10, mime: 'image/png', createdAt: '', source: 'generated', projectExport: { status: 'failed', error: '目录不可写' } }]} />);
     expect(failed).toContain('保存到项目失败'); expect(failed).toContain('目录不可写'); expect(failed).toContain('文件仍可下载'); expect(failed).toContain('download="图片.png"');
   });
+
+  it('labels video profile tasks and renders inline video previews in AttachmentList while keeping artifacts text-only', () => {
+    const videoTask: AgentTask = { ...agentTask('vid', 'root'), role: 'sol', profileId: 'video', goal: '生成产品介绍短视频' };
+    const treeHtml = renderToStaticMarkup(<TaskTree tasks={[agentTask('root'), videoTask]} />);
+    expect(treeHtml).toContain('视频生成');
+
+    const videoArtifact: ChatArtifact = { id: 'a-vid', taskId: 'vid', name: 'promo.mp4', relativePath: 'promo.mp4', hash: 'hv', bytes: 1024, kind: 'file', createdAt: '' };
+    expect(canPreviewArtifact(videoArtifact)).toBe(false);
+
+    const attachmentHtml = renderToStaticMarkup(
+      <AttachmentList
+        chatId="chat-video"
+        tasks={[videoTask]}
+        attachments={[
+          { id: 'v1', name: 'demo.mp4', hash: 'h1', bytes: 2048, mime: 'video/mp4', createdAt: '', source: 'generated', taskId: 'vid' },
+          { id: 'v2', name: 'loop.webm', hash: 'h2', bytes: 4096, mime: 'video/webm', createdAt: '', source: 'generated', taskId: 'vid' },
+          { id: 'v3', name: 'raw.mov', hash: 'h3', bytes: 8192, mime: 'video/quicktime', createdAt: '', source: 'generated', taskId: 'vid' },
+        ]}
+      />,
+    );
+    expect(attachmentHtml).toContain('视频生成');
+    expect(attachmentHtml).toContain('<video class="attachment-video" controls="" preload="metadata" src="/api/chats/chat-video/attachments/v1?preview=1"');
+    expect(attachmentHtml).toContain('<video class="attachment-video" controls="" preload="metadata" src="/api/chats/chat-video/attachments/v2?preview=1"');
+    expect(attachmentHtml).not.toContain('/attachments/v3?preview=1');
+    expect(attachmentHtml).toContain('download="demo.mp4"');
+    expect(attachmentHtml).toContain('download="raw.mov"');
+  });
 });

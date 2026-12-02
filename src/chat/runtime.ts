@@ -2972,7 +2972,7 @@ export class ChatRuntime {
       const parentSeat = taskSeat(chat, task)!;
       const delegates = activeRoster ? allowedDelegateSeats(activeRoster, parentSeat) : parentSeat.can.delegateSeats;
       const delegateSchema = z.object({ role: activeRoster ? seatIdSchema : roleZ.exclude(['claude', 'grok']), goal: textZ, mode: modeZ.default('read'),
-        profileId: z.enum(['general','document','spreadsheet','presentation','research','image']).optional(), purpose: z.literal('execution_review').optional() }).strict();
+        profileId: z.enum(['general','document','spreadsheet','presentation','research','image','video']).optional(), purpose: z.literal('execution_review').optional() }).strict();
       const items: Array<z.infer<typeof delegateSchema> & { phase?: PhaseId }> = name === 'agent_submit'
         ? [(apiRoster ? delegateSchema.extend({ phase: phaseSchema.optional() }) : delegateSchema).parse(raw)]
         : z.object({ tasks: z.array(z.object({ goal: textZ, mode: modeZ.default('read') }).strict()).min(1).max(CHAT_LIMITS.batch) }).strict().parse(raw).tasks.map(t => ({ ...t, role: 'grok' }));

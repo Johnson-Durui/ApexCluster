@@ -1,7 +1,24 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import type { ApiChatConfiguration, ChatSettings, McpSetting } from '../../lib/chat-api';
-import { ApiConfigurationStatus, mcpApiKeyHeader, MediaSettingsSection, newCodexMedia, newMedia, renameTool, selectMediaProvider, ServiceStatusList, setToolAccess, updateCodexMedia } from './SettingsPanel';
+import {
+  ApiConfigurationStatus,
+  defaultVideoMedia,
+  mcpApiKeyHeader,
+  mediaProvider,
+  MediaSettingsSection,
+  newCodexMedia,
+  newGptImageMedia,
+  newMedia,
+  renameTool,
+  selectMediaProvider,
+  ServiceStatusList,
+  setToolAccess,
+  updateCodexMedia,
+  updateGptImageMedia,
+  updateVideoMedia,
+  VideoSettingsSection,
+} from './SettingsPanel';
 import ExecCapabilityNotice from './ExecCapabilityNotice';
 import { AdvancedSection } from './settings/AdvancedSection';
 import { McpSection } from './settings/McpSection';
@@ -130,6 +147,64 @@ describe('chat capability settings status', () => {
     expect(html).toContain('API Key 环境变量名');
     expect(html).toContain('vision-model');
   });
+
+  it('supports local-first GPT Image 2.6 modes, models, and preserves sibling providers when switching', () => {
+    const base = settings();
+    const gpt = selectMediaProvider(base, 'gpt-image-2.6');
+    expect(mediaProvider(gpt)).toBe('gpt-image-2.6');
+    expect(gpt.media.gptImage).toEqual(newGptImageMedia());
+    expect(gpt.media.vision).toEqual(base.media.vision);
+    expect(gpt.media.image).toEqual(base.media.image);
+
+    const localHttpHtml = renderToStaticMarkup(<MediaSettingsSection settings={gpt} onChange={() => undefined} />);
+    expect(localHttpHtml).toContain('GPT Image 2.6（本机优先）');
+    expect(localHttpHtml).toContain('本地回环网关 (local-http)');
+    expect(localHttpHtml).toContain('本地命令行工具 (local-cli)');
+    expect(localHttpHtml).toContain('OpenAI 官方 API (openai-api, 需勾选付费确认)');
+    expect(localHttpHtml).toContain('gpt-image-2.6-sunburst（高质量）');
+    expect(localHttpHtml).toContain('gpt-image-2.6-flare（快速）');
+    expect(localHttpHtml).toContain('http://127.0.0.1:8045/v1/images/generations');
+    expect(localHttpHtml).toContain('无需勾选外部计费授权');
+    expect(localHttpHtml).not.toContain('允许调用 OpenAI 官方 / 外部计费 API');
+
+    const localHttpRemoteEdit = updateGptImageMedia(gpt, {
+      mode: 'local-http',
+      endpoint: 'http://127.0.0.1:8045/v1/images/generations',
+      editEndpoint: 'https://images.example.com/v1/images/edits',
+    });
+    const remoteEditHtml = renderToStaticMarkup(<MediaSettingsSection settings={localHttpRemoteEdit} onChange={() => undefined} />);
+    expect(remoteEditHtml).toContain('允许调用 OpenAI 官方 / 外部计费 API');
+
+    const localCli = updateGptImageMedia(gpt, {
+      mode: 'local-cli',
+      model: 'gpt-image-2.6-custom',
+      command: 'python',
+      args: ['F:\\Tools\\gen.py', '--json'],
+      quality: 'xhigh',
+      complexity: 'high',
+      outputFormat: 'webp',
+    });
+    const localCliHtml = renderToStaticMarkup(<MediaSettingsSection settings={localCli} onChange={() => undefined} />);
+    expect(localCliHtml).toContain('gpt-image-2.6-custom');
+    expect(localCliHtml).toContain('F:\\Tools\\gen.py');
+    expect(localCliHtml).toContain('本地命令路径 (command)');
+
+    const openAi = updateGptImageMedia(gpt, {
+      mode: 'openai-api',
+      model: 'gpt-image-2.6-flare',
+      endpoint: 'https://api.openai.com/v1/images/generations',
+      apiKeyEnv: 'OPENAI_API_KEY',
+      allowPaidCalls: false,
+    });
+    const openAiHtml = renderToStaticMarkup(<MediaSettingsSection settings={openAi} onChange={() => undefined} />);
+    expect(openAiHtml).toContain('OPENAI_API_KEY');
+    expect(openAiHtml).toContain('允许调用 OpenAI 官方 / 外部计费 API');
+
+    const backToCodex = selectMediaProvider(openAi, 'codex');
+    expect(mediaProvider(backToCodex)).toBe('codex');
+    expect(backToCodex.media.gptImage).toMatchObject({ enabled: false, mode: 'openai-api', model: 'gpt-image-2.6-flare' });
+    expect(backToCodex.media.codex?.enabled).toBe(true);
+  });
 });
 
 describe('settings draft and dirty state (BUILD-SPEC-B §6.4)', () => {
@@ -146,6 +221,12 @@ describe('settings draft and dirty state (BUILD-SPEC-B §6.4)', () => {
     expect(countSettingsChanges(base, withMcp)).toBe(1);
     expect(countSettingsChanges(withMcp, { ...withMcp, mcp: [renameTool(withMcp.mcp[0], 'search', 'find')] })).toBe(1);
     expect(countSettingsChanges(base, selectMediaProvider(base, 'codex'))).toBe(1);
+    const withGpt = selectMediaProvider(base, 'gpt-image-2.6');
+    expect(countSettingsChanges(base, withGpt)).toBe(1);
+    expect(countSettingsChanges(withGpt, updateGptImageMedia(withGpt, { model: 'gpt-image-2.6-flare' }))).toBe(1);
+    const withVideo = updateVideoMedia(base, { enabled: true, provider: 'minimax' });
+    expect(countSettingsChanges(base, withVideo)).toBe(1);
+    expect(countSettingsChanges(base, { ...withGpt, media: { ...withGpt.media, video: defaultVideoMedia() } })).toBe(2);
     expect(dirtyLabel(0)).toBe('没有未保存的更改');
     expect(dirtyLabel(2)).toBe('2 项未保存更改');
   });
@@ -199,6 +280,9 @@ describe('settings draft and dirty state (BUILD-SPEC-B §6.4)', () => {
     expect(media).toContain('class="panel settings-card media-provider-settings"');
     expect(media).toMatch(/name="media-provider"[^>]*value="api"/);
     expect(media).toContain('多模态服务');
+    const video = renderToStaticMarkup(<VideoSettingsSection settings={settings()} onChange={() => undefined} disableLiveFetch />);
+    expect(video).toContain('id="env-video"');
+    expect(video).toContain('视频生成服务');
     const runtime = renderToStaticMarkup(<RuntimeSection services={[]} loading={false} saving={false} dirty={0} onReload={() => undefined} />);
     expect(runtime).toContain('id="env-runtime"');
     expect(runtime).toContain('重载状态');

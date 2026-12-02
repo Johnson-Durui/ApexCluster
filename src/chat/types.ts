@@ -129,7 +129,7 @@ export interface AgentTask {
   executionReviewAttempts?: ExecutionReviewAttempt[];
   /** Only set by root Claude's explicit execution_review delegation. */
   executionReviewOfTaskId?: string;
-  profileId?: 'general' | 'document' | 'spreadsheet' | 'presentation' | 'research' | 'image';
+  profileId?: 'general' | 'document' | 'spreadsheet' | 'presentation' | 'research' | 'image' | 'video';
 }
 export interface Invocation {
   id: string; taskId: string; segment: number; status: InvocationStatus;

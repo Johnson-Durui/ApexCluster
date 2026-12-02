@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { ChatStore } from '../src/chat/store.js';
-import { SessionFiles } from '../src/chat/session-files.js';
+import { fileMime, SESSION_FILE_LIMITS, SessionFiles } from '../src/chat/session-files.js';
 
 function fixture() {
   const root = mkdtempSync(path.join(tmpdir(), 'session-files-'));
@@ -63,4 +63,48 @@ test('output files and artifact manifests commit together or roll back the whole
     f.store.save=save; const batch=f.files.publishArtifacts(f.chat,'task','inv',[{name:'one.txt',bytes:Buffer.from('1')},{name:'two.txt',bytes:Buffer.from('2')}]);
     assert.equal(batch.artifacts.length,2); const restored=f.store.get(f.chat.id);assert.equal(restored.artifacts.length,2);assert.equal(restored.attachments?.length,2);
   } finally {f.close();}
+});
+
+test('fileMime sniffs MP4, MOV and WebM; generated videos allow up to 100 MiB while uploads and non-videos stay at 20 MiB', () => {
+  const mp4Header = Buffer.from([0x00, 0x00, 0x00, 0x18, 0x66, 0x74, 0x79, 0x70, 0x69, 0x73, 0x6f, 0x6d, 0x00, 0x00, 0x02, 0x00]);
+  const movHeader = Buffer.from([0x00, 0x00, 0x00, 0x14, 0x66, 0x74, 0x79, 0x70, 0x71, 0x74, 0x20, 0x20, 0x00, 0x00, 0x00, 0x00]);
+  const webmHeader = Buffer.from([0x1a, 0x45, 0xdf, 0xa3, 0x9f, 0x42, 0x86, 0x81, 0x01, 0x42, 0x82, 0x84, 0x77, 0x65, 0x62, 0x6d]);
+
+  assert.equal(fileMime('clip.mp4', mp4Header), 'video/mp4');
+  assert.equal(fileMime('clip.mov', movHeader), 'video/quicktime');
+  assert.equal(fileMime('clip.webm', webmHeader), 'video/webm');
+  assert.equal(SESSION_FILE_LIMITS.fileBytes, 20 * 1024 * 1024);
+  assert.equal(SESSION_FILE_LIMITS.videoFileBytes, 100 * 1024 * 1024);
+
+  const f = fixture();
+  try {
+    // Generated real MP4 larger than 20 MiB is allowed up to 100 MiB.
+    const bigMp4 = Buffer.alloc(21 * 1024 * 1024);
+    mp4Header.copy(bigMp4, 0);
+    const [published] = f.files.publish(f.chat, 'task-v', 'inv-v', [{ name: 'gen.mp4', bytes: bigMp4 }]);
+    assert.equal(published?.mime, 'video/mp4');
+    assert.equal(published?.bytes, bigMp4.length);
+
+    // Extension-spoofed non-video bytes larger than 20 MiB MUST still be rejected.
+    assert.throws(
+      () => f.files.publish(f.chat, 'task-v', 'inv-v', [{ name: 'spoof.mp4', bytes: new Uint8Array(20 * 1024 * 1024 + 1) }]),
+      /20 MiB/,
+    );
+
+    // Generated video larger than 100 MiB MUST be rejected.
+    const hugeMp4 = Buffer.alloc(100 * 1024 * 1024 + 1);
+    mp4Header.copy(hugeMp4, 0);
+    assert.throws(
+      () => f.files.publish(f.chat, 'task-v', 'inv-v', [{ name: 'too-big.mp4', bytes: hugeMp4 }]),
+      /100 MiB/,
+    );
+
+    // Uploads remain capped at 20 MiB even for valid MP4 bytes.
+    assert.throws(
+      () => f.files.upload(f.chat, { name: 'upload.mp4', base64: bigMp4.toString('base64'), clientUploadId: 'up-vid' }),
+      /20 MiB/,
+    );
+  } finally {
+    f.close();
+  }
 });

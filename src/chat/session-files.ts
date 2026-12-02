@@ -8,7 +8,7 @@ import type { ProducedFile } from './capability-contract.js';
 import { ChatStore } from './store.js';
 import type { ChatArtifact, ChatAttachment, ChatRecord, ProgramDiffArtifact } from './types.js';
 
-export const SESSION_FILE_LIMITS = { fileBytes: 20 * 1024 * 1024, totalBytes: 200 * 1024 * 1024, files: 200, batch: 10 } as const;
+export const SESSION_FILE_LIMITS = { fileBytes: 20 * 1024 * 1024, videoFileBytes: 100 * 1024 * 1024, totalBytes: 200 * 1024 * 1024, files: 200, batch: 10 } as const;
 const filename = z.string().min(1).max(160).refine(name => !/[\\/:\x00-\x1f\x7f]/.test(name) && name !== '.' && name !== '..' && name === name.trim() && !name.endsWith('.'), '文件名不能包含路径或控制字符');
 const blocked = /\.(exe|com|scr|msi|dll|bat|cmd|ps1|vbs|lnk|hta)$/i;
 const hash = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
@@ -25,6 +25,14 @@ export function fileMime(name: string, bytes: Uint8Array): string {
   if (b[0] === 255 && b[1] === 216 && b[2] === 255) return 'image/jpeg';
   if (/^GIF8[79]a/.test(b.subarray(0, 6).toString('ascii'))) return 'image/gif';
   if (b.subarray(0,4).toString() === 'RIFF' && b.subarray(8,12).toString() === 'WEBP') return 'image/webp';
+  if (b.length >= 12 && b.subarray(4, 8).toString('ascii') === 'ftyp') {
+    const brand = b.subarray(8, 12).toString('ascii');
+    if (brand === 'qt  ') return 'video/quicktime';
+    if (!['avif', 'mif1', 'msf1', 'heic', 'heix', 'M4A '].includes(brand)) return 'video/mp4';
+  }
+  if (b.length >= 4 && b[0] === 0x1a && b[1] === 0x45 && b[2] === 0xdf && b[3] === 0xa3) {
+    return extension === '.mkv' && !b.subarray(0, 64).includes(Buffer.from('webm')) ? 'video/x-matroska' : 'video/webm';
+  }
   if (b.subarray(0,5).toString() === '%PDF-') return 'application/pdf';
   if (b[0] === 80 && b[1] === 75) return ({ '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', '.xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', '.pptx': 'application/vnd.openxmlformats-officedocument.presentationml.presentation' } as Record<string, string>)[extension] ?? 'application/zip';
   if (['.txt','.md','.csv','.tsv','.json','.html','.htm','.xml','.svg','.py','.js','.ts','.yaml','.yml','.css'].includes(extension) && !b.includes(0)) return 'text/plain; charset=utf-8';
@@ -72,20 +80,24 @@ export class SessionFiles {
     if (bytes.length !== metadata.bytes || hash(bytes) !== metadata.hash) throw new HttpError(409, '文件内容校验失败，请恢复原文件');
     return { metadata, bytes };
   }
-  private validate(chat: ChatRecord, inputs: ProducedFile[]) {
+  private validate(chat: ChatRecord, inputs: ProducedFile[], source: ChatAttachment['source']) {
     if (!inputs.length || inputs.length > SESSION_FILE_LIMITS.batch) throw new HttpError(400, '每批需要1至10个文件');
     if ((chat.attachments?.length ?? 0) + inputs.length > SESSION_FILE_LIMITS.files) throw new HttpError(413, '每个聊天最多200个文件');
     for (const input of inputs) {
       filename.parse(input.name);
       if (blocked.test(input.name)) throw new HttpError(415, '不接受可执行文件或系统脚本附件');
-      if (!(input.bytes instanceof Uint8Array) || input.bytes.byteLength > SESSION_FILE_LIMITS.fileBytes) throw new HttpError(413, '单文件最大20 MiB');
+      if (!(input.bytes instanceof Uint8Array)) throw new HttpError(413, '单文件最大20 MiB');
+      const detectedMime = fileMime(input.name, input.bytes);
+      const isGeneratedVideo = source === 'generated' && detectedMime.startsWith('video/');
+      const maxBytes = isGeneratedVideo ? SESSION_FILE_LIMITS.videoFileBytes : SESSION_FILE_LIMITS.fileBytes;
+      if (input.bytes.byteLength > maxBytes) throw new HttpError(413, isGeneratedVideo ? '单个生成视频最大100 MiB' : '单文件最大20 MiB');
       if (input.inputHashes?.some(value => !/^[a-f0-9]{64}$/.test(value))) throw new HttpError(400, '输入文件哈希无效');
     }
     const total = (chat.attachments ?? []).reduce((n, file) => n + file.bytes, 0) + inputs.reduce((n, file) => n + file.bytes.byteLength, 0);
     if (total > SESSION_FILE_LIMITS.totalBytes) throw new HttpError(413, '每个聊天文件总量最大200 MiB');
   }
   private put(chat: ChatRecord, inputs: ProducedFile[], origin: Pick<ChatAttachment, 'source' | 'taskId' | 'invocationId' | 'clientUploadId'>, registerArtifacts = false) {
-    this.validate(chat, inputs);
+    this.validate(chat, inputs, origin.source);
     const items: ChatAttachment[] = inputs.map(input => ({ id: randomUUID(), name: input.name, bytes: input.bytes.byteLength, hash: hash(input.bytes), mime: fileMime(input.name, input.bytes), createdAt: new Date().toISOString(), ...origin, ...(input.inputHashes ? { inputHashes: input.inputHashes } : {}) }));
     const written: string[] = []; const before = chat.attachments; const beforeArtifacts = chat.artifacts;
     try {

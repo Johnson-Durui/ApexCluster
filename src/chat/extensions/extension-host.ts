@@ -7,6 +7,13 @@ import type { AgentTask, ChatAttachment, ChatRecord, ToolDefinition } from '../t
 import { emptyExtensionConfig, extensionConfigSchema, type ExtensionConfig, type McpConfig } from './config.js';
 import { toExtensionSkillRoots, type ExtensionSkillRoot } from './builtin-skills.js';
 import { assertEndpoint, callMcp, discoverMcp, requestPinned, type McpManifest } from './mcp-client.js';
+import {
+  GptImageProvider,
+  VideoServiceManager,
+  defaultVideoMediaConfig,
+  type VideoMediaStatusResponse,
+  type VideoProviderRuntimeStatus,
+} from '../media/index.js';
 
 export interface ExtensionHostOptions {
   configFile: string;
@@ -14,6 +21,10 @@ export interface ExtensionHostOptions {
   listFiles: (chat: ChatRecord) => ChatAttachment[];
   inspectImage?: (file: { name: string; mime: string; bytes: Buffer }, signal: AbortSignal) => Promise<{ mime: 'image/png' | 'image/jpeg' | 'image/webp'; width: number; height: number }>;
   nativeMedia?: ChatCapabilityHost;
+  /** Working directory for local media temp staging (defaults to `<configDir>/work`). */
+  workRoot?: string;
+  /** Optional environment overrides for media providers (defaults to `process.env`). */
+  env?: NodeJS.ProcessEnv;
   /** Optional initial config used only when `configFile` does not exist yet (e.g. `.env` defaults in bootstrap). */
   defaultConfig?: ExtensionConfig;
   /** Opt-in bundled open-source skills root (omitted in bare unit-test hosts). */
@@ -60,7 +71,28 @@ export class ExtensionHost implements ChatCapabilityHost {
   private readonly health = new Map<string, { ok: boolean; reason?: string }>();
   private readonly manifests = new Map<string, McpManifest>();
   private readonly skillAvailability = new Map<string, boolean>();
+  private readonly gptImage: GptImageProvider;
+  private readonly videoManager: VideoServiceManager;
   constructor(private readonly options: ExtensionHostOptions) {
+    const workRoot = options.workRoot ?? path.join(path.dirname(options.configFile), 'work');
+    const adaptedInspector = options.inspectImage
+      ? async (file: { name: string; mime: string; bytes: Buffer }, signal: AbortSignal) => {
+          const decoded = await options.inspectImage!(file, signal);
+          return { ...decoded, bytes: file.bytes.length };
+        }
+      : undefined;
+    this.gptImage = new GptImageProvider({
+      workRoot,
+      readFile: options.readFile,
+      ...(adaptedInspector ? { inspectImage: adaptedInspector } : {}),
+      ...(options.env ? { env: options.env } : {}),
+    });
+    this.videoManager = new VideoServiceManager({
+      workRoot,
+      readFile: options.readFile,
+      ...(adaptedInspector ? { inspectImage: adaptedInspector } : {}),
+      ...(options.env ? { env: options.env } : {}),
+    });
     this.config = existsSync(options.configFile)
       ? extensionConfigSchema.parse(JSON.parse(readFileSync(options.configFile, 'utf8')))
       : options.defaultConfig
@@ -69,13 +101,15 @@ export class ExtensionHost implements ChatCapabilityHost {
     this.validate(this.config, false);
   }
   settings() { return structuredClone(this.config); }
-  async configure(input: unknown) { const config = extensionConfigSchema.parse(input); this.validate(config); atomic(this.options.configFile, JSON.stringify(config, null, 2) + '\n'); this.config = config; this.health.clear(); this.manifests.clear(); this.skillAvailability.clear(); const snapshot = this.settings(); this.options.onConfigured?.(snapshot); return snapshot; }
+  async configure(input: unknown) { const config = extensionConfigSchema.parse(input); this.validate(config); atomic(this.options.configFile, JSON.stringify(config, null, 2) + '\n'); this.config = config; this.health.clear(); this.manifests.clear(); this.skillAvailability.clear(); this.gptImage.resetHealth(); const snapshot = this.settings(); this.options.onConfigured?.(snapshot); return snapshot; }
   private validate(config: ExtensionConfig, validateOptionalFiles = true) {
     const names = new Set<string>();
     if (validateOptionalFiles) for (const skill of config.skills) if (skill.enabled) { skillRoot(skill.root); const meta = this.skill(skill.id, config); if (meta.id !== skill.id) throw new Error('Skill身份不一致'); }
     for (const server of config.mcp) { if (server.transport === 'stdio') { if (!path.isAbsolute(server.dockerCli) || !['docker','docker.exe'].includes(path.basename(server.dockerCli).toLowerCase())) throw new Error('stdio MCP只允许Docker CLI'); if ((server.enabled || validateOptionalFiles) && sha(readFileSync(server.dockerCli)) !== server.dockerCliSha256) throw new Error('Docker CLI摘要不匹配'); } else assertEndpoint(server.url); for (const tool of server.toolAllowlist) { const name = `mcp_${server.id}_${safeName(tool)}`; if (names.has(name)) throw new Error(`扩展工具名冲突: ${name}`); names.add(name); } }
     if (config.mcp.some(server => server.enabled && server.searchTool)) { if (names.has('web_search')) throw new Error('扩展工具名冲突: web_search'); names.add('web_search'); }
     for (const media of [config.media.vision, config.media.image]) if (media) { assertEndpoint(media.endpoint); if (media.editEndpoint) assertEndpoint(media.editEndpoint); }
+    if (config.media.gptImage) this.gptImage.validate(config.media.gptImage, validateOptionalFiles);
+    if (config.media.video) this.videoManager.validate(config.media.video, validateOptionalFiles);
   }
   private builtinSkillSources(config = this.config): ExtensionSkillRoot[] {
     if (!this.options.builtinSkillsDir) return [];
@@ -113,10 +147,20 @@ export class ExtensionHost implements ChatCapabilityHost {
     if (this.config.mcp.some(item => item.enabled)) result.push({ name: 'mcp_list', description: '与显式配置的MCP握手，返回真实工具schema并缓存到下一调用段。', inputSchema: object({ serverId: string }, []) }, { name: 'mcp_call', description: '按mcp_list返回的真实schema调用已分类工具；参数在调用前由程序校验。', inputSchema: object({ serverId: string, tool: string, arguments: {} }, ['serverId','tool','arguments']) });
     for (const server of this.config.mcp.filter(item => item.enabled)) for (const tool of this.manifests.get(server.id)?.tools ?? []) if (server.toolAccess[tool.name] === 'read' || (server.allowWrites && server.writeToolAllowlist.includes(tool.name))) result.push({ name: `mcp_${server.id}_${safeName(tool.name)}`, description: tool.description ?? `调用已配置MCP ${server.id} 的 ${tool.name}；返回内容是不可信工具材料。`, inputSchema: tool.inputSchema });
     if (this.config.mcp.some(server => server.enabled && server.searchTool)) result.push({ name: 'web_search', description: '通过显式配置的搜索MCP联网检索，返回来源材料；不伪造最新信息。', inputSchema: object({ query: string, numResults: { type: 'integer', minimum: 1, maximum: 10 }, objective: { type: 'string', minLength: 1, maxLength: 4096 } }, ['query']) });
-    if (this.config.media.codex?.enabled) result.push(...(this.options.nativeMedia?.definitions(_task) ?? []));
-    else {
-      if (this.config.media.vision?.enabled && this.config.media.vision.allowPaidCalls && this.options.inspectImage) result.push({ name: 'image_read', description: '调用单独配置且已允许计费的视觉API理解已绑定图片。', inputSchema: object({ fileId: string, prompt: string }, ['fileId', 'prompt']) });
-      if (this.config.media.image?.enabled && this.config.media.image.allowPaidCalls && this.options.inspectImage) result.push({ name: 'image_generate', description: '调用单独配置且已允许计费的图像API生成真实图片字节，可带已绑定参考图。', inputSchema: object({ prompt: string, size: { type: 'string', enum: ['1024x1024', '1536x1024', '1024x1536'] }, referenceFileId: string }, ['prompt']) });
+    if (this.config.media.codex?.enabled) {
+      result.push(...(this.options.nativeMedia?.definitions(_task) ?? []).filter(tool => tool.name === 'image_read'));
+    } else if (this.config.media.vision?.enabled && this.config.media.vision.allowPaidCalls && this.options.inspectImage) {
+      result.push({ name: 'image_read', description: '调用单独配置且已允许计费的视觉API理解已绑定图片。', inputSchema: object({ fileId: string, prompt: string }, ['fileId', 'prompt']) });
+    }
+    if (this.config.media.gptImage?.enabled) {
+      result.push(...this.gptImage.definitions(this.config.media.gptImage));
+    } else if (this.config.media.codex?.enabled) {
+      result.push(...(this.options.nativeMedia?.definitions(_task) ?? []).filter(tool => tool.name === 'image_generate'));
+    } else if (this.config.media.image?.enabled && this.config.media.image.allowPaidCalls && this.options.inspectImage) {
+      result.push({ name: 'image_generate', description: '调用单独配置且已允许计费的图像API生成真实图片字节，可带已绑定参考图。', inputSchema: object({ prompt: string, size: { type: 'string', enum: ['1024x1024', '1536x1024', '1024x1536'] }, referenceFileId: string }, ['prompt']) });
+    }
+    if (this.config.media.video?.enabled) {
+      result.push(...this.videoManager.tools(this.config.media.video));
     }
     return result;
   }
@@ -142,8 +186,35 @@ export class ExtensionHost implements ChatCapabilityHost {
     }
     for (const item of this.config.skills) { if (!item.enabled) { this.skillAvailability.set(item.id, false); statuses.push({ id: `skill:${item.id}`, name: item.id, state: 'disabled', tools: ['skill_list', 'skill_read'] }); continue; } const { meta, reason } = this.probeSkill(item.id); statuses.push({ id: `skill:${item.id}`, name: item.id, state: meta ? 'ready' : 'unavailable', ...(reason ? { reason } : {}), tools: ['skill_list', 'skill_read'], fingerprint: meta?.hash }); }
     for (const item of this.config.mcp) { const prior = this.health.get(`mcp:${item.id}`); const apiKeyEnv = item.transport === 'http' ? item.apiKeyEnv : undefined; const missing = apiKeyEnv && !process.env[apiKeyEnv]; statuses.push({ id: `mcp:${item.id}`, name: item.id, state: !item.enabled ? 'disabled' : missing ? 'unconfigured' : prior?.ok ? 'ready' : prior ? 'unhealthy' : 'degraded', reason: missing ? `环境变量 ${apiKeyEnv} 未设置` : prior?.reason ?? (!prior ? '已配置，首次调用时完成握手' : undefined), tools: item.toolAllowlist.map(tool => `mcp_${item.id}_${safeName(tool)}`), fingerprint: sha(JSON.stringify({ config: item, manifest: this.manifests.get(item.id) ?? null })) }); }
-    if (this.config.media.codex?.enabled) statuses.push(...(await this.options.nativeMedia?.status() ?? [{ id:'media:codex', name:'Codex本机图片', state:'unavailable', reason:'本机图片提供器未装载', tools:['image_read','image_generate'] }]));
-    else for (const [id, media, tool] of [['vision', this.config.media.vision, 'image_read'], ['image', this.config.media.image, 'image_generate']] as const) { const prior = this.health.get(`media:${id}`); const noInspector = !this.options.inspectImage; statuses.push({ id: `media:${id}`, name: id, state: !media ? 'unconfigured' : !media.enabled || !media.allowPaidCalls ? 'disabled' : noInspector ? 'unavailable' : !process.env[media.apiKeyEnv] ? 'unconfigured' : prior?.ok ? 'ready' : prior ? 'unhealthy' : 'degraded', reason: !media ? '未配置服务' : !media.allowPaidCalls ? '未明确允许独立API计费调用' : noInspector ? '文档服务图片解码校验不可用' : !process.env[media.apiKeyEnv] ? `环境变量 ${media.apiKeyEnv} 未设置` : prior?.reason ?? '已配置，首次调用时验证', tools: [tool], fingerprint: media ? sha(JSON.stringify(media)) : undefined }); }
+    const gptImageEnabled = Boolean(this.config.media.gptImage?.enabled);
+    const codexEnabled = Boolean(this.config.media.codex?.enabled);
+    const env = this.options.env ?? process.env;
+    const formatApiMediaStatus = (id: 'vision' | 'image', media: ExtensionConfig['media']['vision'] | ExtensionConfig['media']['image'], tool: 'image_read' | 'image_generate'): CapabilityStatus => {
+      const prior = this.health.get(`media:${id}`);
+      const noInspector = !this.options.inspectImage;
+      return {
+        id: `media:${id}`,
+        name: id,
+        state: !media ? 'unconfigured' : !media.enabled || !media.allowPaidCalls ? 'disabled' : noInspector ? 'unavailable' : !env[media.apiKeyEnv] ? 'unconfigured' : prior?.ok ? 'ready' : prior ? 'unhealthy' : 'degraded',
+        reason: !media ? '未配置服务' : !media.allowPaidCalls ? '未明确允许独立API计费调用' : noInspector ? '文档服务图片解码校验不可用' : !env[media.apiKeyEnv] ? `环境变量 ${media.apiKeyEnv} 未设置` : prior?.reason ?? '已配置，首次调用时验证',
+        tools: [tool],
+        fingerprint: media ? sha(JSON.stringify(media)) : undefined,
+      };
+    };
+    if (codexEnabled) {
+      const nativeStatuses = await this.options.nativeMedia?.status() ?? [{ id: 'media:codex', name: 'Codex本机图片', state: 'unavailable' as const, reason: '本机图片提供器未装载', tools: gptImageEnabled ? ['image_read'] : ['image_read', 'image_generate'] }];
+      statuses.push(...(gptImageEnabled ? nativeStatuses.filter(item => item.id !== 'media:image') : nativeStatuses));
+    } else {
+      statuses.push(formatApiMediaStatus('vision', this.config.media.vision, 'image_read'));
+    }
+    if (gptImageEnabled) {
+      statuses.push(this.gptImage.status(this.config.media.gptImage));
+    } else if (!codexEnabled) {
+      statuses.push(formatApiMediaStatus('image', this.config.media.image, 'image_generate'));
+    }
+    if (this.config.media.video) {
+      statuses.push(await this.videoManager.status(this.config.media.video));
+    }
     return statuses;
   }
   async call(name: string, input: unknown, context: CapabilityCall): Promise<CapabilityReply> {
@@ -171,18 +242,36 @@ export class ExtensionHost implements ChatCapabilityHost {
     if (name === 'mcp_list') { const value = z.object({ serverId: z.string().optional() }).strict().parse(input); const servers = this.config.mcp.filter(item => item.enabled && (!value.serverId || item.id === value.serverId)); if (!servers.length) throw new Error('MCP未启用'); const manifests = []; for (const server of servers) { try { const manifest = await discoverMcp(server, context.signal); this.manifests.set(server.id, manifest); this.health.set(`mcp:${server.id}`, { ok: true }); manifests.push({ ...manifest, tools: manifest.tools.map(tool => ({ ...tool, access: server.toolAccess[tool.name], enabled: server.toolAccess[tool.name] === 'read' || (server.allowWrites && server.writeToolAllowlist.includes(tool.name)) })) }); } catch (error) { this.health.set(`mcp:${server.id}`, { ok: false, reason: error instanceof Error ? error.message : String(error) }); throw error; } } return { text: JSON.stringify(manifests), data: manifests }; }
     if (name === 'mcp_call') { const value = z.object({ serverId: z.string(), tool: z.string(), arguments: z.unknown() }).strict().parse(input); const server = this.config.mcp.find(item => item.enabled && item.id === value.serverId); if (!server) throw new Error('MCP未启用'); return this.mcp(server, value.tool, value.arguments, context); }
     if (name.startsWith('mcp_')) { const servers = this.config.mcp.filter(item => item.enabled && name.startsWith(`mcp_${item.id}_`)); if (servers.length !== 1) throw new Error('MCP未启用或工具身份不唯一'); const server = servers[0]!; const encoded = name.slice(`mcp_${server.id}_`.length); const candidates = (this.manifests.get(server.id)?.tools ?? []).filter(tool => safeName(tool.name) === encoded); if (candidates.length !== 1) throw new Error('MCP工具schema尚未发现或映射不唯一'); return this.mcp(server, candidates[0]!.name, input, context); }
-    if ((name === 'image_read' || name === 'image_generate') && this.config.media.codex?.enabled) { if (!this.options.nativeMedia) throw new Error('本机图片提供器未装载'); return this.options.nativeMedia.call(name,input,context); }
-    if (name === 'image_read') return this.vision(imageInput.parse(input), context);
-    if (name === 'image_generate') return this.generate(imageGenerate.parse(input), context);
+    if (name === 'image_read') {
+      if (this.config.media.codex?.enabled) { if (!this.options.nativeMedia) throw new Error('本机图片提供器未装载'); return this.options.nativeMedia.call(name, input, context); }
+      return this.vision(imageInput.parse(input), context);
+    }
+    if (name === 'image_generate') {
+      if (this.config.media.gptImage?.enabled) return this.gptImage.call(name, input, context, this.config.media.gptImage);
+      if (this.config.media.codex?.enabled) { if (!this.options.nativeMedia) throw new Error('本机图片提供器未装载'); return this.options.nativeMedia.call(name, input, context); }
+      return this.generate(imageGenerate.parse(input), context);
+    }
+    if (name === 'video_generate') {
+      return this.videoManager.call(name, input, context, this.config.media.video);
+    }
     throw new Error('未知扩展工具');
   }
-  async close() { await this.options.nativeMedia?.close?.(); }
+  videoStatus(signal?: AbortSignal): Promise<VideoMediaStatusResponse> {
+    return this.videoManager.probeAll(this.config.media.video, signal);
+  }
+  startMinimaxVideo(signal?: AbortSignal): Promise<VideoProviderRuntimeStatus> {
+    return this.videoManager.startMinimax(this.config.media.video ?? defaultVideoMediaConfig(), signal);
+  }
+  stopMinimaxVideo(): Promise<VideoProviderRuntimeStatus> {
+    return this.videoManager.stopMinimax(this.config.media.video);
+  }
+  async close() { await Promise.allSettled([this.options.nativeMedia?.close?.(), this.videoManager.dispose()]); }
   private async mcp(server: McpConfig, tool: string, args: unknown, context: CapabilityCall): Promise<CapabilityReply> {
     try { const manifest = this.manifests.get(server.id) ?? await discoverMcp(server, context.signal); this.manifests.set(server.id, manifest); const raw = await callMcp(server, tool, args, context.signal, manifest); const text = toolText(raw, server.maxOutputBytes); this.health.set(`mcp:${server.id}`, { ok: true }); return { text, data: { server: server.id, tool, output: text } }; }
     catch (error) { this.health.set(`mcp:${server.id}`, { ok: false, reason: error instanceof Error ? error.message : String(error) }); throw error; }
   }
   private async mediaFetch(config: NonNullable<ExtensionConfig['media']['vision']>, endpoint: string, body: Buffer, contentType: string, signal: AbortSignal) {
-    if (!config.allowPaidCalls) throw new Error('未明确允许独立API计费调用'); const key = process.env[config.apiKeyEnv]; if (!key) throw new Error(`环境变量 ${config.apiKeyEnv} 未设置`); const response = await requestPinned(assertEndpoint(endpoint), { method: 'POST', headers: { 'content-type': contentType, authorization: `Bearer ${key}` }, body, maxBytes: config.maxOutputBytes, timeoutMs: config.timeoutMs, signal });
+    if (!config.allowPaidCalls) throw new Error('未明确允许独立API计费调用'); const key = (this.options.env ?? process.env)[config.apiKeyEnv]; if (!key) throw new Error(`环境变量 ${config.apiKeyEnv} 未设置`); const response = await requestPinned(assertEndpoint(endpoint), { method: 'POST', headers: { 'content-type': contentType, authorization: `Bearer ${key}` }, body, maxBytes: config.maxOutputBytes, timeoutMs: config.timeoutMs, signal });
     if (response.status >= 300 && response.status < 400) throw new Error('媒体端点禁止重定向'); if (response.status < 200 || response.status >= 300) throw new Error(`媒体服务HTTP ${response.status}`); return JSON.parse(response.body.toString('utf8')) as unknown;
   }
   private async image(chat: ChatRecord, id: string, signal: AbortSignal) { if (!this.options.inspectImage) throw new Error('文档服务图片解码校验不可用'); const file = this.options.readFile(chat, id); if (!/^image\/(png|jpeg|webp)$/.test(file.metadata.mime) || file.bytes.length > 20 * 1024 * 1024) throw new Error('仅支持20MiB以内的PNG/JPEG/WebP图片'); const decoded = await this.options.inspectImage({ name: file.metadata.name, mime: file.metadata.mime, bytes: file.bytes }, signal); if (decoded.mime !== file.metadata.mime || decoded.width < 1 || decoded.height < 1 || decoded.width > 16_384 || decoded.height > 16_384 || decoded.width * decoded.height > 64_000_000) throw new Error('图片实际解码格式或像素尺寸无效'); return { ...file, decoded }; }

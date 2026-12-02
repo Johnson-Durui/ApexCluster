@@ -411,7 +411,7 @@ export interface AgentTask {
   invocationIds: string[]; noProgressSegments: number; checkpointId?: string;
   workspaceId?: string; workspaceVersion?: number; mode: 'read' | 'edit' | 'verify';
   groupId?: string;
-  profileId?: 'general' | 'document' | 'spreadsheet' | 'presentation' | 'research' | 'image';
+  profileId?: 'general' | 'document' | 'spreadsheet' | 'presentation' | 'research' | 'image' | 'video';
   evidenceHashes?: string[]; sourceCoverage?: Record<string, number[]>; sourceCoverageHashes?: Record<string, string>;
 }
 export interface Invocation {
@@ -514,8 +514,115 @@ export interface McpSetting {
 }
 export interface MediaSetting { enabled: boolean; endpoint: string; editEndpoint?: string; model: string; apiKeyEnv: string; allowPaidCalls: boolean; timeoutMs: number; maxOutputBytes: number }
 export interface CodexMediaSetting { enabled: boolean; allowSubscriptionCalls: boolean; timeoutMs: number }
+export type GptImageMode = 'local-http' | 'local-cli' | 'openai-api';
+export type GptImageQuality = 'auto' | 'low' | 'medium' | 'high' | 'xhigh' | 'max';
+export type GptImageComplexity = 'auto' | 'low' | 'medium' | 'high';
+export type GptImageOutputFormat = 'png' | 'jpeg' | 'webp';
+export interface GptImageMediaConfig {
+  enabled: boolean;
+  mode: GptImageMode;
+  model: string;
+  endpoint: string;
+  editEndpoint?: string;
+  apiKeyEnv: string;
+  allowPaidCalls: boolean;
+  command: string;
+  args: string[];
+  quality: GptImageQuality;
+  complexity: GptImageComplexity;
+  outputFormat: GptImageOutputFormat;
+  timeoutMs: number;
+  maxOutputBytes: number;
+}
+export type VideoProviderId = 'builtin-ffmpeg' | 'minimax' | 'seedance' | 'flow';
+export type BuiltinVideoMotionEffect = 'ken-burns' | 'zoom-in' | 'pan-left' | 'static';
+export type SeedanceTransport = 'mcp-http' | 'local-http' | 'local-cli';
+export type SeedanceJianyingKind = 'hub' | 'editor';
+export type FlowTransport = 'local-http' | 'local-cli';
+export interface BuiltinFfmpegVideoConfig {
+  ffmpegPath: string;
+  ffprobePath: string;
+  defaultFps: number;
+  defaultDurationSec: number;
+  defaultWidth: number;
+  defaultHeight: number;
+  motionEffect: BuiltinVideoMotionEffect;
+}
+export interface MinimaxVideoConfig {
+  endpoint: string;
+  installDir: string;
+  autoStart: boolean;
+  startupTimeoutMs: number;
+  pollIntervalMs: number;
+  defaultWidth: number;
+  defaultHeight: number;
+  defaultDurationSec: number;
+  steps: number;
+  enableAudio: boolean;
+  unetModel: string;
+  loraModel: string;
+  clipModel: string;
+  videoVaeModel: string;
+  audioVaeModel: string;
+}
+export interface SeedanceVideoConfig {
+  transport: SeedanceTransport;
+  endpoint: string;
+  statusEndpoint: string;
+  mcpToolName: string;
+  jianyingKind: SeedanceJianyingKind;
+  apiKeyEnv: string;
+  tokenFilePath: string;
+  command: string;
+  args: string[];
+  pollIntervalMs: number;
+}
+export interface FlowVideoConfig {
+  transport: FlowTransport;
+  endpoint: string;
+  statusEndpoint: string;
+  model: string;
+  apiKeyEnv: string;
+  allowPaidCalls: boolean;
+  command: string;
+  args: string[];
+  pollIntervalMs: number;
+}
+export interface VideoMediaConfig {
+  enabled: boolean;
+  provider: VideoProviderId;
+  timeoutMs: number;
+  maxOutputBytes: number;
+  builtin: BuiltinFfmpegVideoConfig;
+  minimax: MinimaxVideoConfig;
+  seedance: SeedanceVideoConfig;
+  flow: FlowVideoConfig;
+}
+export interface VideoProviderRuntimeStatus {
+  provider: VideoProviderId;
+  ready: boolean;
+  running?: boolean;
+  managedByWorkbench?: boolean;
+  pid?: number;
+  endpoint?: string;
+  binaryPath?: string;
+  installDirExists?: boolean;
+  queueRunning?: number;
+  queuePending?: number;
+  detail: string;
+}
+export interface VideoMediaStatusResponse {
+  enabled: boolean;
+  activeProvider: VideoProviderId;
+  providers: Record<VideoProviderId, VideoProviderRuntimeStatus>;
+}
+export interface MinimaxVideoActionResponse {
+  ok: true;
+  status: VideoProviderRuntimeStatus;
+}
 export interface ChatSettings {
-  version: 1; skills: SkillSetting[]; mcp: McpSetting[]; media: { vision?: MediaSetting; image?: MediaSetting; codex?: CodexMediaSetting };
+  version: 1; skills: SkillSetting[]; mcp: McpSetting[];
+  media: { vision?: MediaSetting; image?: MediaSetting; codex?: CodexMediaSetting; gptImage?: GptImageMediaConfig; video?: VideoMediaConfig };
   documentWorker: { enabled: boolean; url: string };
   sceneRouting?: SceneRoutingConfig;
   fabelOrchestrator?: FabelOrchestratorConfig;
@@ -638,6 +745,18 @@ export function fetchBuiltinSkillDetail(id: string, signal?: AbortSignal): Promi
   return api.get<BuiltinSkillDetailResponse>(`/api/skills/catalog/${encodeURIComponent(id)}`, signal);
 }
 
+export function getVideoMediaStatus(signal?: AbortSignal): Promise<VideoMediaStatusResponse> {
+  return api.get<VideoMediaStatusResponse>('/api/media/video/status', signal);
+}
+
+export function startMinimaxVideo(): Promise<MinimaxVideoActionResponse> {
+  return api.post<MinimaxVideoActionResponse>('/api/media/video/minimax/start', {});
+}
+
+export function stopMinimaxVideo(): Promise<MinimaxVideoActionResponse> {
+  return api.post<MinimaxVideoActionResponse>('/api/media/video/minimax/stop', {});
+}
+
 export const chatApi = {
   list: async (signal?: AbortSignal) => [...await api.get<ChatSummary[]>('/api/chats', signal), ...listFixedDemos()].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)),
   create: createChat,
@@ -657,6 +776,9 @@ export const chatApi = {
   sendBotChat,
   builtinSkillsCatalog: fetchBuiltinSkillsCatalog,
   builtinSkillDetail: fetchBuiltinSkillDetail,
+  getVideoMediaStatus,
+  startMinimaxVideo,
+  stopMinimaxVideo,
   attachments: (id: string, signal?: AbortSignal) => isFixedDemoId(id) ? Promise.resolve<ChatAttachment[]>([]) : api.get<ChatAttachment[]>(`/api/chats/${id}/attachments`, signal),
   uploadAttachment: (id: string, body: { name: string; base64: string; clientUploadId: string }) => isFixedDemoId(id) ? Promise.reject(new Error('固定演示不接受附件，请新建普通聊天。')) : api.post<ChatAttachment>(`/api/chats/${id}/attachments`, body),
   deleteAttachment: (chatId: string, attachmentId: string) => isFixedDemoId(chatId) ? Promise.reject(new Error('固定演示没有可删除的附件。')) : api.delete<{ deleted: true }>(`/api/chats/${chatId}/attachments/${attachmentId}`, {}),

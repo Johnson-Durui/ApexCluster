@@ -13,7 +13,7 @@ import './panels.css';
 
 export { ActivityList } from './thread/TurnBlock';
 
-const profileLabels: Record<NonNullable<AgentTask['profileId']>, string> = { general: '通用协作', document: '文档助手', spreadsheet: '表格助手', presentation: '演示文稿助手', research: '研究助手', image: '图像助手' };
+const profileLabels: Record<NonNullable<AgentTask['profileId']>, string> = { general: '通用协作', document: '文档助手', spreadsheet: '表格助手', presentation: '演示文稿助手', research: '研究助手', image: '图像助手', video: '视频生成' };
 const compactTokens = (value: number) => value >= 1_000 ? `${(value / 1_000).toFixed(value >= 10_000 ? 0 : 1)}k` : String(value);
 const hoverOnly = (seat: string) => {
   const { onClick: _pin, ...handlers } = seatHandlers(seat);
@@ -207,9 +207,11 @@ export function AttachmentList({ chatId, attachments, tasks }: { chatId: string;
   }
   return <>{attachments.length ? <div className="attachment-list">{attachments.map(attachment => {
     const seat = attachment.source === 'generated' ? tasks?.find(item => item.id === attachment.taskId)?.role : undefined;
+    const previewUrl = chatApi.attachmentUrl(chatId, attachment.id, true);
     return <article key={attachment.id} data-seat={seat} style={seatStyle(seat)} className={seat ? 'has-seat' : undefined}>
       <div className="attachment-meta"><b>{attachment.name}</b><small>{attachment.source === 'upload' ? '你上传的附件' : 'Agent 生成的附件'} · {Math.max(1, Math.ceil(attachment.bytes / 1024))} KB</small>{attachment.source === 'generated' ? <SeatAttribution taskId={attachment.taskId} tasks={tasks} /> : null}<ProjectSaveStatus output={attachment.projectExport} /></div>
-      {attachment.mime.startsWith('image/') ? <img className="attachment-image" src={chatApi.attachmentUrl(chatId, attachment.id, true)} alt={`${attachment.name} 预览`} loading="lazy" /> : null}
+      {attachment.mime.startsWith('image/') ? <img className="attachment-image" src={previewUrl} alt={`${attachment.name} 预览`} loading="lazy" /> : null}
+      {attachment.mime === 'video/mp4' || attachment.mime === 'video/webm' ? <video className="attachment-video" controls preload="metadata" src={previewUrl} aria-label={`${attachment.name} 视频预览`} /> : null}
       <div className="artifact-actions">{attachmentTextPreview(attachment) ? <button type="button" className="btn sm" disabled={loading === attachment.id} onClick={() => void open(attachment)}>{loading === attachment.id ? '读取中…' : '安全预览'}</button> : null}<a className="btn sm" href={chatApi.attachmentUrl(chatId, attachment.id)} download={attachment.name}>下载</a></div>
     </article>;
   })}</div> : <p className="muted">尚无附件。</p>}{error ? <p className="chat-error" role="alert">{error}</p> : null}{preview ? <Modal title={`${preview.name} 预览`} size="lg" onClose={() => setPreview(null)}><div className="artifact-preview"><pre>{preview.text}</pre></div></Modal> : null}</>;

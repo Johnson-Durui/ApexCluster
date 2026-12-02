@@ -4,7 +4,7 @@ import { mkdirSync, rmSync } from 'node:fs';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import path from 'node:path';
 import test from 'node:test';
-import { createChatHttp, NativeDirectorySelector } from '../src/chat/http.js';
+import { createChatHttp, NativeDirectorySelector, type VideoMediaControl } from '../src/chat/http.js';
 import { createApiChatBinding } from '../src/chat/api-driver.js';
 import { loadRoster, type ApiChatBinding } from '../src/chat/roster.js';
 import { ChatRuntime } from '../src/chat/runtime.js';
@@ -16,7 +16,7 @@ import { loadModelRegistry } from '../src/providers/registry.js';
 import { ScriptedProvider } from '../src/providers/scripted.js';
 import { makeHarness, tempDir } from './helpers.js';
 
-async function setup(invoke: (input: DriverInput) => ReturnType<ChatDriver['invoke']> = async () => ({ text: '完成', exitConfirmed: true }), api?: ApiChatBinding) {
+async function setup(invoke: (input: DriverInput) => ReturnType<ChatDriver['invoke']> = async () => ({ text: '完成', exitConfirmed: true }), api?: ApiChatBinding, mediaVideo?: VideoMediaControl) {
   const root = tempDir('dmw-chat-http-');
   const legacy = makeHarness(); const registry = new WorkspaceRegistry(path.join(root, 'work')); const picker = new NativeDirectorySelector(registry);
   const drivers = Object.fromEntries((['claude', 'astra', 'sol', 'grok'] as ChatRole[]).map(role => [role, { capability: { role, available: true, isolationVerified: true }, invoke }])) as Record<ChatRole, ChatDriver>;
@@ -26,7 +26,7 @@ async function setup(invoke: (input: DriverInput) => ReturnType<ChatDriver['invo
   await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
   const port = (server.address() as { port: number }).port; legacy.config.port = port;
   const bridgeToken = randomUUID(); const token = randomUUID();
-  handler = createApp({ config: legacy.config, orchestrator: legacy.orch, bus: legacy.bus, token, staticDir: path.join(root, 'static'), chatHttp: createChatHttp({ runtime, registry, picker, bridgeToken, port, dataRoot: root }) });
+  handler = createApp({ config: legacy.config, orchestrator: legacy.orch, bus: legacy.bus, token, staticDir: path.join(root, 'static'), chatHttp: createChatHttp({ runtime, registry, picker, bridgeToken, port, dataRoot: root, ...(mediaVideo ? { mediaVideo } : {}) }) });
   const base = `http://127.0.0.1:${port}`;
   const request = (url: string, method = 'GET', value?: unknown, headers: Record<string, string> = {}) => fetch(`${base}${url}`, { method, headers: { 'content-type': 'application/json', 'x-workbench-token': token, ...headers }, ...(value !== undefined ? { body: JSON.stringify(value) } : {}) });
   return { root, registry, picker, runtime, request, bridgeToken, close: async () => { await runtime.shutdown(); server.closeAllConnections(); await new Promise<void>(resolve => server.close(() => resolve())); rmSync(root, { recursive: true, force: true }); } };
@@ -166,6 +166,110 @@ test('chat SSE replay is bounded at 500 and announces further pages', async () =
     const chat = s.runtime.create({}); for (let n = 0; n < 501; n++) s.runtime.store.appendEvent(chat, { type: 'state', data: { n } }); s.runtime.store.save(chat);
     const response = await s.request(`/api/chats/${chat.id}/events?since=0`); const text = await response.text();
     assert.equal((text.match(/event: chat_event/g) ?? []).length, 500); assert.ok(text.includes('event: chat_more')); assert.ok(text.includes('"since":500'));
+  } finally { await s.close(); }
+});
+
+test('media video HTTP routes enforce CSRF, methods, strict payloads, and return provider status', async () => {
+  const bare = await setup();
+  try {
+    assert.equal((await bare.request('/api/media/video/status')).status, 503);
+    assert.equal((await bare.request('/api/media/video/minimax/start', 'POST', {})).status, 503);
+  } finally { await bare.close(); }
+
+  let running = false;
+  const mediaVideo: VideoMediaControl = {
+    status: async () => ({
+      enabled: true,
+      activeProvider: 'minimax',
+      providers: {
+        'builtin-ffmpeg': { provider: 'builtin-ffmpeg', ready: true, detail: 'FFmpeg 就绪' },
+        minimax: { provider: 'minimax', ready: running, running, managedByWorkbench: running, endpoint: 'http://127.0.0.1:8188', detail: running ? '运行中' : '未运行' },
+        seedance: { provider: 'seedance', ready: false, endpoint: 'http://127.0.0.1:19876/mcp', detail: '离线' },
+        flow: { provider: 'flow', ready: false, endpoint: 'http://127.0.0.1:18792/v1/videos/generations', detail: '离线' },
+      },
+    }),
+    startMinimax: async () => {
+      running = true;
+      return { provider: 'minimax', ready: true, running: true, managedByWorkbench: true, pid: 4242, endpoint: 'http://127.0.0.1:8188', detail: '已启动' };
+    },
+    stopMinimax: async () => {
+      running = false;
+      return { provider: 'minimax', ready: false, running: false, managedByWorkbench: false, endpoint: 'http://127.0.0.1:8188', detail: '已停止' };
+    },
+  };
+  const s = await setup(undefined, undefined, mediaVideo);
+  try {
+    assert.equal((await s.request('/api/media/video/status', 'POST', {})).status, 405);
+    assert.equal((await s.request('/api/media/video/minimax/start', 'GET')).status, 405);
+    assert.equal((await s.request('/api/media/video/minimax/start', 'POST', {}, { 'x-workbench-token': '' })).status, 403);
+    assert.equal((await s.request('/api/media/video/minimax/start', 'POST', { unexpected: true })).status, 400);
+
+    const before = await s.request('/api/media/video/status');
+    assert.equal(before.status, 200);
+    const beforeJson = await before.json() as { enabled: boolean; activeProvider: string; providers: { minimax: { running: boolean } } };
+    assert.equal(beforeJson.enabled, true);
+    assert.equal(beforeJson.activeProvider, 'minimax');
+    assert.equal(beforeJson.providers.minimax.running, false);
+
+    const started = await s.request('/api/media/video/minimax/start', 'POST', {});
+    assert.equal(started.status, 200);
+    const startedJson = await started.json() as { ok: boolean; status: { running: boolean; pid: number } };
+    assert.equal(startedJson.ok, true);
+    assert.equal(startedJson.status.running, true);
+    assert.equal(startedJson.status.pid, 4242);
+
+    const stopped = await s.request('/api/media/video/minimax/stop', 'POST', {});
+    assert.equal(stopped.status, 200);
+    const stoppedJson = await stopped.json() as { ok: boolean; status: { running: boolean } };
+    assert.equal(stoppedJson.ok, true);
+    assert.equal(stoppedJson.status.running, false);
+  } finally { await s.close(); }
+});
+
+test('video attachment preview supports inline video/mp4, Range 206/416, and sandbox CSP', async () => {
+  const s = await setup();
+  try {
+    const chat = s.runtime.create({});
+    const mp4 = Buffer.concat([
+      Buffer.from([0x00, 0x00, 0x00, 0x18]),
+      Buffer.from('ftypisom'),
+      Buffer.from([0x00, 0x00, 0x02, 0x00]),
+      Buffer.from('isommp41'),
+      Buffer.from('0123456789abcdef0123456789abcdef01234567'),
+    ]);
+    const [video] = s.runtime.files.publish(chat, 't1', 'i1', [{ name: 'demo.mp4', bytes: mp4 }]);
+    assert.equal(video!.mime, 'video/mp4');
+
+    const full = await s.request(`/api/chats/${chat.id}/attachments/${video!.id}?preview=1`);
+    assert.equal(full.status, 200);
+    assert.equal(full.headers.get('content-type'), 'video/mp4');
+    assert.equal(full.headers.get('accept-ranges'), 'bytes');
+    assert.match(full.headers.get('content-security-policy')!, /sandbox/);
+    assert.match(full.headers.get('content-disposition')!, /^inline;/);
+    assert.deepEqual(Buffer.from(await full.arrayBuffer()), mp4);
+
+    const partial = await s.request(`/api/chats/${chat.id}/attachments/${video!.id}?preview=1`, 'GET', undefined, { range: 'bytes=0-15' });
+    assert.equal(partial.status, 206);
+    assert.equal(partial.headers.get('content-type'), 'video/mp4');
+    assert.equal(partial.headers.get('accept-ranges'), 'bytes');
+    assert.equal(partial.headers.get('content-range'), `bytes 0-15/${mp4.length}`);
+    assert.equal(partial.headers.get('content-length'), '16');
+    assert.match(partial.headers.get('content-security-policy')!, /sandbox/);
+    assert.deepEqual(Buffer.from(await partial.arrayBuffer()), mp4.subarray(0, 16));
+
+    const suffix = await s.request(`/api/chats/${chat.id}/attachments/${video!.id}?preview=1`, 'GET', undefined, { range: 'bytes=-8' });
+    assert.equal(suffix.status, 206);
+    assert.equal(suffix.headers.get('content-range'), `bytes ${mp4.length - 8}-${mp4.length - 1}/${mp4.length}`);
+    assert.deepEqual(Buffer.from(await suffix.arrayBuffer()), mp4.subarray(mp4.length - 8));
+
+    const invalidRange = await s.request(`/api/chats/${chat.id}/attachments/${video!.id}?preview=1`, 'GET', undefined, { range: 'bytes=9999-10000' });
+    assert.equal(invalidRange.status, 416);
+    assert.equal(invalidRange.headers.get('content-range'), `bytes */${mp4.length}`);
+
+    const download = await s.request(`/api/chats/${chat.id}/attachments/${video!.id}`);
+    assert.equal(download.status, 200);
+    assert.equal(download.headers.get('content-type'), 'application/octet-stream');
+    assert.match(download.headers.get('content-disposition')!, /^attachment;/);
   } finally { await s.close(); }
 });
 

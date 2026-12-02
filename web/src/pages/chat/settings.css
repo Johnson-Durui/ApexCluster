@@ -112,11 +112,41 @@
 .settings-panel .media-provider-choice small{color:var(--muted);font-size:12px;line-height:1.55}
 .settings-panel .native-media-config{display:grid;gap:10px;padding:12px 14px;border:1px solid var(--line);border-radius:var(--r2);background:var(--surface-2)}
 .settings-panel .native-media-config p{color:var(--ink-2);font-size:var(--fs-dense);line-height:1.6}
+.settings-panel .gpt-image-config{display:grid;gap:12px;padding:14px 16px;border:1px solid var(--line);border-radius:var(--r2);background:var(--surface-2)}
+.settings-panel .gpt-image-head{display:grid;gap:3px}
+.settings-panel .gpt-image-head b{font-weight:600}
+.settings-panel .gpt-image-head p{color:var(--ink-2);font-size:var(--fs-dense);line-height:1.55}
 .settings-panel .paid-call-consent{display:flex;align-items:flex-start;gap:10px;padding:10px 12px;border:1px solid var(--wait-line);border-radius:var(--r2);background:var(--wait-bg);font-weight:400;cursor:pointer}
 .settings-panel .paid-call-consent>input{margin-top:2px}
 .settings-panel .paid-call-consent>span{display:grid;gap:2px}
 .settings-panel .paid-call-consent b{color:var(--wait);font-size:var(--fs-ui);font-weight:600}
 .settings-panel .paid-call-consent small{color:var(--ink-2);font-size:12px}
+
+/* ---------- 视频生成服务 ---------- */
+.settings-panel .video-section-actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;flex:none}
+.settings-panel .video-status-banner{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;padding:10px 12px;border:1px solid var(--line);border-left:3px solid var(--line-3);border-radius:var(--r2);background:var(--surface-2);font-size:var(--fs-dense)}
+.settings-panel .video-status-banner.is-ready{border-left-color:var(--ok);background:var(--ok-bg)}
+.settings-panel .video-status-banner.is-error{border-color:var(--err-line);border-left-color:var(--err);background:var(--err-bg);color:var(--err)}
+.settings-panel .video-status-detail{color:var(--ink-2);overflow-wrap:anywhere}
+.settings-panel .video-status-tags{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-left:auto}
+.settings-panel .video-provider-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:10px;min-width:0;margin:0;padding:0;border:0}
+.settings-panel .video-provider-grid legend{margin-bottom:6px;padding:0;color:var(--ink-2);font-size:var(--fs-dense);font-weight:600}
+.settings-panel .video-provider-card{display:flex;align-items:flex-start;gap:10px;padding:12px 14px;border:1px solid var(--line-2);border-radius:var(--r2);background:var(--surface);cursor:pointer;transition:border-color var(--t-hover)}
+.settings-panel .video-provider-card:hover{border-color:var(--line-3)}
+.settings-panel .video-provider-card.is-selected{border-color:var(--ink);box-shadow:inset 3px 0 0 var(--ink)}
+.settings-panel .video-provider-card>input{margin-top:2px}
+.settings-panel .video-provider-body{display:grid;gap:4px;min-width:0;flex:1}
+.settings-panel .video-provider-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px}
+.settings-panel .video-provider-head b{font-weight:600}
+.settings-panel .video-provider-body small{color:var(--muted);font-size:12px;line-height:1.55}
+.settings-panel .video-global-limits{padding-top:2px}
+.settings-panel .video-provider-panel{display:grid;gap:12px;padding:14px 16px}
+.settings-panel .video-panel-head{display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:space-between;gap:8px 16px}
+.settings-panel .video-panel-head>div{display:grid;gap:3px;min-width:0;flex:1 1 280px}
+.settings-panel .video-panel-head h3{font-size:var(--fs-body);font-weight:600}
+.settings-panel .video-minimax-actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px;flex:none}
+.settings-panel .video-minimax-bar{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;padding:8px 10px;border:1px solid var(--line);border-radius:var(--r2);background:var(--surface);font-size:var(--fs-meta)}
+.settings-panel .video-advanced-models{background:var(--surface)}
 
 /* ---------- 高级 JSON ---------- */
 .settings-panel .advanced-settings{display:grid;gap:10px}

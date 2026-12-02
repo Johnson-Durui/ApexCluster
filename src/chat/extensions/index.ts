@@ -6,9 +6,15 @@ export {
   extensionConfigFromEnv,
   builtinSkillsConfigSchema,
   defaultBuiltinSkillsConfig,
+  gptImageMediaSchema,
+  videoMediaSchema,
+  defaultGptImageMediaConfig,
+  defaultVideoMediaConfig,
   type ExtensionConfig,
   type ChatServicesConfig,
   type BuiltinSkillsConfig,
+  type GptImageMediaConfig,
+  type VideoMediaConfig,
 } from './config.js';
 export {
   builtinSkillCategorySchema,

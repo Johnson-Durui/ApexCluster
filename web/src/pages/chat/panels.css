@@ -139,6 +139,7 @@
 .attachment-meta b{font-size:var(--fs-ui);font-weight:600;overflow-wrap:anywhere}
 .attachment-meta small{color:var(--muted);font-size:12px}
 .attachment-image{display:block;max-width:100%;max-height:240px;border:1px solid var(--line);border-radius:var(--r2);object-fit:contain;background:var(--surface-2)}
+.attachment-video{display:block;width:100%;max-width:100%;max-height:320px;border:1px solid var(--line);border-radius:var(--r2);object-fit:contain;background:var(--surface-2)}
 @container thread (max-width:520px){.deliv-card{grid-template-columns:36px minmax(0,1fr)}.deliv-card .artifact-actions{grid-column:2}}
 
 /* ---------- errors ---------- */
