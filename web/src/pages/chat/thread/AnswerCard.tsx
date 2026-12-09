@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { ChatMessage } from '../../../lib/chat-api';
 import { Icon, Tag } from '../../../components/ui';
-import { MarkdownLite } from './markdownLite';
+import { MarkdownRich } from '../../../components/markdown/MarkdownRich';
 import { GateReceipt } from './GateReceipt';
 import { SeatMark, seatStyle } from './seats';
 
@@ -38,7 +38,7 @@ export function AnswerCard({ message, lead, seat, demo, fresh }: { message: Chat
       <span className="mono answer-time">{clock(message.createdAt)}</span>
       <CopyButton text={message.text} />
     </header>
-    <div className="message-text"><MarkdownLite text={message.text} /></div>
+    <div className="message-text"><MarkdownRich text={message.text} /></div>
   </article>;
 }
 

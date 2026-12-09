@@ -41,6 +41,8 @@ export interface ComposerProps {
   smartControls?: ReactNode;
   project: ReactNode;
   collab: ReactNode;
+  injectedSource?: string;
+  onDismissInjected?(): void;
 }
 
 const uploadWords = (item: PendingUpload) => item.status === 'queued' ? '等待上传' : item.status === 'uploading' ? '上传中…' : item.status === 'uploaded' ? '已上传，等待发送' : item.error ?? '上传失败';
@@ -70,6 +72,19 @@ export function Composer(props: ComposerProps) {
       onSubmit={event => { event.preventDefault(); if (!unavailable) props.onSubmit(); }}>
       {props.runMode}
       {props.smartControls}
+      {props.injectedSource ? (
+        <div className="compose-injected-banner" role="status">
+          <span>
+            <strong>已注入上下文：</strong>
+            {props.injectedSource}
+          </span>
+          {props.onDismissInjected ? (
+            <button type="button" className="btn-reset" onClick={props.onDismissInjected} aria-label="清除提示">
+              ×
+            </button>
+          ) : null}
+        </div>
+      ) : null}
       {pending.length ? <ul className="pending-attachments" aria-label="待发送附件">{pending.map(item => <li key={item.id} className={`is-${item.status}`}>
         <Icon name="file" size={13} /><b>{item.file.name}</b><small>{uploadWords(item)}</small>
         {item.status === 'failed' ? <button type="button" className="btn-reset" onClick={() => props.onRetryUpload(item)}>重试</button> : null}

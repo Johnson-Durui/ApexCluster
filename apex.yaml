@@ -1,0 +1,51 @@
+# ApexCluster v2.0 — Declarative Workspace & Worktree Configuration
+# Auto-detected by GET /api/workspace-config/detect alongside:
+#   orca.yaml | .cursorrules | AGENTS.md | CLAUDE.md | .devcontainer/devcontainer.json
+#
+# Quick-run chips in the Terminal surface read `scripts`, while Git Worktree creation
+# safely copies non-secret workspace files listed in `include` into newly created worktrees.
+
+version: 2
+defaultSurface: observatory
+
+# One-click Terminal quick-run script chips
+scripts:
+  dev: "npm run dev"
+  web: "npm run dev:web"
+  build: "npm run build:web"
+  typecheck: "npm run typecheck && npm --prefix web run typecheck"
+  test: "npm test && npm --prefix web test"
+  scan: "npm run prepublish:scan"
+  probe: "npm run probe"
+  verify-models: "npm run models:verify"
+
+# Directories shared conceptually across parallel worktrees (caches / build artifacts)
+sharedDirectories:
+  - node_modules
+  - web/node_modules
+
+# Safe non-secret config files automatically copied into newly created Git worktrees
+# (sensitive paths such as .git, .ssh, .aws, private keys are always blocked in code)
+include:
+  - config/chat.config.json
+  - config/workbench.config.json
+
+# Default workbench surfaces shown in the right-hand multi-surface pane
+defaultTabs:
+  - observatory
+  - diff
+  - terminal
+  - preview
+  - arena
+
+# Declarative multi-lab routing & shared memory hints (informational / workspace conventions)
+routing:
+  design: claudedesign
+  academic: astra6.2max+claude-science
+  orchestrator: claude-fable-5-2
+  smallModelGuard: gpt-6-luna
+
+memory:
+  soul: SOUL.md
+  memory: MEMORY.md
+  sharedAcrossLabs: true

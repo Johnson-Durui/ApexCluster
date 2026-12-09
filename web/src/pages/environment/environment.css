@@ -1,0 +1,204 @@
+/* Categorized Tabbed Settings Workspace (#/environment) — Orca-inspired calm left-nav + 780px measure */
+
+.env-v2-page{
+  display:flex;
+  flex-direction:column;
+  height:100%;
+  min-height:0;
+  overflow:hidden;
+  background:var(--pane);
+}
+
+.env-v2-head{
+  display:flex;
+  align-items:flex-end;
+  justify-content:space-between;
+  gap:18px;
+  flex-wrap:wrap;
+  flex:none;
+  padding:16px var(--gutter) 14px;
+  border-bottom:1px solid var(--line);
+  background:var(--pane);
+}
+.env-v2-title h1{margin:0 0 3px;font-size:18px;font-weight:650}
+.env-v2-title p{margin:0;color:var(--muted);font-size:12.5px;word-break:keep-all}
+
+.env-kpis{
+  display:flex;
+  align-items:stretch;
+  gap:0;
+  border:1px solid var(--line);
+  border-radius:var(--r2);
+  background:var(--surface);
+  overflow:hidden;
+}
+.env-kpi{
+  display:flex;
+  flex-direction:column;
+  gap:1px;
+  min-width:104px;
+  padding:7px 13px;
+  border-left:1px solid var(--line);
+}
+.env-kpi:first-child{border-left:0}
+.env-kpi.is-wait{background:var(--wait-bg)}
+.env-kpi.is-err{background:var(--err-bg)}
+.env-kpi-num{font-size:18px;font-weight:500;line-height:1.15;color:var(--ink)}
+.env-kpi-word{font-size:11.5px;font-weight:600;color:var(--ink-2)}
+.env-kpi small{font-size:10.5px;color:var(--muted);white-space:nowrap}
+
+.env-v2-shell{
+  display:grid;
+  grid-template-columns:224px minmax(0,1fr);
+  flex:1 1 auto;
+  min-height:0;
+  overflow:hidden;
+}
+
+.env-v2-nav{
+  display:flex;
+  flex-direction:column;
+  gap:3px;
+  padding:14px 10px;
+  border-right:1px solid var(--line);
+  background:var(--surface-2);
+  overflow:auto;
+}
+.env-v2-nav .env-v2-tab{
+  width:100%;
+  display:flex;
+  align-items:center;
+  justify-content:flex-start;
+  gap:9px;
+  min-height:34px;
+  padding:0 10px;
+  border-radius:var(--r2);
+  color:var(--ink-2);
+  font-size:13px;
+  font-weight:500;
+  text-align:left;
+  transition:background-color var(--t-hover),color var(--t-hover);
+}
+.env-v2-tab:hover{background:var(--hover);color:var(--ink)}
+.env-v2-tab.is-active{
+  background:var(--pill-active,var(--surface));
+  color:var(--ink);
+  font-weight:600;
+  box-shadow:inset 0 0 0 1px var(--line);
+}
+.env-v2-tab-label{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.env-v2-tab-st{margin-left:auto}
+.env-v2-dirty-pill{
+  margin-top:auto;
+  padding:7px 10px;
+  border:1px solid var(--gate-line);
+  border-radius:var(--r2);
+  background:var(--gate-bg);
+  color:var(--gate-ink);
+  font-size:12px;
+  font-weight:500;
+}
+
+.env-v2-main{
+  --env-main-pb:48px;
+  --settings-save-inset:var(--env-main-pb);
+  position:relative;
+  flex:1;
+  min-width:0;
+  min-height:0;
+  overflow:auto;
+  padding:20px var(--gutter) var(--env-main-pb);
+}
+.env-v2-main>*{max-width:860px}
+
+.env-v2-tab-banner{margin-bottom:16px}
+.env-v2-tab-banner h2{margin:0 0 2px;font-size:16px;font-weight:650}
+.env-v2-tab-banner p{margin:0;color:var(--muted);font-size:12.5px}
+
+.env-ptitle{display:flex;flex-direction:column;gap:2px;margin-bottom:10px}
+.env-ptitle-row{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:10px}
+.env-lead{margin:0 0 12px;color:var(--muted);font-size:13px;line-height:1.6}
+.env-alert{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.env-empty{margin:0;font-size:13px}
+
+/* Findings list */
+.finding-list{list-style:none;margin:0;padding:0;display:grid;gap:6px}
+.finding{
+  display:grid;
+  grid-template-columns:20px minmax(0,1fr) auto;
+  align-items:start;
+  gap:8px 10px;
+  padding:9px 12px;
+  border:1px solid var(--line);
+  border-radius:var(--r2);
+  background:var(--surface-2);
+}
+.finding strong{display:block;font-size:13px;font-weight:600;color:var(--ink)}
+.finding small{display:block;margin-top:2px;color:var(--muted);font-size:12px}
+.finding-glyph{margin-top:1px}
+.finding-level{font-size:11.5px}
+
+/* Workspaces & Worktrees tab */
+.env-ws-cards{display:grid;gap:10px}
+.env-ws-card{
+  display:grid;
+  gap:8px;
+  padding:12px 14px;
+  border:1px solid var(--line);
+  border-radius:var(--r2);
+  background:var(--surface-2);
+}
+.env-ws-card-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.env-ws-card-head b{font-size:13.5px;color:var(--ink)}
+.env-ws-path{font-size:11.5px;color:var(--muted);overflow-wrap:anywhere}
+.env-ws-configs{display:flex;gap:6px;flex-wrap:wrap}
+.env-wt-list{list-style:none;margin:0;padding:8px 0 0;border-top:1px solid var(--line);display:grid;gap:6px}
+.env-wt-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:12px}
+.env-wt-branch{padding:1px 7px;border:1px solid var(--line-2);border-radius:var(--r1);background:var(--surface);color:var(--ink);font-weight:600}
+.env-wt-path{flex:1;min-width:140px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.env-wt-diff em{font-style:normal;font-weight:600}
+.env-wt-diff .is-add{color:var(--git-add)}
+.env-wt-diff .is-del{color:var(--git-del)}
+
+/* Appearance & Shortcuts tab */
+.env-appearance-stack{display:grid;gap:14px;margin-bottom:16px}
+.env-group-card{display:grid;gap:12px;margin-bottom:0}
+.env-pref-row{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:16px;
+  flex-wrap:wrap;
+  padding:10px 0;
+  border-top:1px solid var(--line);
+}
+.env-pref-row>div:first-child{display:grid;gap:2px}
+.env-pref-row b{font-size:13.5px;font-weight:600;color:var(--ink)}
+.env-shortcut-list{display:grid;gap:0}
+.env-shortcut-row{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:12px;
+  padding:9px 0;
+  border-top:1px solid var(--line);
+  font-size:13px;
+  color:var(--ink-2);
+}
+
+/* Tabbed visibility over mounted <SettingsPanel /> sections — keeps draft state + sticky SaveBar alive across tabs */
+.env-settings-host .settings-panel>*:not(.settings-save):not(.stale-draft){display:none}
+.env-settings-host[data-settings-tab="labs"] .settings-panel>:is(#env-runtime,#env-api){display:block}
+.env-settings-host[data-settings-tab="routing"] .settings-panel>:is(#env-routing){display:block}
+.env-settings-host[data-settings-tab="bots"] .settings-panel>:is(#env-bots,#env-docworker){display:block}
+.env-settings-host[data-settings-tab="skills"] .settings-panel>:is(#env-skills,#env-mcp){display:block}
+.env-settings-host[data-settings-tab="media"] .settings-panel>:is(#env-media,#env-video){display:block}
+.env-settings-host[data-settings-tab="appearance"] .settings-panel>:is(#env-advanced){display:block}
+/* Always show pending/error feedback states if SettingsPanel hasn't hydrated */
+.env-settings-host .settings-panel.is-pending>*{display:block}
+
+@media (max-width:920px){
+  .env-v2-shell{grid-template-columns:1fr;grid-template-rows:auto minmax(0,1fr)}
+  .env-v2-nav{flex-direction:row;overflow-x:auto;border-right:0;border-bottom:1px solid var(--line);padding:8px var(--gutter)}
+  .env-v2-tab{width:auto;flex:none}
+}

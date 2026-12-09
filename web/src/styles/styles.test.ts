@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
-// Shell and base stylesheet guarantees (BUILD-SPEC-B §2 contrast, §3.4 status bar, §3.7 focus, §7 reduced motion).
+// Shell and base stylesheet guarantees (WCAG >= 4.5:1 across dark + light themes, status bar, focus, reduced motion).
 // Read from disk: Vitest serves CSS imports (even ?raw) as empty strings.
 const read = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf8');
 const css = { base: read('./base.css'), compat: read('./compat.css'), tokens: read('./tokens.css'), shell: read('../components/shell/shell.css'), composer: read('../pages/chat/composer.css') };
@@ -35,20 +35,25 @@ function rules(source: string, media = ''): Rule[] {
   return out;
 }
 
-const tokenRoot = css.tokens.slice(css.tokens.indexOf(':root{'), css.tokens.indexOf('}', css.tokens.indexOf(':root{')));
-function resolve(value: string): string {
+const tokenRules = rules(css.tokens);
+const lightTokens: Record<string, string> = Object.assign({}, ...tokenRules.filter(r => !r.media && r.selector === ':root').map(r => r.decls));
+const darkTokens: Record<string, string> = Object.assign({}, lightTokens, ...tokenRules.filter(r => !r.media && r.selector === ':root[data-theme="dark"]').map(r => r.decls));
+
+function resolveFrom(pool: Record<string, string>, value: string): string {
   const name = /^var\(--([\w-]+)/.exec(value)?.[1];
   if (!name) return value;
-  const match = new RegExp('--' + name + ':\\s*([^;]+);').exec(tokenRoot);
-  if (!match) throw new Error('token --' + name + ' missing');
-  return resolve(match[1].trim());
+  const raw = pool['--' + name];
+  if (!raw) throw new Error('token --' + name + ' missing');
+  return resolveFrom(pool, raw.trim());
 }
+
 function luminance(color: string) {
   const hex = /^#[0-9a-f]{3}$/i.test(color) ? '#' + [...color.slice(1)].map(digit => digit + digit).join('') : color;
   if (!/^#[0-9a-f]{6}$/i.test(hex)) throw new Error('not a hex colour: ' + color);
   const [r, g, b] = [1, 3, 5].map(offset => parseInt(hex.slice(offset, offset + 2), 16) / 255).map(channel => channel <= .03928 ? channel / 12.92 : Math.pow((channel + .055) / 1.055, 2.4));
   return .2126 * r + .7152 * g + .0722 * b;
 }
+
 function contrast(a: string, b: string) {
   const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x);
   return (hi + .05) / (lo + .05);
@@ -74,26 +79,39 @@ describe('reduced motion never scales', () => {
   });
 });
 
-describe('seat badge text contrast', () => {
+describe('dual-theme WCAG >= 4.5:1 contrast & seat badges', () => {
   const compat = rules(css.compat);
-  const surface = resolve('var(--surface)');
   const applies = (selector: string, seat: string) => selector === '.badge' || selector === `.badge.${seat}` || (selector.startsWith('.badge:is(') && new RegExp(`\\.${seat}\\b`).test(selector));
-  // Same-specificity rules: the last one in the file wins; .badge (0,1,0) loses to both seat selectors (0,2,0).
   const used = (seat: string, property: string) => {
     const matching = compat.filter(rule => !rule.media && applies(rule.selector, seat) && rule.decls[property]);
     const strong = matching.filter(rule => rule.selector !== '.badge');
     return (strong.at(-1) ?? matching.at(-1))?.decls[property];
   };
 
-  for (const seat of ['claude', 'astra', 'sol', 'grok']) {
-    it(`draws the ${seat} badge text at 4.5:1 or more and keeps the seat ink as its 3px rule`, () => {
-      const ink = resolve(used(seat, 'color')!);
-      const paper = resolve(used(seat, 'background')!);
-      expect(paper).toBe(surface);
-      expect(contrast(ink, paper)).toBeGreaterThanOrEqual(4.5);
-      expect(used(seat, '--ink-s')).toBe(`var(--s-${seat})`);
-      expect(used(seat, 'box-shadow')).toMatch(/^inset 3px 0 0 var\(--ink-s/);
+  for (const [themeName, pool] of [['dark', darkTokens], ['light', lightTokens]] as const) {
+    it(`maintains >= 4.5:1 contrast for core text & status inks in ${themeName} theme`, () => {
+      const surface = resolveFrom(pool, 'var(--surface)');
+      const pane = resolveFrom(pool, 'var(--pane)');
+      for (const token of ['--ink', '--ink-2', '--muted', '--ok', '--err', '--gate-ink']) {
+        const fg = resolveFrom(pool, `var(${token})`);
+        expect(contrast(fg, surface), `${themeName} ${token} on surface`).toBeGreaterThanOrEqual(4.5);
+        expect(contrast(fg, pane), `${themeName} ${token} on pane`).toBeGreaterThanOrEqual(4.5);
+      }
+      expect(contrast(resolveFrom(pool, 'var(--on-dark)'), resolveFrom(pool, 'var(--ink)')), `${themeName} primary btn`).toBeGreaterThanOrEqual(4.5);
+      expect(contrast(resolveFrom(pool, 'var(--security-fg)'), resolveFrom(pool, 'var(--security-bg)')), `${themeName} security chrome`).toBeGreaterThanOrEqual(7);
     });
+
+    for (const seat of ['claude', 'astra', 'sol', 'grok']) {
+      it(`draws the ${seat} badge text at >= 4.5:1 in ${themeName} theme and keeps seat ink as 3px rule`, () => {
+        const surface = resolveFrom(pool, 'var(--surface)');
+        const ink = resolveFrom(pool, used(seat, 'color')!);
+        const paper = resolveFrom(pool, used(seat, 'background')!);
+        expect(paper).toBe(surface);
+        expect(contrast(ink, paper)).toBeGreaterThanOrEqual(4.5);
+        expect(used(seat, '--ink-s')).toBe(`var(--s-${seat})`);
+        expect(used(seat, 'box-shadow')).toMatch(/^inset 3px 0 0 var\(--ink-s/);
+      });
+    }
   }
 });
 

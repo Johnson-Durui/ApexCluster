@@ -10,6 +10,7 @@ import { installNavigation } from './mock/navigation';
 import { installTransport } from './mock/router';
 import { install as installRuns } from './mock/runs';
 import { install as installSystem } from './mock/system';
+import { install as installV2Workbench } from './mock/v2-workbench';
 
 function step(name: string, run: () => void): void {
   try {
@@ -22,6 +23,7 @@ function step(name: string, run: () => void): void {
 installTransport();
 step('demo pill', installPill);
 step('system mock', installSystem);
+step('v2 workbench mock', installV2Workbench);
 step('chat mock', installChats);
 step('run mock', installRuns);
 step('link and preview interceptor', installNavigation);

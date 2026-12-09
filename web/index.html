@@ -1,2 +1,34 @@
 <!doctype html>
-<html lang="zh-CN"><head><meta charset="UTF-8"/><meta name="viewport" content="width=device-width, initial-scale=1.0"/><meta name="theme-color" content="#fbfbf9"/><link rel="icon" href="/workbench.ico" sizes="any"/><link rel="icon" type="image/svg+xml" href="/workbench-icon.svg"/><title>多 Agent 工作台</title></head><body><div id="root"></div><script type="module" src="/src/main.tsx"></script></body></html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#090b10" />
+  <link rel="icon" href="/workbench.ico" sizes="any" />
+  <link rel="icon" type="image/svg+xml" href="/workbench-icon.svg" />
+  <title>ApexCluster — Multi-Lab Agent Command OS</title>
+  <script>
+    (function () {
+      try {
+        var pref = localStorage.getItem('apex.theme') || 'dark';
+        var resolved = pref === 'system'
+          ? (window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark')
+          : (pref === 'light' ? 'light' : 'dark');
+        document.documentElement.dataset.theme = resolved;
+        document.documentElement.style.colorScheme = resolved;
+        var meta = document.querySelector('meta[name="theme-color"]');
+        if (meta) meta.content = resolved === 'dark' ? '#090b10' : '#eef1f5';
+        var loc = localStorage.getItem('apex.locale');
+        if (loc === 'en' || loc === 'zh') {
+          document.documentElement.dataset.locale = loc;
+          document.documentElement.lang = loc === 'en' ? 'en' : 'zh-CN';
+        }
+      } catch (_) {}
+    })();
+  </script>
+</head>
+<body>
+  <div id="root"></div>
+  <script type="module" src="/src/main.tsx"></script>
+</body>
+</html>

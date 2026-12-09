@@ -175,7 +175,7 @@ function readCodex(check: Checker, raw: unknown, path: string): CodexMediaSettin
 export function parseSettings(body: unknown): { ok: true; settings: ChatSettings } | { ok: false; message: string } {
   const check = new Checker();
   if (!isObj(body)) return { ok: false, message: '(根)：请求体必须是 JSON 对象' };
-  check.strict(body, '', ['version', 'skills', 'mcp', 'media', 'documentWorker']);
+  check.strict(body, '', ['version', 'skills', 'mcp', 'media', 'documentWorker', 'sceneRouting', 'fabelOrchestrator', 'smallModelGuard', 'bots', 'builtinSkills']);
   if (body.version !== 1) check.add('version', '必须为 1');
   const skills = check.list(body, 'skills', '', 20).map((item, index) => readSkill(check, item, `skills.${index}`)).filter((item): item is SkillSetting => item !== null);
   const mcp = check.list(body, 'mcp', '', 20).map((item, index) => readMcp(check, item, `mcp.${index}`)).filter((item): item is McpSetting => item !== null);
@@ -183,13 +183,15 @@ export function parseSettings(body: unknown): { ok: true; settings: ChatSettings
   if (body.media !== undefined) {
     if (!isObj(body.media)) check.add('media', '必须是对象');
     else {
-      check.strict(body.media, 'media', ['vision', 'image', 'codex']);
+      check.strict(body.media, 'media', ['vision', 'image', 'codex', 'gptImage', 'video']);
       const vision = readMedia(check, body.media.vision, 'media.vision');
       const image = readMedia(check, body.media.image, 'media.image');
       const codex = readCodex(check, body.media.codex, 'media.codex');
       if (vision) media.vision = vision;
       if (image) media.image = image;
       if (codex) media.codex = codex;
+      if (isObj(body.media.gptImage)) media.gptImage = body.media.gptImage as unknown as ChatSettings['media']['gptImage'];
+      if (isObj(body.media.video)) media.video = body.media.video as unknown as ChatSettings['media']['video'];
     }
   }
   let documentWorker = { ...DEFAULT_WORKER };
@@ -209,7 +211,19 @@ export function parseSettings(body: unknown): { ok: true; settings: ChatSettings
     if (url.protocol !== 'http:' || !['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname)) throw new Error('not local');
   } catch { check.add('', 'documentWorker只允许本机HTTP地址'); }
   if (check.issues.length) return { ok: false, message: [...new Set(check.issues)].join('；') };
-  return { ok: true, settings: { version: 1, skills, mcp, media, documentWorker } };
+  const merged: ChatSettings = {
+    version: 1,
+    skills,
+    mcp,
+    media,
+    documentWorker,
+    ...(isObj(body.sceneRouting) ? { sceneRouting: body.sceneRouting as unknown as ChatSettings['sceneRouting'] } : {}),
+    ...(isObj(body.fabelOrchestrator) ? { fabelOrchestrator: body.fabelOrchestrator as unknown as ChatSettings['fabelOrchestrator'] } : {}),
+    ...(isObj(body.smallModelGuard) ? { smallModelGuard: body.smallModelGuard as unknown as ChatSettings['smallModelGuard'] } : {}),
+    ...(isObj(body.bots) ? { bots: body.bots as unknown as ChatSettings['bots'] } : {}),
+    ...(isObj(body.builtinSkills) ? { builtinSkills: body.builtinSkills as unknown as ChatSettings['builtinSkills'] } : {}),
+  };
+  return { ok: true, settings: merged };
 }
 
 // ---------------------------------------------------------------- services

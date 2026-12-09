@@ -59,6 +59,20 @@ export function useWorkspaceGrants(onError: (message: string) => void) {
     }
   }, [busy]);
 
+  const adoptWorkspace = useCallback((workspace: { id: string; path: string; name?: string }) => {
+    const grant: WorkspaceGrant = {
+      id: workspace.id,
+      name: workspace.name || workspace.path.split(/[\\/]/).filter(Boolean).pop() || workspace.path,
+      path: workspace.path,
+      version: 1,
+      active: true,
+      grantedAt: new Date().toISOString(),
+    };
+    setWorkspaces(current => [...current.filter(item => item.id !== grant.id), grant]);
+    setSelected(grant.id);
+    window.dispatchEvent(new Event('workbench:capabilities-changed'));
+  }, []);
+
   const revoke = useCallback(async (id: string) => {
     setBusy(true);
     report.current('');
@@ -66,9 +80,10 @@ export function useWorkspaceGrants(onError: (message: string) => void) {
       await chatApi.revokeWorkspace(id);
       setWorkspaces(current => current.filter(item => item.id !== id));
       setSelected(current => current === id ? '' : current);
+      window.dispatchEvent(new Event('workbench:capabilities-changed'));
     } catch (cause) { report.current(explain(cause, '撤销工作区授权失败')); }
     finally { setBusy(false); }
   }, []);
 
-  return { workspaces, globalCapabilities, selected, setSelected, busy, choose, revoke };
+  return { workspaces, globalCapabilities, selected, setSelected, busy, choose, adoptWorkspace, revoke };
 }

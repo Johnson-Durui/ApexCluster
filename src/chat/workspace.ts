@@ -409,6 +409,34 @@ export class WorkspaceRegistry {
     });
   }
 
+  /** Authorizes an existing local directory chosen via the authenticated loopback browser picker or worktree creation. */
+  grantLocalDirectory(selectedPath: string, label?: string): WorkspaceGrant {
+    const actual = canonicalRoot(selectedPath);
+    const trimmedLabel = label?.trim();
+    return this.mutate((state) => {
+      const existing = state.workspaces.find((workspace) => sameWorkspacePath(workspace.path, actual));
+      const now = new Date().toISOString();
+      if (existing) {
+        existing.active = true;
+        existing.version += 1;
+        existing.grantedAt = now;
+        if (trimmedLabel) existing.name = trimmedLabel.slice(0, 120);
+        delete existing.revokedAt;
+        return { ...existing };
+      }
+      const workspace: WorkspaceGrant = {
+        id: 'w-' + randomUUID(),
+        path: actual,
+        name: (trimmedLabel || path.basename(actual) || actual).slice(0, 120),
+        version: 1,
+        active: true,
+        grantedAt: now,
+      };
+      state.workspaces.push(workspace);
+      return { ...workspace };
+    });
+  }
+
   revoke(id: string): WorkspaceGrant {
     return this.mutate((state) => {
       const workspace = this.mutable(state, id);

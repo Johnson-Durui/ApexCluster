@@ -1,13 +1,12 @@
-// Top bar (BUILD-SPEC-B §3.3): 44px, two portal slots (<TopBarTitle>, <TopBarActions> from ShellSlots). Pages fill them;
-// until a page claims a slot the shell shows a route fallback, so every route has a title. The fallback title is a span:
-// the chat page's crumb h1 and the other pages' head h1 are owned by the pages.
+// Top bar (44px, two portal slots: <TopBarTitle>, <TopBarActions>).
+// Preserves all exported helpers (Crumb, ConnChip, routeFallback) while adding subtle bilingual polish & quick palette trigger.
 import { Fragment, type ReactNode } from 'react';
+import { useI18n } from '../../lib/i18n';
 import { Icon } from '../ui';
 import { SlotHost, useSlotClaimed } from './ShellSlots';
 
 export interface CrumbPart { label: string; href?: string }
 
-/** Title-slot crumb: earlier segments (first one a link), then the current segment — an h1 only on chat routes. */
 export function Crumb({ trail = [], current, heading = false, children }: { trail?: CrumbPart[]; current: ReactNode; heading?: boolean; children?: ReactNode }) {
   return <div className="crumb">
     {trail.map((part, index) => <Fragment key={`${part.label}-${index}`}>
@@ -28,10 +27,6 @@ export const CONN_WORDS: Record<ConnState, { glyph: string; word: string }> = {
   demo: { glyph: '▷', word: '预设演示流' },
 };
 
-/**
- * Connection chip (glyph + word). `active` = some task is queued|running|waiting_children; only then does the live dot
- * loop (never for waiting_user or a gate alone). role=status; the text changes only on a state change.
- */
 export function ConnChip({ state, active = false, className = '' }: { state: ConnState; active?: boolean; className?: string }) {
   const { glyph, word } = CONN_WORDS[state];
   return <span className={`conn-chip is-${state} ${className}`.trim()} role="status" data-active={active && state === 'live' ? '' : undefined}>
@@ -42,7 +37,6 @@ export function ConnChip({ state, active = false, className = '' }: { state: Con
 type Fallback = { title: ReactNode; actions?: ReactNode };
 const DEV_NAMES: Record<string, string> = { trace: '执行轨迹', observatory: '架构视图', thread: '聊天线程', inspector: '协作详情' };
 
-/** The shell's own title/actions for a route, shown until the page fills the slots (§3.3 table). */
 export function routeFallback(route: string): Fallback {
   const [path = '/', query = ''] = route.split('?');
   const params = new URLSearchParams(query);
@@ -66,10 +60,11 @@ export function routeFallback(route: string): Fallback {
 }
 
 export default function TopBar({ route }: { route: string }) {
+  const { t } = useI18n();
   const titleClaimed = useSlotClaimed('title');
   const actionsClaimed = useSlotClaimed('actions');
   const fallback = routeFallback(route);
-  return <header className="app-top">
+  return <header className="app-top" aria-label={t('顶部栏', 'Top bar')}>
     <div className="top-title"><SlotHost name="title" />{titleClaimed ? null : fallback.title}</div>
     <div className="top-actions"><SlotHost name="actions" />{actionsClaimed ? null : fallback.actions}</div>
   </header>;

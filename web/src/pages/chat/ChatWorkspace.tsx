@@ -30,6 +30,8 @@ export interface ChatWorkspaceProps {
   onInspector(open: boolean): void;
   /** Bumped by an open-to-tab request (查看交付物, 在协作详情中查看): expands a collapsed dock. */
   reveal?: number;
+  /** External layout preset signal from WorkspaceSurfaceBar or Command Palette (`apex:apply-layout`). */
+  layoutSignal?: { seq: number; collapsed?: boolean; fraction?: number | null };
   pendingGate: 'A' | 'B' | null;
   pendingQuestion: boolean;
   /** article.chat-message + activity rows (for the mini-rail unread count). */
@@ -78,6 +80,24 @@ function WorkspaceGrid(props: ChatWorkspaceProps & { workRef: { current: HTMLEle
 
   // A pin belongs to one chat: clear it when the chat changes (the new → chat id hand-off, 重新演示).
   useEffect(() => () => seatFocus.clear(), [props.chatKey, seatFocus]);
+
+  // Apply programmatic layout preset changes (expand/collapse + thread fraction).
+  const lastLayoutSeq = useRef(0);
+  useEffect(() => {
+    const signal = props.layoutSignal;
+    if (!signal || signal.seq === lastLayoutSeq.current) return;
+    lastLayoutSeq.current = signal.seq;
+    if (typeof signal.collapsed === 'boolean') {
+      setUserCollapsed(signal.collapsed);
+      writeStored(COLLAPSED_KEY, signal.collapsed ? '1' : null);
+      if (signal.collapsed && maximised) setMaximised(false);
+    }
+    if (signal.fraction !== undefined) {
+      fractionRef.current = signal.fraction;
+      setFraction(signal.fraction);
+      writeStored(THREAD_KEY, signal.fraction === null ? null : String(Math.round(signal.fraction * 10000) / 10000));
+    }
+  }, [props.layoutSignal, maximised]);
 
   useLayoutEffect(() => {
     const element = workRef.current;

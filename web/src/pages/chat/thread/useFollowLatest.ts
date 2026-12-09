@@ -52,7 +52,8 @@ export function useFollowLatest(log: RefObject<HTMLElement | null>, count: numbe
       preserve.current = null;
       return;
     }
-    if (state.following) element.scrollTop = element.scrollHeight;
+    if (count === 0) element.scrollTop = 0;
+    else if (state.following) element.scrollTop = element.scrollHeight;
   }, [count, contentKey, state.following, log]);
 
   const onScroll = useCallback(() => {

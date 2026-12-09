@@ -356,3 +356,31 @@ button.obs-you-node:hover { background: var(--gate-bg); border-color: var(--gate
   content: "已固定"; position: absolute; top: -19px; right: 6px; padding: 0 5px; border-radius: var(--r1);
   background: var(--ink-s, var(--node-color)); color: var(--on-dark); font: 500 var(--fs-meta)/17px var(--font); pointer-events: none;
 }
+
+/* Dark theme (Obsidian Nocturne) adaptation for observatory stage & translucent overlays */
+:root[data-theme="dark"] .map-rail {
+  background: color-mix(in srgb, var(--pane-elevated, #171b26) 88%, transparent);
+}
+:root[data-theme="dark"] .observatory {
+  --obs-card: color-mix(in srgb, var(--pane-elevated, #171b26) 94%, transparent);
+  --obs-card-hi: var(--pane-elevated, #1d2230);
+  --obs-card-line: var(--border-strong, rgba(148, 163, 184, .28));
+  --st-queued: #4b5563;
+  --st-meter-off: #334155;
+}
+:root[data-theme="dark"] .observatory :is(.obs-node, .obs-ctx, .obs-stage-card) {
+  background: color-mix(in srgb, var(--pane-elevated, #171b26) 95%, transparent);
+}
+:root[data-theme="dark"] .obs-strip,
+:root[data-theme="dark"] .obs-frame[data-density="tiny"] .obs-caption {
+  background: color-mix(in srgb, var(--pane-elevated, #171b26) 88%, transparent);
+}
+:root[data-theme="dark"] .obs-gauge::before {
+  background: conic-gradient(var(--node-color) calc(var(--p) * 1%), #2a3142 0);
+}
+:root[data-theme="dark"] .obs-segments > i {
+  background: #2a3142;
+}
+:root[data-theme="dark"] .obs-watermark {
+  color: rgba(226, 232, 240, .06);
+}

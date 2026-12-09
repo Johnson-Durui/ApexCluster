@@ -4,14 +4,18 @@ import Sidebar from './components/shell/Sidebar';
 import TopBar from './components/shell/TopBar';
 import StatusBar from './components/shell/StatusBar';
 import PageBoundary from './components/shell/PageBoundary';
+import CommandPalette, { OPEN_PALETTE_EVENT } from './components/palette/CommandPalette';
+import QuickSetupModal, { OPEN_QUICK_SETUP_EVENT } from './components/onboarding/QuickSetupModal';
 import { dismissToast, toast, Toasts } from './components/Toast';
+import { ThemeProvider } from './lib/theme';
+import { I18nProvider, useI18n } from './lib/i18n';
 import './components/shell/shell.css';
 import type { Run } from './lib/types';
 
 const HomePage = lazy(() => import('./pages/home/HomePage'));
 const ChatPage = lazy(() => import('./pages/chat/ChatPage'));
 const NewPage = lazy(() => import('./pages/new/NewPage'));
-const EnvironmentPage = lazy(() => import('./pages/new/EnvironmentPage'));
+const EnvironmentPage = lazy(() => import('./pages/environment/EnvironmentPage'));
 const RunPage = lazy(() => import('./pages/run/RunPage'));
 const TracePage = import.meta.env.DEV ? lazy(() => import('./dev/trace/TracePage')) : null;
 const ObservatoryPreview = import.meta.env.DEV ? lazy(() => import('./dev/observatory/ObservatoryPreview')) : null;
@@ -23,18 +27,43 @@ export function navigate(path: string) { window.location.hash = path; }
 type Section = 'chat' | 'runs' | 'new' | 'environment' | 'run' | 'trace' | 'observatory' | 'thread' | 'inspector' | 'missing';
 const DEV_SECTIONS: Record<string, Section> = { '/dev/trace': 'trace', '/dev/observatory': 'observatory', '/dev/thread': 'thread', '/dev/inspector': 'inspector' };
 
-export default function App() {
+function AppContent() {
+  const { t } = useI18n();
   const [route, setRoute] = useState(window.location.hash.slice(1) || '/');
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [quickSetupOpen, setQuickSetupOpen] = useState(false);
   const main = useRef<HTMLElement>(null);
   const routePath = route.split('?')[0] || '/';
   const routeId = /^\/runs\/([A-Za-z0-9._-]+)$/.exec(routePath)?.[1];
   const section: Section = routePath === '/' ? 'chat' : routePath === '/history' ? 'runs' : routePath === '/new' ? 'new' : routePath === '/environment' ? 'environment' : routeId ? 'run' : import.meta.env.DEV && DEV_SECTIONS[routePath] ? DEV_SECTIONS[routePath] : 'missing';
+
   useEffect(() => {
     const handle = () => setRoute(window.location.hash.slice(1) || '/');
     window.addEventListener('hashchange', handle);
     return () => window.removeEventListener('hashchange', handle);
   }, []);
+
   useEffect(() => { main.current?.scrollTo?.({ top: 0 }); window.scrollTo(0, 0); }, [route]);
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if ((event.metaKey || event.ctrlKey) && !event.altKey && event.key.toLowerCase() === 'k') {
+        event.preventDefault();
+        setPaletteOpen(open => !open);
+      }
+    };
+    const onOpenPalette = () => setPaletteOpen(true);
+    const onOpenQuickSetup = () => setQuickSetupOpen(true);
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener(OPEN_PALETTE_EVENT, onOpenPalette);
+    window.addEventListener(OPEN_QUICK_SETUP_EVENT, onOpenQuickSetup);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener(OPEN_PALETTE_EVENT, onOpenPalette);
+      window.removeEventListener(OPEN_QUICK_SETUP_EVENT, onOpenQuickSetup);
+    };
+  }, []);
+
   const createdRun = useRef<string | null>(null);
   useEffect(() => {
     const created = (event: Event) => {
@@ -48,14 +77,14 @@ export default function App() {
   useEffect(() => { if (createdRun.current && route === `/runs/${createdRun.current}`) { dismissToast('created-run'); createdRun.current = null; } }, [route]);
 
   return <div className="app" data-section={section}>
-    <a className="skip-link" href="#main-content" onClick={event => { event.preventDefault(); main.current?.focus(); }}>跳到主要内容</a>
+    <a className="skip-link" href="#main-content" onClick={event => { event.preventDefault(); main.current?.focus(); }}>{t('跳到主要内容', 'Skip to main content')}</a>
     <Sidebar route={route} />
     <div className="app-main">
       <TopBar route={route} />
       <main id="main-content" ref={main} tabIndex={-1} className={`app-view${section === 'run' ? ' is-run' : section === 'chat' ? ' is-chat' : ''}`}>
         {/* one boundary for the whole chat section (ChatPage stays mounted); resetKey clears a crash on every route change */}
         <PageBoundary key={section === 'chat' ? 'chat' : route} resetKey={route}>
-          <Suspense fallback={<div role="status" className="loading">正在载入工作台…</div>}>
+          <Suspense fallback={<div role="status" className="loading">{t('正在载入工作台…', 'Loading ApexCluster…')}</div>}>
             {section === 'chat' ? <ChatPage />
               : section === 'runs' ? <HomePage />
               : section === 'new' ? <NewPage onCreated={(run: Run) => navigate(`/runs/${run.id}`)} />
@@ -65,12 +94,33 @@ export default function App() {
               : section === 'observatory' && ObservatoryPreview ? <ObservatoryPreview />
               : section === 'thread' && ThreadPreview ? <ThreadPreview />
               : section === 'inspector' && InspectorPreview ? <InspectorPreview />
-              : <div className="page"><EmptyState title="这个页面不存在" icon="help"><div className="empty-actions"><a href="#/" className="btn primary">返回聊天</a><a href="#/history" className="btn">任务历史</a></div></EmptyState></div>}
+              : <div className="page"><EmptyState title={t('这个页面不存在', 'Page not found')} icon="help"><div className="empty-actions"><a href="#/" className="btn primary">{t('返回聊天', 'Back to Chat')}</a><a href="#/history" className="btn">{t('任务历史', 'Run History')}</a></div></EmptyState></div>}
           </Suspense>
         </PageBoundary>
       </main>
     </div>
     <StatusBar />
+    <CommandPalette
+      open={paletteOpen}
+      onClose={() => setPaletteOpen(false)}
+      onNavigate={navigate}
+      onOpenQuickSetup={() => setQuickSetupOpen(true)}
+    />
+    <QuickSetupModal
+      open={quickSetupOpen}
+      onClose={() => setQuickSetupOpen(false)}
+      onNavigate={navigate}
+    />
     <Toasts />
   </div>;
+}
+
+export default function App() {
+  return (
+    <ThemeProvider>
+      <I18nProvider>
+        <AppContent />
+      </I18nProvider>
+    </ThemeProvider>
+  );
 }

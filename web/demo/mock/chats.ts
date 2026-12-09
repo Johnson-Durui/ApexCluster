@@ -47,6 +47,10 @@ export function findChat(id: string): DemoChat | undefined {
   return chats.get(id);
 }
 
+export function listDemoChats(): DemoChat[] {
+  return [...chats.values()];
+}
+
 function randomId(): string {
   const bytes = new Uint8Array(9);
   crypto.getRandomValues(bytes);

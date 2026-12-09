@@ -60,11 +60,14 @@ function withSettings(state: PanelState, settings: ChatSettings | null, patch: P
   let seq = state.seq;
   const mint = () => `row-${++seq}`;
   const before = state.settings;
-  const carry = <T>(previous: readonly T[] | undefined, keys: string[], next: readonly T[]) =>
-    previous === next && keys.length === next.length ? keys : carryRowKeys(previous ?? [], keys, next, mint);
+  const carry = <T>(previous: readonly T[] | undefined, keys: string[], next: readonly T[] | undefined) => {
+    const safeNext = Array.isArray(next) ? next : [];
+    const safePrev = Array.isArray(previous) ? previous : [];
+    return previous === next && keys.length === safeNext.length ? keys : carryRowKeys(safePrev, keys, safeNext, mint);
+  };
   const rowKeys = {
-    mcp: carry(before?.mcp, state.rowKeys.mcp, settings.mcp),
-    skills: carry(before?.skills, state.rowKeys.skills, settings.skills),
+    mcp: carry(before?.mcp, state.rowKeys.mcp, settings.mcp ?? []),
+    skills: carry(before?.skills, state.rowKeys.skills, settings.skills ?? []),
   };
   return { ...state, ...patch, settings, rowKeys, seq };
 }

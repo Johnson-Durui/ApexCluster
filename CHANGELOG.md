@@ -2,6 +2,37 @@
 
 All notable changes to **ApexCluster** (Multi-Agent Workbench) are documented here. The format follows Keep a Changelog, and versions follow semantic versioning.
 
+## [2.0.0] - 2026-12-09
+
+### Added
+
+- **Obsidian Nocturne (Dark, Default) + Command Deck Porcelain (Light) + Bilingual ZH/EN Design System**: Added `web/src/lib/theme.ts`, `web/src/lib/i18n.ts`, pre-paint theme/locale script in `web/index.html`, dual-theme `color-mix()` semantic surfaces in `web/src/styles/{tokens,base}.css`, and WCAG >= 4.5:1 dual-theme contrast verification in `web/src/styles/styles.test.ts`.
+- **5-Surface Multi-Lab Split Workbench (`web/src/pages/chat/surfaces/`)**:
+  - `WorkspaceSurfaceBar.tsx`: Quiet monochrome pill tabs (`Observatory | Diff Review | Terminal | Preview | 6-Lab Arena`) with live telemetry badges and 6 one-click Task Layout Presets (`Focus Chat`, `Observatory`, `Code + Diff`, `Dev + Terminal`, `UI + Preview`, `6-Lab Mission`).
+  - `DiffReviewPane.tsx`: Unified & Split side-by-side Git diff reviewer, workspace file explorer, clickable/Shift-selectable line ranges with inline `DiffCommentCard` (`Bug` / `Refactor` / `Security` / `Perf` / `Style`), **Send Notes to Chat**, and **Dispatch Cross-Lab Critique**.
+  - `TerminalPane.tsx`: Multi-tab workspace streaming terminal with safe pure-React ANSI SGR color rendering, **OSC 7501** (`working` / `needs-you` / `idle`) live status detection, `↑/↓` history, and auto-detected `apex.yaml` / `orca.yaml` quick-run script chips.
+  - `PreviewPane.tsx`: Embedded loopback-only localhost preview browser with live port discovery (`/api/workspaces/ports`), Desktop / Tablet (`768px`) / Mobile (`390px`) viewports, and docked **Design Note → Claude Design / `@Muse`** feedback capture.
+  - `ArenaMemoryPane.tsx`: Live **6-Lab Matrix & Arena** with side-by-side seat output comparison, Workspace/Global **`SOUL.md` & `MEMORY.md`** Markdown editor + live preview (`Ctrl+S`), and full-text **Session Vault** search across chats, messages, and 14 built-in skills.
+  - `FolderPickerModal.tsx`: Browser-native local directory browser (drive roots, breadcrumbs, `.git`/`pkg`/`orca.yaml` badges) and **Git Worktrees** manager tab (create, switch, and safely remove isolated worktrees directly from `npm start` web mode).
+- **Rich Safe GFM + Lazy Mermaid Renderer (`web/src/components/markdown/MarkdownRich.tsx`)**: Upgraded assistant answers to render aligned tables, task lists, GitHub-style callout blocks, syntax-tinted copyable code blocks, diff `+`/`-`/`@@` coloring, and DOMParser-sanitized lazy-loaded Mermaid SVGs with zero `dangerouslySetInnerHTML`.
+- **Worktree-First Shell, `Ctrl/⌘+K` Command Palette, 10s Quick Setup & 7-Tab Settings**:
+  - Upgraded `Sidebar.tsx` (unified ApexCluster v2.0 branding, Needs-You attention banner, Workspaces with Git branch/`+N -M` indicators, pulsing status dots) and `StatusBar.tsx` (6-Lab Ready HUD, clickable active dev ports, attention counters, token/USD readout, theme & locale toggles).
+  - Added `CommandPalette.tsx` (`Ctrl/⌘+K` sub-50ms jump & dispatch with Vault search and `> route:`, `> fabel:`, `@grokbot`, `@muse` actions) and `QuickSetupModal.tsx` (6-Lab health matrix, theme/language picker, 1-click `orca.yaml` / `.cursorrules` / `devcontainer.json` detector).
+  - Refactored `EnvironmentPage.tsx` into a calm 7-tab left-nav Settings workspace (`Labs & Keys`, `Routing & Fabel`, `Workspaces & Worktrees`, `Bots`, `Skills & MCP`, `Media Engines`, `Appearance & Shortcuts`).
+- **Modular V2 Backend Workbench APIs (`src/chat/v2-routes.ts`)**: Added `src/chat/worktree.ts`, `src/chat/git-diff.ts`, `src/chat/local-picker.ts`, `src/chat/ports.ts`, `src/chat/terminal.ts`, `src/chat/memory.ts`, `src/chat/vault.ts`, `web/src/lib/v2-api.ts`, root declarative `apex.yaml`, and comprehensive offline integration coverage in `tests/v2-workspace-workbench.test.ts`.
+- **Upgraded Interactive GitHub Pages Demo (`web/demo/`)**: Mocked all v1.1 + v2.0 workbench endpoints so visitors can interactively explore Git Worktrees, Split Diff annotations, ANSI/OSC 7501 Terminal, editable `SOUL.md`/`MEMORY.md`, Session Vault, and `Ctrl+K` with zero backend.
+
+### Changed
+
+- Updated `scripts/desktop/build-portable.mjs` to bundle `@anthropic-ai/sdk`, `@google/genai`, `openai`, `compose.bots.yaml`, `services/{grokbot,muse}`, and `scripts/deploy-bots.{ps1,sh}` under unified `ApexCluster` portable naming.
+- Elevated `Welcome.tsx` into a flagship Command OS launchpad with live 6-Lab readiness strip, 6 one-click starter missions, and Quick Setup / Folder Picker CTAs.
+- Updated `tests/chat-runner-windows.test.ts` to skip cleanly when host Windows MXC fails environmental DLL initialization (`0xC0000142`) while preserving strict assertions where supported.
+
+### Security
+
+- Resolved root `cross-spawn` advisory and `web/` `dompurify` high advisory via `npm audit fix` (0 critical / 0 high remaining).
+- Enforced `realpathSync` workspace containment, secret/binary filtering, loopback-only iframe origins, API-key env scrubbing across workspace terminals, and strict `x-workbench-token` CSRF protection on all new v2.0 endpoints.
+
 ## [1.1.0] - 2026-11-30
 
 ### Added

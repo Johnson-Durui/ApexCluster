@@ -1,2 +1,35 @@
 <!doctype html>
-<html lang="zh-CN"><head><meta charset="UTF-8"/><meta name="viewport" content="width=device-width, initial-scale=1.0"/><meta name="theme-color" content="#fbfbf9"/><meta name="description" content="ApexCluster 旗舰级跨厂商多 Agent 集群在线演示：架构层直出 PRD 与交互原型（适配产品经理任务），实现层跨厂互审交付；预设数据，不调用任何模型。"/><link rel="icon" href="./workbench.ico" sizes="any"/><link rel="icon" type="image/svg+xml" href="./workbench-icon.svg"/><title>ApexCluster · 多 Agent 集群在线演示</title></head><body><div id="root"></div><script type="module" src="./main.ts"></script></body></html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#090b10" />
+  <meta name="description" content="ApexCluster v2.0 — 本地优先的多实验室 Agent 指挥操作系统在线交互演示：6-Lab 路由、Fabel 编排、Git Worktree Diff 评审、交互终端与共享记忆；预设数据，不调用真实模型。" />
+  <link rel="icon" href="./workbench.ico" sizes="any" />
+  <link rel="icon" type="image/svg+xml" href="./workbench-icon.svg" />
+  <title>ApexCluster v2.0 — Multi-Lab Agent Command OS · 在线演示</title>
+  <script>
+    (function () {
+      try {
+        var pref = localStorage.getItem('apex.theme') || 'dark';
+        var resolved = pref === 'system'
+          ? (window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark')
+          : (pref === 'light' ? 'light' : 'dark');
+        document.documentElement.dataset.theme = resolved;
+        document.documentElement.style.colorScheme = resolved;
+        var meta = document.querySelector('meta[name="theme-color"]');
+        if (meta) meta.content = resolved === 'dark' ? '#090b10' : '#eef1f5';
+        var loc = localStorage.getItem('apex.locale');
+        if (loc === 'en' || loc === 'zh') {
+          document.documentElement.dataset.locale = loc;
+          document.documentElement.lang = loc === 'en' ? 'en' : 'zh-CN';
+        }
+      } catch (_) {}
+    })();
+  </script>
+</head>
+<body>
+  <div id="root"></div>
+  <script type="module" src="./main.ts"></script>
+</body>
+</html>

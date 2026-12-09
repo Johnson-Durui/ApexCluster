@@ -3,7 +3,7 @@
 // Shapes follow the product's API types (web/src/lib) and the server's answers. Every value is
 // synthetic: the fingerprints are sha256 of 'mawb-demo|<preset>:<seat>:<model>', not values from a real machine.
 // Types come from the product (import type only), so a product type change breaks `npm run typecheck:demo`.
-import type { ChatSettings, DriverCapability, WorkspaceGrant } from '../../src/lib/chat-api';
+import type { ChatSettings, ChatTeamConfiguration, DriverCapability, WorkspaceGrant } from '../../src/lib/chat-api';
 import type { AppConfig } from '../../src/lib/types';
 import type { ProbeReport } from '../../src/pages/new/environmentModel';
 
@@ -89,6 +89,7 @@ export function apiConfiguration() {
       { provider: 'google', env: 'GEMINI_API_KEY', configured: true },
       { provider: 'xai', env: 'XAI_API_KEY', configured: true },
       { provider: 'deepseek', env: 'DEEPSEEK_API_KEY', configured: true },
+      { provider: 'meta', env: 'MUSE_API_KEY', configured: true },
     ],
     modelChecks: ([
       ['claude-fable-5-2', 'anthropic'], ['claude-opus-5-5', 'anthropic'], ['claude-sonnet-5-5', 'anthropic'], ['claude-haiku-5-5', 'anthropic'],
@@ -98,6 +99,37 @@ export function apiConfiguration() {
     presets: [
       { id: 'flagship', rootSeat: 'claude', available: true, seats: flagshipSeats(false) },
       { id: 'single-provider', rootSeat: 'claude', available: false, reason: SINGLE_FAMILY_REASON, seats: singleProviderSeats() },
+    ],
+  };
+}
+
+export function demoTeamConfiguration(): ChatTeamConfiguration {
+  return {
+    driverMode: 'api',
+    supported: true,
+    defaultRoster: {
+      rootSeat: 'claude',
+      leadModel: 'claude-fable-5-2',
+      delegation: 'proactive',
+      seats: [
+        { id: 'claude', model: 'claude-fable-5-2', available: true },
+        { id: 'astra', model: 'gpt-6.2-astra', available: true },
+        { id: 'opus', model: 'claude-opus-5-5', available: true },
+        { id: 'carbon', model: 'gemini-4-carbon', available: true },
+        { id: 'sol', model: 'gpt-6.2-sol', available: true },
+      ],
+    },
+    options: [
+      { id: 'claude-fable-5-2', label: 'Claude Fable 5.2 (Anthropic)', provider: 'anthropic', family: 'claude', driverMode: 'api', authLabel: 'API Key (ANTHROPIC_API_KEY)', defaultEffort: 'max', efforts: ['medium', 'high', 'xhigh', 'max'], available: true, model: 'claude-fable-5-2', contextWindow: 1000000 },
+      { id: 'claude-opus-5-5', label: 'Claude Opus 5.5 (Anthropic)', provider: 'anthropic', family: 'claude', driverMode: 'api', authLabel: 'API Key (ANTHROPIC_API_KEY)', defaultEffort: 'max', efforts: ['low', 'medium', 'high', 'xhigh', 'max'], available: true, model: 'claude-opus-5-5', contextWindow: 1000000 },
+      { id: 'claude-sonnet-5-5', label: 'Claude Sonnet 5.5 (Anthropic)', provider: 'anthropic', family: 'claude', driverMode: 'api', authLabel: 'API Key (ANTHROPIC_API_KEY)', defaultEffort: 'high', efforts: ['low', 'medium', 'high'], available: true, model: 'claude-sonnet-5-5', contextWindow: 1000000 },
+      { id: 'gpt-6.2-astra', label: 'GPT-6.2 Astra (OpenAI)', provider: 'openai', family: 'gpt', driverMode: 'api', authLabel: 'API Key (OPENAI_API_KEY)', defaultEffort: 'max', efforts: ['medium', 'high', 'xhigh', 'max'], available: true, model: 'gpt-6.2-astra', contextWindow: 1050000 },
+      { id: 'gpt-6.2-sol', label: 'GPT-6.2 Sol (OpenAI)', provider: 'openai', family: 'gpt', driverMode: 'api', authLabel: 'API Key (OPENAI_API_KEY)', defaultEffort: 'max', efforts: ['medium', 'high', 'xhigh', 'max'], available: true, model: 'gpt-6.2-sol', contextWindow: 1050000 },
+      { id: 'gemini-4-carbon', label: 'Gemini 4 Carbon (Google)', provider: 'google', family: 'gemini', driverMode: 'api', authLabel: 'API Key (GEMINI_API_KEY)', defaultEffort: 'high', efforts: ['low', 'medium', 'high'], available: true, model: 'gemini-4-carbon', contextWindow: 1048576 },
+      { id: 'gemini-4-hydrogen', label: 'Gemini 4 Hydrogen (Google)', provider: 'google', family: 'gemini', driverMode: 'api', authLabel: 'API Key (GEMINI_API_KEY)', defaultEffort: 'high', efforts: ['low', 'medium', 'high'], available: true, model: 'gemini-4-hydrogen', contextWindow: 256000 },
+      { id: 'grok-4.7', label: 'Grok 4.7 (xAI)', provider: 'xai', family: 'grok', driverMode: 'api', authLabel: 'API Key (XAI_API_KEY)', defaultEffort: 'high', efforts: ['low', 'medium', 'high'], available: true, model: 'grok-4.7', contextWindow: 256000 },
+      { id: 'deepseek-v4-pro', label: 'DeepSeek V4 Pro (DeepSeek)', provider: 'deepseek', family: 'deepseek', driverMode: 'api', authLabel: 'API Key (DEEPSEEK_API_KEY)', defaultEffort: 'high', efforts: ['medium', 'high'], available: true, model: 'deepseek-v4-pro', contextWindow: 256000 },
+      { id: 'muse-creative-v2', label: 'Muse Creative v2 (Meta)', provider: 'meta', family: 'muse', driverMode: 'api', authLabel: 'Local Bot (127.0.0.1:18783)', defaultEffort: 'high', efforts: ['medium', 'high'], available: true, model: 'muse-creative-v2', contextWindow: 256000 },
     ],
   };
 }
@@ -121,8 +153,52 @@ export function initialSettings(): ChatSettings {
     media: {
       vision: { enabled: true, endpoint: 'https://media.example.com/v1', model: 'vision-large', apiKeyEnv: 'VISION_API_KEY', allowPaidCalls: true, timeoutMs: 30000, maxOutputBytes: 33554432 },
       image: { enabled: true, endpoint: 'https://media.example.com/v1/images', editEndpoint: 'https://media.example.com/v1/images/edits', model: 'image-studio', apiKeyEnv: 'IMAGE_API_KEY', allowPaidCalls: true, timeoutMs: 60000, maxOutputBytes: 33554432 },
+      gptImage: {
+        enabled: true, mode: 'local-http', model: 'gpt-image-2.6', endpoint: 'http://127.0.0.1:18784/v1/images/generations',
+        apiKeyEnv: 'OPENAI_API_KEY', allowPaidCalls: false, command: 'gpt-image-cli', args: [], quality: 'high',
+        complexity: 'auto', outputFormat: 'png', timeoutMs: 90000, maxOutputBytes: 33554432,
+      },
+      video: {
+        enabled: true, provider: 'builtin-ffmpeg', timeoutMs: 180000, maxOutputBytes: 104857600,
+        builtin: { ffmpegPath: 'ffmpeg', ffprobePath: 'ffprobe', defaultFps: 30, defaultDurationSec: 6, defaultWidth: 1280, defaultHeight: 720, motionEffect: 'ken-burns' },
+        minimax: { endpoint: 'http://127.0.0.1:18785', installDir: 'D:\\workbench\\video\\minimax', autoStart: false, startupTimeoutMs: 60000, pollIntervalMs: 3000, defaultWidth: 1280, defaultHeight: 720, defaultDurationSec: 5, steps: 24, enableAudio: false, unetModel: 'minimax-unet', loraModel: '', clipModel: 'clip-l', videoVaeModel: 'vae-v2', audioVaeModel: '' },
+        seedance: { transport: 'local-http', endpoint: 'http://127.0.0.1:18786', statusEndpoint: 'http://127.0.0.1:18786/status', mcpToolName: 'seedance_generate', jianyingKind: 'hub', apiKeyEnv: 'SEEDANCE_API_KEY', tokenFilePath: '', command: '', args: [], pollIntervalMs: 3000 },
+        flow: { transport: 'local-http', endpoint: 'http://127.0.0.1:18787', statusEndpoint: 'http://127.0.0.1:18787/status', model: 'flow-v2', apiKeyEnv: 'FLOW_API_KEY', allowPaidCalls: false, command: '', args: [], pollIntervalMs: 3000 },
+      },
     },
     documentWorker: { enabled: true, url: 'http://127.0.0.1:18781' },
+    sceneRouting: {
+      enabled: true,
+      claudeDesignModel: 'claude-design',
+      astraScienceModel: 'gpt-6.2-astra',
+      astraScienceEffort: 'max',
+      claudeScienceModel: 'claude-science',
+    },
+    fabelOrchestrator: {
+      enabled: true,
+      model: 'claude-fable-5-2',
+      effort: 'max',
+      maxOutputTokens: 8192,
+      timeoutMs: 60000,
+      fallbackToHeuristic: true,
+    },
+    smallModelGuard: {
+      enabled: true,
+      model: 'claude-haiku-5-5',
+      dedupEnabled: true,
+      dedupThreshold: 0.88,
+      dedupWindowMs: 120000,
+      dedupCheckSubtasks: true,
+      trivialFastPathEnabled: true,
+      maxTrivialChars: 48,
+      useLlmWhenAvailable: false,
+      heuristicFallback: true,
+    },
+    bots: {
+      grokbot: { id: 'grokbot', name: 'GrokBot', enabled: true, mode: 'local', host: '127.0.0.1', port: 18782, model: 'grok-4.7', upstreamBaseUrl: 'https://api.x.ai/v1', apiKeyEnv: 'XAI_API_KEY', fallbackApiKeyEnvs: [], autoDeployIfStopped: true, mockMode: true, timeoutMs: 30000 },
+      muse: { id: 'muse', name: 'Muse', enabled: true, mode: 'local', host: '127.0.0.1', port: 18783, model: 'muse-creative-v2', upstreamBaseUrl: 'https://api.meta.ai/v1', apiKeyEnv: 'MUSE_API_KEY', fallbackApiKeyEnvs: [], autoDeployIfStopped: true, mockMode: true, timeoutMs: 30000 },
+    },
+    builtinSkills: { enabled: true, disabledIds: [] },
   };
 }
 

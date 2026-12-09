@@ -11,6 +11,8 @@ import type { VideoMediaStatusResponse, VideoProviderRuntimeStatus } from './med
 import { EFFORT_LEVELS } from './scene-router.js';
 import type { ChatRuntime } from './runtime.js';
 import { chatTeamInputSchema } from './team.js';
+import { TerminalManager } from './terminal.js';
+import { createV2Routes } from './v2-routes.js';
 import type { WorkspaceGrant, WorkspaceRegistry } from './workspace.js';
 
 interface Selection { requestId: string; status: 'pending' | 'selected' | 'cancelled'; expiresAt: number; workspace?: WorkspaceGrant }
@@ -53,6 +55,7 @@ export interface ChatHttpOptions {
   bridgeToken: string; port: number; dataRoot: string; unavailableReason?: string;
   runner?: { available: boolean; reason?: string; platforms?: import('./runner-contract.js').RunnerAvailability[]; commands?: import('./runner-contract.js').RunnerCommandInfo[] };
   mediaVideo?: VideoMediaControl;
+  terminals?: TerminalManager;
 }
 function requestAbortSignal(res: ServerResponse): { signal: AbortSignal; cleanup: () => void } {
   const controller = new AbortController();
@@ -96,8 +99,16 @@ const idPattern = '[A-Za-z0-9_-]+';
 export function createChatHttp(options: ChatHttpOptions) {
   const runtime = () => { if (!options.runtime) throw new HttpError(503, options.unavailableReason ?? '聊天运行层不可用'); return options.runtime; };
   const registry = () => { if (!options.registry) throw new HttpError(503, options.unavailableReason ?? '本地工作区不可用'); return options.registry; };
+  const v2Routes = createV2Routes({
+    runtime: options.runtime,
+    registry: options.registry,
+    terminals: options.terminals ?? new TerminalManager(options.registry),
+    dataRoot: options.dataRoot,
+    unavailableReason: options.unavailableReason,
+  });
   return async (req: IncomingMessage, res: ServerResponse): Promise<boolean> => {
     const url = new URL(req.url ?? '/', 'http://127.0.0.1'); const method = req.method ?? 'GET'; const pathname = url.pathname;
+    if (await v2Routes(req, res)) return true;
     if (pathname.startsWith('/internal/chat-tools/')) {
       const match = new RegExp(`^/internal/chat-tools/(${idPattern})/(${idPattern})$`).exec(pathname);
       if (method !== 'POST' || !match || req.headers.origin || !['127.0.0.1', '::ffff:127.0.0.1', '::1'].includes(req.socket.remoteAddress ?? '') || !allowedHosts(options.port).includes(req.headers.host ?? '')) throw new HttpError(403, '内部工具入口拒绝请求');

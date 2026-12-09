@@ -6,290 +6,229 @@
   <img src="docs/images/apexcluster-logo.svg" alt="ApexCluster Logo" width="96" />
 </picture>
 
-# ApexCluster
+# ApexCluster v2.0
 
-**本地多平台订阅直接调用 · 一句话自动调度最佳模型 · 缺模型照样自由配队 · 生产级跨厂商多 Agent 工程集群**
+### 本地优先的多厂商 Agent 指挥操作系统 · Local-First Multi-Lab Agent Command OS
+
+**6 大前沿实验室（18 精确模型） · Fabel 可视化编排 · Git Worktree 并行隔离 · 五大融合工作台（拓扑 / Diff 审查 / 终端 / 实时预览 / 6-Lab 记忆矩阵）· `Ctrl/⌘+K` 极速调度 · 零云端锁定**
 
 <p>
-  <a href="https://johnson-durui.github.io/ApexCluster/"><strong>▶ 在线演示</strong></a> ·
+  <a href="https://johnson-durui.github.io/ApexCluster/"><strong>▶ 在线交互演示</strong></a> ·
   <a href="README.md"><strong>中文</strong></a> ·
   <a href="README.en.md">English</a> ·
   <a href="ARCHITECTURE.md">架构设计</a> ·
+  <a href="apex.yaml"><code>apex.yaml</code></a> ·
   <a href="docs/CONFIGURATION.md">配置指南</a> ·
-  <a href="docs/EXTENDING.md">扩展开发</a> ·
-  <a href="SECURITY.md">安全模型</a>
+  <a href="SECURITY.md">安全模型</a> ·
+  <a href="CHANGELOG.md">更新日志</a>
 </p>
 
 <p>
-  <a href="https://johnson-durui.github.io/ApexCluster/"><img src="https://img.shields.io/badge/Live%20Demo-GitHub%20Pages-4F46E5?logo=githubpages&logoColor=white" alt="Live Online Demo" /></a>
-  <img src="https://img.shields.io/badge/Node.js-%E2%89%A522.12-339933?logo=node.js&logoColor=white" alt="Node.js >= 22.12" />
-  <img src="https://img.shields.io/badge/Auth-Local%20Subscriptions%20%2B%20BYOK-0EA5E9" alt="Local Subscriptions + BYOK API" />
-  <img src="https://img.shields.io/badge/Orchestration-Custom%20Lead%20%26%20Per--Task%20Teams-7C3AED" alt="Custom Lead & Per-Task Teams" />
-  <img src="https://img.shields.io/badge/Providers-6%20Frontier%20Labs-8A2BE2" alt="6 Frontier Providers" />
-  <img src="https://img.shields.io/badge/Skills-14%20Built--in%20Open%20Skills-059669" alt="14 Built-in Open-Source Skills" />
+  <a href="https://johnson-durui.github.io/ApexCluster/"><img src="https://img.shields.io/badge/Live%20Demo-GitHub%20Pages%20v2.0-6366F1?logo=githubpages&logoColor=white" alt="Live Online Demo" /></a>
+  <img src="https://img.shields.io/badge/Release-v2.0.0-8B5CF6" alt="v2.0.0" />
+  <img src="https://img.shields.io/badge/Labs-6%20Frontier%20Labs%20%C2%B7%2018%20Models-0EA5E9" alt="6 Frontier Labs 18 Models" />
+  <img src="https://img.shields.io/badge/Workbench-5%20Surfaces%20%2B%20Git%20Worktrees-10B981" alt="5-Surface Workbench and Git Worktrees" />
+  <img src="https://img.shields.io/badge/Auth-Local%20Subscriptions%20%2B%20BYOK-0284C7" alt="Local Subscriptions + BYOK" />
+  <img src="https://img.shields.io/badge/Theme-Obsidian%20Dark%20%2B%20Porcelain%20Light-18181B" alt="Dual Theme" />
+  <img src="https://img.shields.io/badge/Skills-14%20Built--in%20Open%20Skills-059669" alt="14 Built-in Skills" />
   <img src="https://img.shields.io/badge/Sandbox-Immutable%20Docker-2496ED?logo=docker&logoColor=white" alt="Immutable Docker Sandbox" />
   <img src="https://img.shields.io/badge/License-MIT-0E8A16" alt="MIT License" />
 </p>
 
-[![在线演示：一个需求从架构到交付的完整流水线](docs/images/walkthrough.gif)](https://johnson-durui.github.io/ApexCluster/)
+<br/>
 
-**[▶ 立即打开在线演示（零后端、免 API Key） →](https://johnson-durui.github.io/ApexCluster/)** &nbsp;|&nbsp; **[试用演示交付的 RoomDesk 应用 →](https://johnson-durui.github.io/ApexCluster/demo-project/)**
+[![ApexCluster v2.0 Obsidian Nocturne 旗舰工作台](docs/images/apex-v2-dark-workbench.png)](https://johnson-durui.github.io/ApexCluster/)
+
+**[▶ 立即打开 v2.0 在线交互演示（零后端、免 API Key） →](https://johnson-durui.github.io/ApexCluster/)** &nbsp;|&nbsp; **[试用演示交付的 RoomDesk 应用 →](https://johnson-durui.github.io/ApexCluster/demo-project/)**
 
 </div>
 
-在线演示运行本仓库真实的 **React 19 Command Deck 指挥台前端**（预设脚本，零模型调用）。点击底部状态栏 **「▶ 播放完整演示」**，即可观看会议室预约工具 **RoomDesk**（附 30 个自动化测试）的完整交付链路：
+---
 
-1. **架构集群产出 PRD 与原型**：多席位并行完成需求澄清、方案发散与跨厂互评，右侧任务地图以光纤动画实时呈现每次分派与回传；
-2. **关卡 A 人工决策**：系统自动停下并列出 PRD、架构文档、原型与验收契约供签收（20 秒无操作自动继续）；
-3. **跨厂商实现与独立验收**：异厂席位互签计划、并行实现、交叉评审并由独立席位验收；
-4. **关卡 B 交付签收**：PRD、架构文档、源码、测试报告与完整项目包均可安全预览或下载。
+## 为什么是 ApexCluster v2.0？
 
-在本机启动同一份演示：`npm ci --prefix web && npm --prefix web run dev:demo`（打开 <http://localhost:5180>）。
+大多数 AI 编程工具停留在**单厂商聊天框**或**单 Agent 终端套壳**阶段：遇到复杂架构要手工切模型、缺一个 API Key 就全盘罢工、代码审查靠眼睛翻终端、多 Agent 之间没有跨厂商制衡与共享记忆。
+
+**ApexCluster v2.0** 将其升级为一套完整的 **本地优先、程序掌权、跨六大前沿实验室协同的 Agent 指挥操作系统（Command OS）**：
+
+- **Obsidian Nocturne（默认暗夜）+ Command Deck Porcelain（瓷白浅色）+ 中/英双语一键切换**：克制的单色静音边框、圆角细线工作台卡片、`color-mix()` 语义高亮与双主题 WCAG ≥ 4.5:1 对比度。
+- **五大无缝切换工作台（5-Surface Split Workbench）**：同一屏幕右侧一键切换 **拓扑观测（Observatory） · 代码审查（Diff Review） · 流式终端（Terminal） · 实时预览（Live Preview） · 6-Lab 矩阵与共享记忆（Arena & Memory）**，配合 6 套任务布局预设与 `Alt+A` 全屏缩放。
+- **浏览器原生目录选择 + Git Worktree 并行隔离 + 一键兼容 `orca.yaml`**：`npm start` 浏览器模式直接可视化浏览本机盘符与目录、一键创建/切换/清理隔离 Git Worktree，自动识别 `apex.yaml`、`orca.yaml`、`.cursorrules`、`AGENTS.md`、`CLAUDE.md` 与 `devcontainer.json`。
+- **6 大前沿实验室统一调度，缺模型照样用**：原生协同 **Anthropic · OpenAI · Google · xAI · DeepSeek · Meta** 共 18 个钉死模型；支持本机 **Claude Code / Codex CLI** 订阅免 Key 启动与 BYOK API，仅有 1 个模型也能跑通完整任务。
+- **程序掌权而非大模型口头承诺**：严格加权委派（`4 → 3 → 2 → 1`）、跨厂商家族互审与独立验收、`CONTRACT.json` 契约门控、无损上下文轮换、不可变 `sha256` Docker 沙箱与零密钥泄露防线。
 
 ---
 
-## 五大核心优势
+## v2.0 全景视觉预览
 
-**ApexCluster**（Multi-Agent Workbench）是一套**本机运行、程序掌权、跨厂商三权分立的生产级多 Agent 产品与软件工程集群**，围绕五个核心能力打造：
+以下截图均在本地真实 ApexCluster v2.0 后端 + 真实 Git 仓库环境下实时捕获：
 
-1. **本地多平台订阅直接调用，无需额外购买 API**
-   双模型评审工作台（`/api/runs`、`npm run probe`）开箱复用本机已登录的 **Claude Code（Claude Pro/Max）** 与 **Codex CLI（ChatGPT Plus/Pro）** 订阅，无需额外 API Key；子进程启动前自动隔离 `ANTHROPIC_API_KEY`、`OPENAI_API_KEY`、`CODEX_API_KEY` 及全部 `*_API_KEY` 环境变量，确保严格走本地订阅通道。同时支持经隔离证明门控的本地 CLI 聊天（含可选 Cursor Agent CLI）与完整 BYOK API 模式。
-2. **不用自己选模型，一句话自由调度**
-   输入一句话业务目标，主 Agent 即可自动拆解任务边界，动态调度授权的旗舰席位与最高 `64` 并发的 Worker 算力池（`agent_submit` / `worker_submit` / `fanout_submit`），并回收校验结果——告别手工切模型、人工搬运上下文的繁琐流程。
-3. **最佳模型工作流与场景自动路由，每个环节交给最擅长的模型**
-   原生编排 **Anthropic · OpenAI · Google · xAI · DeepSeek · Meta** 六大前沿厂商：`Claude Fable` 主控澄清与快速工作流编排、`Gemini Carbon` 方案发散、`GPT Sol` 主区构建与集成、`Claude Opus` 隔离编码与跨厂评审、`GPT Astra` 独立验收，`Grok / Gemini Hydrogen / DeepSeek / Meta Muse` 承担高并发子任务与直连对话；美术/PPT/网页/软件 UI 任务自动路由至 **`claudedesign`**，学术论文与科研任务自动路由至 **`astra6.2max` + `claude science`**——**关卡 A** 直出完整 PRD 与原型（产品经理独立可用），**关卡 B** 沙箱实证交付。
-4. **缺少模型也没事，现有模型照样完美调度**
-   无需配齐 5 家厂商——仅有 1 个、2 个或任意子集模型即可直接启动，缺失模型清晰标明原因、**绝不静默降级**。在指挥台（或 `POST /api/chats`）中可按任务自由指定**任意可用 API 模型或本地 CLI 席位作为 `主 Agent`**，选配 `0–16` 位协作者并显式授予调度权限（`proactive` / `explicit` / `none`）；即使只有单家 API（`single-provider`），也能跑通完整架构层直出 PRD 与原型。
-5. **生产级复杂多 Agent 工程集群，程序掌权**
-   **模型文本无权推进流水线。** 严格加权委派（`4 → 3 → 2 → 1`）、跨厂商家族隔离、无损上下文窗口轮换、不可变 `sha256:` Docker 沙箱、`CONTRACT.json` 结构化契约与加密 `TRACE` 共同构成代码级工程护栏。
+| | |
+|---|---|
+| [![Diff Review 双栏审查与行级批注](docs/images/apex-v2-diff-review.png)](docs/images/apex-v2-diff-review.png)<br>**交互式 Diff Review & 跨 Lab 批注**：支持 Unified / Split 双栏视图、文件树探索、行号框选内联 `DiffCommentCard`，一键发送至对话或**发起跨 Lab 深度评审** | [![流式终端与 6-Lab 共享记忆](docs/images/apex-v2-terminal-arena.png)](docs/images/apex-v2-terminal-arena.png)<br>**流式 ANSI 终端 & 6-Lab 共享记忆**：多标签终端内置 **OSC 7501** 实时状态感知与 `apex.yaml`/`orca.yaml` 快捷脚本芯片；支持全实验室共享 `SOUL.md` / `MEMORY.md` |
+| [![Ctrl+K 极速跳转调度与 10 秒向导](docs/images/apex-v2-command-palette.png)](docs/images/apex-v2-command-palette.png)<br>**`Ctrl/⌘+K` 全域调度面板**：毫秒级检索 Session Vault（历史会话/消息/Skills）、切换工作台与布局，支持 `> route:`、`> fabel:`、`@grokbot`、`@muse` 直接派发 | [![瓷白浅色模式与 7 分类设置工作台](docs/images/apex-v2-light-settings.png)](docs/images/apex-v2-light-settings.png)<br>**Porcelain 浅色主题 & 7 分类设置中心**：左侧导航清晰收纳 6-Lab 密钥、场景路由、Worktree、Bot 一键部署、14 开源 Skills、多模态媒体引擎与外观快捷键 |
+
+<details>
+<summary><strong>查看在线交互演示流程（RoomDesk 会议室预约应用全链路交付）</strong></summary>
+
+<br/>
+
+[![在线演示：一个需求从架构到交付的完整流水线](docs/images/walkthrough.gif)](https://johnson-durui.github.io/ApexCluster/)
+
+在线演示运行本仓库真实的 **React 19 ApexCluster v2.0 前端**（零后端、免 API Key，完整模拟 Git Worktree、Diff 审查、ANSI 终端、共享记忆、Session Vault、`Ctrl+K` 面板与 RoomDesk 完整 4 阶段交付链路）。本地启动同一份演示：
+
+```sh
+npm ci --prefix web && npm --prefix web run dev:demo   # http://localhost:5180
+```
+
+</details>
 
 ---
 
-## 最佳模型工作流与旗舰编组
+## 架构级能力对比
 
-> **产品经理独立可用（架构层直出 PRD 与原型）**：输入原始业务想法，架构层并行完成需求澄清、方案发散、跨厂商可行性互审与交互式 `demo/` 原型构建，在 **关卡 A** 冻结输出 **`PRD.md` + `ARCHITECTURE.md` + `DEV_GUIDE.md` + `CONTRACT.json`**。纯产品规划与原型评审可直接签收带走；需要落地研发时，确认关卡 A 即可无缝进入跨厂商实现层。
+| 能力维度 | 单 Agent 终端壳（如 Orca 类 Electron 套壳） | 单厂商 IDE Agent | **ApexCluster v2.0** |
+| :--- | :--- | :--- | :--- |
+| **多厂商协同与制衡** | 手动在不同标签页里开多个独立 CLI，彼此零协同 | 锁定单一模型家族，自写自审 | **6 大前沿实验室原生编排**（Anthropic / OpenAI / Google / xAI / DeepSeek / Meta），强制跨厂商互审与独立验收 |
+| **任务路由与 DAG 编排** | 人工判断用哪个 Agent | 单线程对话循环 | **自动场景路由**（`claudedesign` / `astra6.2max + claude science`）+ **Fabel 可视化 DAG 编排** + 实时光纤拓扑观测 |
+| **Git Worktree 与审查闭环** | 支持 Worktree、终端与 Diff 批注 | Diff 仅绑定单编辑器，无跨厂评审 | **Worktree 隔离 + Unified/Split Diff + 行级批注一键「跨 Lab 深度评审」** + 一键自动识别 `orca.yaml` / `.cursorrules` / `devcontainer.json` |
+| **终端与本地预览联动** | 内置终端 + OSC 状态提示 | 终端输出与设计改稿割裂 | **ANSI/OSC 7501 流式终端 + 端口自动发现 + 响应式本地预览 +「Design Note → Claude Design / Muse」一键改稿闭环** |
+| **跨实验室共享记忆** | 各自 CLI 独立上下文文件 | 仅服务单一厂商插件 | **统一 `SOUL.md` & `MEMORY.md` 跨 6-Lab + GrokBot + Muse 共享编辑** + 全文 **Session Vault** 检索 |
+| **部署架构与隐私边界** | 重型桌面安装包，依赖宿主终端环境 | 强制云端账号与遥测 | **Web-First + 便携桌面双形态**（仅监听 `127.0.0.1`），支持本地订阅免 Key + BYOK + 不可变 Docker 沙箱，零云端强制登录 |
+| **成本控制与多模态** | 无自动防重复与多模态引擎 | 按用量直扣 | **小模型守卫**（重复问题自动拦截 + 寒暄直答省 Token）+ **GPT Image 2.6 & 4 大视频生成引擎** + 预算硬护栏 |
+
+---
+
+## 五大核心工作台（5-Surface Workbench）
+
+1. **拓扑观测（Observatory）**：实时光纤流动画呈现主控拆解、席位派发、决策管道（架构 → 关卡 A → 实现 → 独立验收 → 关卡 B）、推理档位仪表与上下文窗口水位。
+2. **交互式代码审查（Diff Review）**：支持 **Changes（Git 状态/增量）** 与 **Files（项目文件树）** 双模式、**Unified / Split** 双栏切换；点击行号或 `Shift+点击` 框选多行弹出 `DiffCommentCard`（支持 Bug / Refactor / Security / Perf / Style 标签），一键 **「发送批注到对话」** 或 **「发起跨 Lab 深度评审」**。
+3. **工作区流式终端（Terminal）**：多标签隔离终端（自动剥离全部 `*_API_KEY` 环境变量）、纯 React 安全 ANSI 色彩渲染、**OSC 7501** 实时状态指示灯（`working` / `needs-you` / `idle`）、`↑/↓` 历史记录与 `apex.yaml` / `orca.yaml` 自动脚本芯片。
+4. **嵌入式实时预览（Live Preview）**：通过 `GET /api/workspaces/ports` 自动发现本机监听端口（Vite/Next/React Dev Server、GrokBot `:18782`、Muse `:18783`、Document Worker `:18781`），支持桌面 / 平板（768px）/ 手机（390px）视口切换与底部 **Design Note** 视觉反馈条（捕获 URL + 视口 + 选择器意见直发 Claude Design 或 `@Muse`）。
+5. **6-Lab 矩阵 · 共享记忆 · Session Vault（Arena & Memory）**：一屏查看 6 大实验室实时在线态、注意力计数与费用估算；并排对比各席位输出；在线编辑与实时预览跨实验室共享的 **`SOUL.md`** 与 **`MEMORY.md`**（`Ctrl+S` 保存）；全文检索所有历史会话、消息片段与 14 个内置 Skills。
+
+此外，所有助手最终回复已全面升级为 **安全 GFM + 延迟加载 Mermaid 渲染器**（支持对齐表格、任务清单、Callout 警示块、语法着色与一键复制代码块、Diff 红绿着色、DOMPurify/DOMParser 严格清洗的 Mermaid 架构图，全程零 `dangerouslySetInnerHTML`）。
+
+---
+
+## 最佳模型工作流、六大实验室与工程护栏
+
+> **产品经理独立可用（架构层直出 PRD 与原型）**：输入原始想法，架构层并行完成澄清、多维发散、跨厂互审与可运行 `demo/` 原型，在 **关卡 A** 冻结 `PRD.md` + `ARCHITECTURE.md` + `DEV_GUIDE.md` + `CONTRACT.json`；需要研发落地时确认关卡 A 即可进入跨厂商隔离实现与独立验收。
 
 ```mermaid
 flowchart TD
-    subgraph Arch["架构层 · 产品与技术蓝图（直出 PRD 与交互原型，产品经理独立可用）"]
+    subgraph Arch["架构层 · 产品与技术蓝图（直出 PRD 与交互原型，PM 可直接签收）"]
         direction LR
-        A1("1. 需求输入与澄清<br/>Fable (W4)"):::archNode
-        A2("2. 多维方案发散<br/>Carbon (W2)"):::archNode
-        A3("3. 跨厂架构互审<br/>Astra ⇄ Opus (W3)"):::archNode
-        A4("4. 原型与 PRD 契约<br/>Sol demo/ · CONTRACT"):::archNode
-        GA{{"◆ 关卡 A 冻结<br/>PM 可直接签收"}}:::gateA
+        A1("1. 需求澄清<br/>Fable (W4)"):::archNode
+        A2("2. 多维发散<br/>Carbon (W2)"):::archNode
+        A3("3. 跨厂互审<br/>Astra ⇄ Opus (W3)"):::archNode
+        A4("4. 原型与契约<br/>Sol demo/ · CONTRACT"):::archNode
+        GA{{"◆ 关卡 A 冻结"}}:::gateA
         A1 --> A2 & A3 --> A4 --> GA
     end
 
-    subgraph Impl["实现层 · 跨厂商三权分立工程交付（隔离沙箱实证与独立验收）"]
+    subgraph Impl["实现层 · 跨厂商三权分立交付（Worktree / Docker 沙箱实证）"]
         direction LR
         I1("5. 里程碑互签<br/>Sol ⇄ Opus DAG"):::implNode
         I2("6. 隔离并行实现<br/>Sol 主区 + Opus 候选"):::implNode
-        I3("4×64 并发算力池<br/>xAI · Google · DeepSeek"):::implNode
+        I3("4×64 并发算力池<br/>Grok · Hydrogen · DeepSeek"):::implNode
         I4("7-9. 互审 · 集成 · 验收<br/>Docker · Sol · Astra"):::implNode
-        GB{{"◆ 关卡 B 交付<br/>TRACE 溯源签收"}}:::gateB
+        GB{{"◆ 关卡 B 交付<br/>TRACE 溯源"}}:::gateB
         I1 --> I2 & I3 --> I4 --> GB
     end
 
     Arch ==>|"confirm 确认进入实现层"| Impl
 
-    classDef archNode fill:#ffffff,stroke:#6366f1,stroke-width:1.4px,color:#1e293b
-    classDef implNode fill:#ffffff,stroke:#10b981,stroke-width:1.4px,color:#1e293b
-    classDef gateA fill:#eef2ff,stroke:#4f46e5,stroke-width:2px,color:#1e1b4b
-    classDef gateB fill:#ecfdf5,stroke:#059669,stroke-width:2px,color:#064e3b
-    style Arch fill:#f5f7ff,stroke:#818cf8,stroke-width:1.5px,color:#1e293b
-    style Impl fill:#f2fbf7,stroke:#34d399,stroke-width:1.5px,color:#1e293b
+    classDef archNode fill:#171b26,stroke:#6366f1,stroke-width:1.4px,color:#f8fafc
+    classDef implNode fill:#171b26,stroke:#10b981,stroke-width:1.4px,color:#f8fafc
+    classDef gateA fill:#312e81,stroke:#818cf8,stroke-width:2px,color:#eef2ff
+    classDef gateB fill:#064e3b,stroke:#34d399,stroke-width:2px,color:#ecfdf5
+    style Arch fill:#0f172a,stroke:#6366f1,stroke-width:1.4px,color:#e2e8f0
+    style Impl fill:#0b1f1a,stroke:#10b981,stroke-width:1.4px,color:#e2e8f0
 ```
 
-所有席位权限绑定在**席位与阶段**，而非模型名称；开启 `delegationWeight` 后，任何 Agent 只能向**权重严格更低**的目标派单，杜绝权限倒挂。
+### 5 大旗舰决策席位 + 4 大高并发算力池（Weight `4 → 3 → 2 → 1`）
 
-### 5 大旗舰决策与工程席位
+| 席位 / 算力池 | 权重 | 默认旗舰模型 | 厂商家族 | 核心职责与硬权限边界 |
+| :--- | :---: | :--- | :--- | :--- |
+| **`claude` (Lead)** | `4` | `claude-fable-5-2` | Anthropic | 唯一用户入口、需求澄清、Fabel 快速 DAG 规划与最终交付；仅向下委派 |
+| **`astra` (Secondary)** | `3` | `gpt-6.2-astra` | OpenAI | 架构可行性审查、风险修正、**跨家族独立验收**（`acceptance`, `exec`） |
+| **`opus` (CrossRef)** | `3` | `claude-opus-5-5` | Anthropic | 架构互参、实现计划互签、**隔离候选实现**（`writeIsolated`）与跨厂评审 |
+| **`carbon` (Ideator)** | `2` | `gemini-4-carbon` | Google | 提供多样化架构方案与盲区分析，专注发散不作裁决 |
+| **`sol` (Builder)** | `2` | `gpt-6.2-sol` | OpenAI | **主工作区唯一写者与集成者**（`writeMain`, `integrate`, `exec`），构建 `demo/` |
+| **`grok` / `hydrogen` / `deepseek` / `mini`** | `1` | `grok-4.7` · `gemini-4-hydrogen` · `deepseek-v4-pro` · 自适应小模型 | xAI / Google / DeepSeek / 自适应 | 最高 `64` 并发的有界工程子任务、超长上下文分析与校验算力池 |
 
-| 席位 | 权重 | 默认旗舰模型 | 厂商家族 | 推理强度 | 核心职责与硬权限边界 |
-| :--- | :---: | :--- | :--- | :---: | :--- |
-| **`claude` (Lead)** | `4` | `claude-fable-5-2` | Anthropic | `max` | 唯一用户入口、需求澄清、维护共同方案与最终交付；可向下委派，无主区直写权 |
-| **`astra` (Secondary)** | `3` | `gpt-6.2-astra` | OpenAI | `max` | 架构可行性审查、风险修正、**跨家族独立验收**（`acceptance`, `exec`） |
-| **`opus` (CrossRef)** | `3` | `claude-opus-5-5` | Anthropic | `max` / `xhigh` | 架构并行互参、实现计划互签、**隔离候选副本实现**（`writeIsolated`）与跨厂评审 |
-| **`carbon` (Ideator)** | `2` | `gemini-4-carbon` | Google | `high` | 提供多样化架构方案、适用边界与潜在盲区，专注发散、不作裁决 |
-| **`sol` (Builder)** | `2` | `gpt-6.2-sol` | OpenAI | `max` | **主工作区唯一写者与集成者**（`writeMain`, `integrate`, `exec`），构建 `demo/` |
+### 智能加速生态（开箱即用 · 零强制本地 CLI 登录）
 
-### 4 大高并发 Worker 算力池（Weight `1`）
-
-| 算力池 | 默认模型 | 厂商家族 | 并发上限 | 适用阶段 | 专长任务 |
-| :--- | :--- | :--- | :---: | :---: | :--- |
-| **`grok`** | `grok-4.7` | xAI | `64` | 架构层 + 实现层 | 高速、工程化的有界子任务与隔离副本编辑 |
-| **`hydrogen`** | `gemini-4-hydrogen` | Google | `64` | 架构层 + 实现层 | 大规模并行 worker、超长上下文分析与校验型子任务 |
-| **`deepseek`** | `deepseek-v4-pro` | DeepSeek | `64` | 实现层 | 实现层深度代码分析与高性价比有界工程子任务 |
-| **`mini`** | 随父席位自适应 (`claude-haiku-5-5` / `gpt-6-luna` / `gemini-4-hydrogen`) | 自适应 | `64` | 架构层 | 随父席位厂商自动匹配的低成本快速子任务 |
-
----
-
-## 本地多平台订阅与按任务自由配队（缺模型也能用）
-
-旗舰名册是完整能力上限，而非起步门槛。ApexCluster 清晰划分**本地订阅 CLI** 与 **BYOK API Key** 两条执行路径，零静默跨模式切换，也不抓取浏览器 Cookie：
-
-### 1. 接入方式与能力边界
-
-| 使用场景 / 子系统 | 鉴权方式 | 支持的模型 / 厂商 | 本地订阅直接可用 | 通道隔离与能力边界 |
-| :--- | :--- | :--- | :---: | :--- |
-| **双模型评审工作台**<br>（`/api/runs` · `npm run probe` · Web「新建评审」） | 本地订阅 CLI | **Claude Code**（Claude Pro/Max）<br>**Codex CLI**（ChatGPT Plus/Pro）<br>可选 **Cursor Agent CLI**（Grok） | **✅ 开箱即用**<br>（Claude Code + Codex CLI） | 子进程自动剥离 `ANTHROPIC_API_KEY`、`ANTHROPIC_AUTH_TOKEN`、`OPENAI_API_KEY`、`CODEX_API_KEY`、`CURSOR_API_KEY` 及全部 `*_API_KEY`，严格走本地订阅通道；`npm run probe` 核验 `claude auth status` 与 `codex login status`。Cursor CLI 需 H7 能力记录 |
-| **指挥台 CLI 聊天模式**<br>（`driverMode: "cli"`） | 本地订阅 CLI | `claude`（Claude Code）、`astra` / `sol`（Codex CLI）、`grok`（Cursor Agent CLI） | **🔒 隔离证明门控**<br>（无需 API Key） | 支持动态宿主机工具与**按任务自由指定任意已验证 CLI 席位作为主 Agent**（`cliRoster`）；需本地能力证明 `capabilities/models.json` 与 Windows Job 隔离监督器（Cursor 聊天另需 WSL2 `bwrap` 隔离） |
-| **指挥台 API 聊天模式**<br>（`driverMode: "api"`，默认） | BYOK API Key | Anthropic · OpenAI · Google Gemini · xAI · DeepSeek · Meta Muse + 自定义/本地 OpenAI 兼容端点 | 配置已有厂商 Key | 支持按需仅核对已有厂商（`npm run models:verify -- --provider <p>`）；通过 `config/models.registry.local.json` 可接入 `127.0.0.1` / `localhost` 等 OpenAI 兼容端点；完整支持自动场景路由、Fabel 快速编排、小模型守卫与按任务自由配队 |
-| **v1 双层旗舰流水线**<br>（`npm run pipeline` · Web「流水线」） | BYOK API Key | 同上五大厂商（单厂商 `single-provider` 至**关卡 A**；跨厂商跑完整实现） | 仅 API 模式 | v1 双层流水线强制要求 API 模式；Google Gemini 与 DeepSeek 仅支持 API Key；单会话内不支持 CLI 与 API 混编，且无静默降级 |
-
-### 2. 你手里有什么模型，就能直接跑什么
-
-| 你当前拥有的模型资源 | 立即可跑的模式 | 运行效果（零静默降级） |
-| :--- | :--- | :--- |
-| **本机已登录 Claude Code / Codex CLI 订阅** | 双模型评审（开箱即用）+ CLI 聊天自定义团队（证明门控） | 无需 API Key；CLI 聊天可自由指定 `claude` / `astra` / `sol` / `grok` 任一席位作为 **`主 Agent`** |
-| **仅 1 个 API 模型 / 单家厂商**（如仅 OpenAI） | 单模型自定义团队（开启 `allowLeadWrite`）+ `single-provider` 架构流水线 | Web UI 与 CLI 均可选 `single-provider` 跑通完整架构层，在 **关卡 A** 产出 PRD、架构文档与原型 |
-| **任意 2 个及以上可用模型**（部分 API 或多 CLI） | 指挥台 **「自定义协作团队」**（UI / `POST /api/chats`） | 自由指定任意可用模型为 **`主 Agent`** + `0–16` 位协作者 + 显式调度与验收权限 |
-| **五大厂商 API 配齐** | 完整 `flagship` 双层流水线 + 4×64 高并发 Worker 池 | 解锁全自动跨厂互审、隔离并行编码、Docker 独立验收与加密 `TRACE` 交付 |
-
-### 3. 按任务自定义团队与主 Agent 授权调度
-
-在指挥台发消息前点击输入框旁的 **「自动协作 → 自定义协作团队」**（`CollabPopover`），或调用 `POST /api/chats` 传入 `team` 字段（与 `pipeline` 互斥），即可按任务灵活编排：
-
-- **自由指定主 Agent（`leadModel`）**：API 模式任选已核对注册模型与推理档位；本地 CLI 模式任选 `claude` / `astra` / `sol` / `grok`（不再固定于 Claude）。
-- **显式授予调度权限（`delegation`）**：`proactive`（主 Agent 自主拆解并调度授权协作者）/ `explicit`（仅按需委派）/ `none`（主 Agent 独立执行）。
-- **精细读写与独立验收控制**：按任务配置 `allowLeadWrite`（主 Agent 直接写入工作区与执行命令）与 `requireAcceptanceReview`（交付前要求 `reviewer` 独立验收；未选 `reviewer` 或 `none` 模式下强制开启返回 HTTP `400`）。
-- **按需编配 0–16 位协作者（`members`）**：为每位协作者分配职责——`collaborator`（只读分析与方案补充）、`writer`（主区或隔离副本实现与执行）、`reviewer`（只读快照独立评审与验收）；未就绪模型灰显标明原因并拦截（HTTP `503`）。
-- **会话级冻结与代码强校验（`FrozenChatTeam`）**：任务创建即冻结该会话专属名册（`apiRoster` / `cliRoster`），`agent_submit`（及授权时的 CLI `grok_submit`）严格绑定已授权冻结成员，若成员中途离线直接返回 HTTP `503` 绝不静默丢弃（默认非流水线会话会自动从 `agent_submit` / `worker_submit` / `fanout_submit` 裁剪离线席位与算力池），并由 `delegationWeight`、`can.delegateSeats` 与 `WorkspaceGateway` 强约束边界。
-
-示例（`POST /api/chats` — 仅有 OpenAI + Anthropic 时，自由指定主 Agent 与授权协作者）：
-
-```json
-{
-  "title": "重构订单结算模块",
-  "workspaceId": "w-my-project",
-  "team": {
-    "leadModel": "gpt-6.2-astra",
-    "leadEffort": "max",
-    "delegation": "proactive",
-    "allowLeadWrite": false,
-    "requireAcceptanceReview": true,
-    "members": [
-      { "model": "gpt-6.2-sol", "role": "writer", "effort": "max" },
-      { "model": "claude-opus-5-5", "role": "reviewer", "effort": "max" }
-    ]
-  }
-}
-```
+- **自动场景路由**：美术 / PPT / 网页 / UI 设计自动路由至 **`claudedesign`**；学术论文 / 文献综述 / LaTeX / 统计分析自动路由至 **`astra6.2max` + `claude science`**。
+- **按任务自由配队（缺模型照样用）**：仅有 1 个、2 个或任意子集模型即可直接启动；可在输入框旁自由指定**任意可用 API 模型或本地 CLI 席位作为主 Agent**，选配 `0–16` 位协作者与读写/验收边界（会话级冻结 `FrozenChatTeam`，绝不静默降级）。
+- **GrokBot & Muse 一键部署与直连**：内置加固 loopback 服务 `services/grokbot`（`:18782`）与 `services/muse`（`:18783`，Meta Muse Model API），支持 Docker Compose 或零依赖 Node 自动回退；输入框直接切换 `@GrokBot` / `@Muse` 极速直答。
+- **小模型守卫（省 Token、防刷屏）**：轻量小模型（默认 `gpt-6-luna`）自动拦截重复/相似提问及子任务并提供原轮次跳转与一键绕过，寒暄与简单速问直答不唤醒重型集群。
+- **14 个内置开源 Skills（`agentskills.io` 标准）**：保留原生 `document-delivery` / `source-research`，集成 12 个 MIT/Apache-2.0 高星开源 Skill（UI/UX、PPT、前端幻灯片、视觉设计、科研论文、文献综述、同行评审、LaTeX、统计分析、工作流规划、系统排障），见 [`src/chat/skills/catalog.json`](src/chat/skills/catalog.json)。
+- **多模态创意引擎**：内置 **GPT Image 2.6** 图像生成与 **4 大视频生成引擎**（Veo / Sora / Kling / Runway 兼容配置），可在设置页 `#env-media` 统一管理。
 
 ---
 
-## 智能场景路由 · Fabel 快速编排 · 一键 Bot · 小模型守卫 · 开源 Skills
-
-在完整工程流水线之外，ApexCluster 为日常高频任务提供五项开箱即用的智能加速能力（全部支持 API / 配置驱动，**不强制触发本地 Claude CLI 认证或登录核验**）：
-
-1. **自动场景路由（`claudedesign` + `astra6.2max` & `claude science`）**
-   - **美术 / 设计类任务**（PPT、网页/落地页、软件 UI/UX、海报与视觉构图）：自动识别并路由至 **`claudedesign`** 虚拟配置（默认绑定 `claude-opus-5-5`，可通过 `CLAUDEDESIGN_MODEL` / `CLAUDEDESIGN_BASE_URL` 或设置页 `#env-routing` 自定义模型或 OpenAI/Anthropic 兼容端点），同步挂载设计系统提示词与设计/PPT Skills。
-   - **学术论文 / 科研类任务**（论文撰写、文献综述、同行评审、LaTeX 顶会模板、统计分析）：自动路由至跨厂商双核 **`astra6.2max`（`gpt-6.2-astra` @ `max`）+ `claude science`（默认 `claude-opus-5-5`，可通过 `CLAUDE_SCIENCE_MODEL` / `CLAUDE_SCIENCE_BASE_URL` 覆盖）**，同步激活科研 Skills 并保持跨家族独立复核。
-   - 指挥台输入框实时预览路由结果（`POST /api/chat-route/preview`），新建会话与首轮提问均支持自动路由（`autoSceneRoute` / `autoScenePrompt`）。
-2. **Fabel 快速工作流编排（`claude-fable-5-2` / `fabel`）**
-   - 提问前可一键切换 **「Fabel 快速编排」**（或调用 `POST /api/fabel/orchestrate`），由 `claude-fable-5-2`（别名 `fabel`，默认 `low` 推理档位低延迟规划，可通过 `FABEL_ORCHESTRATOR_MODEL` / `FABEL_ORCHESTRATOR_EFFORT` 调整）快速输出多 Agent 角色分工、DAG 执行步骤与推荐 Skills，在输入框卡片预览后**一键启动**并无缝融入既有 `FrozenChatTeam` 工作流框架。
-3. **GrokBot 与 Muse 一键部署与直接问答**
-   - 内置加固的 loopback 本地服务（`services/grokbot` 默认 `127.0.0.1:18782`，默认对接 xAI `https://api.x.ai/v1` / `grok-4.7`；`services/muse` 默认 `127.0.0.1:18783`，默认对接 Meta Model API `https://api.meta.ai/v1` / `muse-spark-1.3`），同时支持经 SSRF 校验的自定义 OpenAI 兼容上游地址（不抓取浏览器 Cookie）。
-   - 在设置页 **「环境与连接 → Bot 一键部署（`#env-bots`）」**、聊天输入框就地部署按钮、或命令行一键启停（`compose.bots.yaml` / `scripts/deploy-bots.ps1` / `scripts/deploy-bots.sh`，`auto` 模式优先 Docker Compose，无 Docker 时自动回退零依赖本地 Node 进程）。部署后在输入框切换 `@GrokBot` / `@Muse` 或直接输入 `@grokbot ...` / `@muse ...` 即可直连问答。
-4. **小模型守卫（重复/相似问题自动取消 & 低价值话题直答）**
-   - 内置轻量小模型守卫（默认 `gpt-6-luna`，可选 `claude-haiku-5-5`、`deepseek-flash`、`muse-ember-1.0`，并支持确定性离线启发式兜底）：
-     - **重复/相似问题自动取消**：在时间窗口内检测到相同或语义高度相似的提问（同时覆盖用户消息与 `worker_submit` / `agent_submit` / `grok_submit` 委派子任务，排除独立评审任务），自动取消重复任务并在消息流中提供原对话跳转与 **「忽略去重并发送」**（`bypassSmallModelGuard: true`）一键绕过。
-     - **寒暄与低价值话题直答**：对简短问候、客套、纯闲聊与基础常识速问由小模型直接返回答案（标注「小模型直答」徽章），避免误触发重型多 Agent 集群；带有附件、代码、设计/学术任务或显式指定团队/Bot 的提问绝不误拦。
-5. **14 个内置开源 GitHub Skills（`agentskills.io` 标准）**
-   - 在保留原生 `document-delivery` 与 `source-research` 的基础上，精选整合 12 个经实核 **MIT / Apache-2.0** 许可的开源高星 Skill（涵盖前端/UI 设计、PPT/HTML 幻灯片、视觉海报、学术论文/文献综述/同行评审/LaTeX 模板/统计分析、工作流规划与系统排障），完整清单与版权修改说明见 [`src/chat/skills/catalog.json`](src/chat/skills/catalog.json) 与 [`src/chat/skills/ATTRIBUTION.md`](src/chat/skills/ATTRIBUTION.md)。
-   - 支持按场景自动推荐、通过 `GET /api/skills/catalog` 与 `GET /api/skills/catalog/:id` 查询，并在设置页 **Built-in Skills 浏览器（`#env-skills`）** 中按分类检索、预览完整 `SKILL.md` 与开关启停。
-
----
-
-## 工程对比与六大核心保障
-
-| 维度 | 单模型 / 常规多 Agent 方案 | ApexCluster |
-| :--- | :--- | :--- |
-| **订阅与接入模式** | 强绑多份 API Key，或缺少本地订阅隔离机制 | **本地订阅 + BYOK 双轨并行**：双模型评审开箱复用 **Claude Code / Codex CLI** 订阅并自动隔离 `*_API_KEY`；API 模式支持部分厂商核验与自定义端点 |
-| **模型弹性与主控编排** | 缺一个模型就整体不可用，主控角色写死不可调 | **缺模型照常协同 · 自由指定主 Agent**：任意 1 个或子集模型即可启动，按任务自由指定 **`主 Agent`**、协作者与调度边界 |
-| **评审独立性** | 同模型或同厂商自写自审，容易互相放水 | **强制跨厂商制衡**：作者与评审必须来自不同厂商家族（`Sol` [OpenAI] ⇄ `Opus` [Anthropic]），并由 `Astra` 在冻结副本上独立验收 |
-| **完成判定与证据链** | 依赖模型文本自述“已完成 / 测试通过” | **实证驱动状态机**：阶段流转绑定 `CONTRACT.json`、SHA-256 产物哈希、结构化 `argv` 命令回执与采纳后 `TRACE` |
-| **超长上下文治理** | 满窗后用有损摘要覆盖上下文，丢失原始需求 | **无损窗口轮换**：基于物理上限与真实用量提前开窗，由程序机械组装保留原始引用与回执的交接包 |
-| **并发、权限与沙箱** | 扁平循环、任意改主目录、宿主机裸跑 shell | **加权委派 (`4 → 3 → 2 → 1`) + 不可变 Docker 沙箱**：默认无网非 root 容器（支持 WSL `bwrap` / Windows MXC），密钥零透传 |
-
-### 六大核心工程保障
-
-- **零静默降级与可证明模型注册表**：`config/models.registry.json` 严格钉死精确模型 ID、协议、物理上下文上限、推理档位与单价。`npm run models:verify` 仅通过 listing 接口零推理核验；缺密钥、SDK 版本漂移或档位不支持均显式拦截，绝不静默替换模型。
-- **跨厂商独立性与防自审契约**：实现阶段强制作者与评审分属不同模型家族；架构集群阶段 `Astra` 与 `Opus` 须真实读取对方分页意见并回执确认；`TRACE` 在源码采纳后生成，保证已评审源码哈希不被污染。
-- **无损上下文窗口轮换与事件溯源恢复**：每次调用均为干净窗口，追踪真实 Token 消耗并在触及 `softTokens` / `hardTokens` / `hardRatio` 前自动开窗交接；异常中断仅恢复安全窗口，不盲目重放失败任务。
-- **强隔离沙箱与不可变镜像钉死**：所有命令采用结构化 `argv` 数组，默认运行在绑定本地 `sha256:` 不可变摘要的无网非 root Docker 容器中，依赖安装走独立受控 `installNetwork` 通道与命名缓存卷；同时支持经能力证明的 WSL `bwrap` 与 Windows MXC。
-- **先预留、后核算的预算硬护栏**：每次 API 请求前按保守价格档位预留额度，返回后按真实标准化用量结算，由 `budget.maxUsd` 与 `budget.maxTokens` 严格兜底。
-- **本地优先三端协同**：一套仓库同时覆盖本机订阅双模型评审、仅监听 `127.0.0.1` 的 React 19 指挥台（支持按任务自定义主 Agent 与团队）以及适合 CI 集成的无头 JSONL 工程流水线。
-
----
-
-## 界面实景预览
-
-以下截图均取自本仓库真实 Command Deck 前端（在线演示预设数据）：
-
-| | |
-|---|---|
-| ![实时任务地图](docs/images/live-implementation.png)<br>**实时任务地图**：主控拆解任务，席位分派与回传以光纤动画实时呈现 | ![关卡 A](docs/images/gate-a.png)<br>**人工关卡 A**：需要决策时自动停下，列出本关 PRD、原型与契约 |
-| ![交付物](docs/images/delivered.png)<br>**交付物面板**：每份产物标明产出席位，支持安全预览或下载 | ![架构视图](docs/images/architecture-view.png)<br>**全屏架构视图**：查看协作拓扑、推理强度与上下文用量 |
-| ![决策管道](docs/images/decision-pipeline.png)<br>**决策管道**：架构 → 关卡 A → 实现 → 独立验收 → 关卡 B → 完成 | ![任务历史](docs/images/history.png)<br>**任务历史**：评审运行状态、等待人工项与运行度量 |
-| ![评审决策](docs/images/run-decision.png)<br>**评审运行**：多候选方案对比与结构化决策 | ![环境与连接](docs/images/environment.png)<br>**环境与连接**：席位型号、订阅/密钥状态、执行沙箱与扩展服务 |
-
-![演示交付的 RoomDesk 应用](docs/images/roomdesk-app.png)
-
-<sub>演示流水线最终交付的 RoomDesk 会议室预约应用：按楼层筛选、实时冲突检测与 iCal 导出，附带 30 个自动化测试。</sub>
-
----
-
-## 快速开始
+## 30 秒快速开始
 
 环境要求：**Node.js >= 22.12**、**Git**（运行沙箱工程流水线需运行中的 **Docker**）。
 
-### 1. 本机已有订阅直接开跑（无需 API Key：Claude Code / Codex CLI）
-
-已在本机安装并登录 **Claude Code**（Claude Pro/Max）与 **Codex CLI**（ChatGPT Plus/Pro）后，可直接启动双模型评审工作台：
+### 1. 启动 ApexCluster v2.0 指挥台（支持本地订阅 + BYOK API）
 
 ```sh
 git clone https://github.com/Johnson-Durui/ApexCluster.git && cd ApexCluster
-npm ci && npm run probe                 # 零推理核查本地 CLI 版本与订阅登录态
-npm ci --prefix web && npm run build:web && npm start
+npm ci && npm ci --prefix web
+npm run build:web && npm start
 ```
 
-打开 [新建评审](http://127.0.0.1:5170/#/new)（服务仅监听 `127.0.0.1:5170`），确认订阅额度提示即可发起跨模型评审。如需覆盖二进制路径或模型 ID，可复制 `config/workbench.config.example.json` 为 `config/workbench.config.json`。
+打开 **<http://127.0.0.1:5170>**（仅监听本机回环地址，绝不向前端暴露任何密钥值）：
 
-> 若希望指挥台「新聊天」也使用本地 CLI 订阅（含自定义 `claude` / `astra` / `sol` / `grok` 为主 Agent），请在 `config/chat.config.json` 中设置 `"driverMode": "cli"` 并按 [本地 CLI 模式文档](docs/CONFIGURATION.md#local-cli-mode) 准备隔离能力证明；`npm run pipeline` 始终使用 API 模式。
+1. 点击欢迎页 **「10 秒快速配置 / 导入 `orca.yaml`」** 查看 6-Lab 实时就绪矩阵、切换暗夜/瓷白主题与中/英语言；
+2. 点击 **「绑定项目目录 / Worktree」** 直接在浏览器内浏览本机盘符、授权任意本地仓库、或一键创建隔离 **Git Worktree**（不再受限于桌面端弹窗！）；
+3. 按 **`Ctrl+K` / `⌘+K`** 随时跳转历史会话、Skills、切换五大工作台或执行 `> fabel:` / `> route:` 极速派发。
 
-### 2. 模型不齐全：用已有 API Key 启动指挥台并按任务自由配队
-
-复制 `.env.example` 为 `.env`，只填入你手里拥有的厂商 Key，按需零推理核验后启动：
+### 2. 本机订阅免 API Key（Claude Code / Codex CLI）或按需配置 BYOK
 
 ```sh
+# 方式 A：复用本机已登录的 Claude Code / Codex CLI 订阅（子进程自动剥离全部 *_API_KEY）
+npm run probe                         # 零推理核查本地 CLI 登录状态，打开 http://127.0.0.1:5170/#/new
+
+# 方式 B：BYOK API — 复制 .env.example 为 .env，只填入你已有的厂商 Key，零推理核验
 npm run models:verify -- --provider openai --provider anthropic
-npm ci --prefix web && npm run build:web && npm start
+
+# 可选：一键部署 GrokBot 与 Muse 本地回环服务
+./scripts/deploy-bots.ps1 all deploy  # Windows PowerShell（macOS/Linux 用 ./scripts/deploy-bots.sh all deploy）
 ```
 
-打开 <http://127.0.0.1:5170>（后端绝不向前端暴露密钥值）：
-- 在输入框左侧直接切换 **「智能路由 / Fabel 快速编排 / @GrokBot / @Muse」**，自动识别美术设计（`claudedesign`）与学术科研（`astra6.2max` + `claude science`）场景，或一键预览并启动 Fabel 多 Agent 工作流；
-- 点击输入框旁 **「自动协作 → 自定义协作团队」**，任选可用模型作为 **主 Agent**、勾选 `0–16` 位协作者与职责、设定调度及读写/验收权限（API 详见 [配置指南](docs/CONFIGURATION.md#per-task-custom-teams-and-lead-agent-dispatch)）；
-- 一键部署 **GrokBot / Muse** 本地桥接服务（也可在 Web 设置页 `#env-bots` 直接点击「一键部署」）：
-  ```sh
-  # PowerShell (Windows) — auto 模式自动优先 Docker Compose，无 Docker 时回退本地 Node loopback 进程
-  ./scripts/deploy-bots.ps1 all deploy
-  # Bash (macOS / Linux)
-  ./scripts/deploy-bots.sh all deploy
-  # 或直接使用 Docker Compose Profile
-  docker compose -f compose.bots.yaml --profile all up -d
-  ```
-- 若只配了 OpenAI Key，也可在「流水线」模式中直接选择 `single-provider` 跑通架构层并在 **关卡 A** 导出 PRD 与原型。
+### 3. 声明式工作区配置（`apex.yaml` / 兼容 `orca.yaml`）
 
-> **注意**：通过 `npm start` 启动时，浏览器端无法授权新的本地产品目录；针对本地目录运行完整工程流水线请使用下方 `npm run pipeline`。
+在你的项目根目录放置 `apex.yaml`（或直接沿用已有的 `orca.yaml` / `.cursorrules` / `AGENTS.md` / `devcontainer.json`），ApexCluster 会自动识别脚本芯片与 Worktree 复制清单：
 
-### 3. 零费用离线 Docker 全链路演练 / 完整 API 工程流水线
+```yaml
+version: 2
+defaultSurface: observatory
+scripts:
+  dev: "npm run dev"
+  test: "npm test"
+sharedDirectories:
+  - node_modules
+include:
+  - config/chat.config.json
+defaultTabs:
+  - observatory
+  - diff
+  - terminal
+  - preview
+  - arena
+```
+
+### 4. 零费用离线 Docker 全链路演练 / 无头工程流水线
 
 ```sh
-# 第一步推荐：脚本化 Provider（0 真实模型调用）+ 真实本地 Docker 隔离容器全链路验证（末尾输出 PASS）
+# 推荐第一步：脚本化 Provider（0 真实模型调用）+ 真实本地 Docker 隔离容器全链路验证
 docker build -t dmw-sandbox:local docker/sandbox && npm run demo:offline
 
-# 运行真实 API 流水线：先在 config/chat.config.json 中按配置指南钉死镜像 sha256: ID 与 budget.maxUsd
+# 真实 API 流水线（支持单厂商 single-provider 至关卡 A，或全旗舰 flagship 端到端交付）
 mkdir product
 npm run pipeline -- --preset single-provider --requirement tests/fixtures/pipeline/todo-cli/requirement.md --workspace ./product
 npm run pipeline -- --preset flagship        --requirement tests/fixtures/pipeline/todo-cli/requirement.md --workspace ./product
@@ -301,7 +240,7 @@ npm run pipeline -- --preset flagship        --requirement tests/fixtures/pipeli
 | 参数 | 说明 |
 | :--- | :--- |
 | `--requirement <file>` | UTF-8 需求文件路径（必填） |
-| `--workspace <directory>` | 已存在的目标产品目录（必填；经本地目录选择授权后才可读写） |
+| `--workspace <directory>` | 目标产品目录（必填） |
 | `--preset <name>` | 名册预设，默认为 `flagship`（可选 `single-provider` 或自定义名册） |
 | `--auto` | 自动通过澄清与关卡 A/B；不传时在交互终端接受 `confirm`、`revise` 或 `cancel` |
 
@@ -314,25 +253,27 @@ npm run pipeline -- --preset flagship        --requirement tests/fixtures/pipeli
 ## 仓库结构、质量验证与 ⭐ Star 涨势
 
 ```text
+├── apex.yaml        # v2.0 声明式工作区与 Worktree 配置示例（自动兼容 orca.yaml / .cursorrules / devcontainer）
 ├── src/
-│   ├── providers/   # Anthropic Messages / OpenAI Responses & Chat (含 Meta Muse) / Google GenAI 与 ScriptedProvider
-│   ├── chat/        # 对话运行时、场景路由、Fabel 编排、小模型守卫、Bot 管理器、内置开源 Skills 与工具边界
+│   ├── providers/   # Anthropic Messages / OpenAI Responses & Chat (含 Meta Muse) / Google GenAI / ScriptedProvider
+│   ├── chat/        # 持久化对话运行时、v2-routes (worktree / git-diff / local-picker / ports / terminal / memory / vault)、
+│   │                # 场景路由、Fabel 编排、小模型守卫、Bot 管理器与 14 个内置开源 Skills
 │   ├── pipeline/    # 架构集群、关卡 A/B、契约校验、里程碑 DAG、跨厂商互审、集成、独立验收与 TRACE
-│   ├── exec/        # Docker 不可变沙箱、WSL bwrap、Windows MXC 与命令回执封装
-│   └── server/      # 仅监听 127.0.0.1 的本地 API 与实时事件流
-├── web/             # React 19 + TypeScript + Vite 指挥台前端（含路由/编排/Bot/Skills 面板）与在线演示 (web/demo/)
-├── services/        # 加固本地服务：document-worker、grokbot（18782）与 muse（18783）
-├── config/          # 18 模型精确注册表、设计/科研/Fabel/旗舰/单厂商名册预设与运行时配置模板
+│   ├── exec/        # 不可变 Docker 沙箱、WSL bwrap、Windows MXC 与结构化 argv 命令回执
+│   └── server/      # 仅监听 127.0.0.1 的安全本地 API（Token + Host/Origin 校验）与 SSE 实时事件流
+├── web/             # React 19 + TypeScript + Vite 双主题双语 Command OS（5 大工作台 / Cmd+K / 快速向导 / 7 分类设置 / 在线演示）
+├── services/        # 加固本地服务：document-worker (18781)、grokbot (18782) 与 muse (18783)
+├── config/          # 18 模型精确注册表、设计/科研/Fabel/旗舰/单厂商预设与配置模板
 ├── docker/sandbox/  # 离线非 root 隔离执行容器定义（以及 compose.yaml / compose.bots.yaml）
-├── scripts/         # 离线验证、发布扫描与一键 Bot 部署脚本 (deploy-bots.ps1 / deploy-bots.sh)
-├── tests/           # 后端与前端自动化测试套件（零真实 API 调用的确定性协议夹具）
-└── docs/            # 配置、扩展、安全文档与界面演示素材
+├── scripts/         # 离线验证、安全扫描、便携桌面构建与一键 Bot 部署脚本
+├── tests/           # 全量离线确定性前后端测试套件
+└── docs/            # 配置、扩展、安全文档与 v2.0 实景截图
 ```
 
 ```sh
-npm run check            # TypeScript 类型检查 + 完整后端测试套件
-npm ci --prefix web && npm --prefix web test && npm run build:web
-npm run prepublish:scan  # 敏感信息 / 个人路径 / 密钥泄露扫描
+npm run check                                           # 后端 TypeScript 类型检查 + 全量测试套件
+npm --prefix web run typecheck && npm --prefix web test # 前端 TypeScript 类型检查 + 完整 Vitest 测试套件
+npm run build:web && npm run prepublish:scan            # 生产构建 + 敏感信息 / 本地路径 / 密钥泄露扫描
 ```
 
 <p align="center">
@@ -348,10 +289,10 @@ npm run prepublish:scan  # 敏感信息 / 个人路径 / 密钥泄露扫描
 
 ## 深入文档与许可证
 
-- [ARCHITECTURE.md](ARCHITECTURE.md) — 双层流水线机制、上下文轮换与信任边界详解
-- [docs/CONFIGURATION.md](docs/CONFIGURATION.md) — 模型注册表、加权名册、按任务自定义主 Agent 与团队、预算护栏、Docker 镜像钉死与本地订阅 CLI 模式
+- [ARCHITECTURE.md](ARCHITECTURE.md) — v2.0 Multi-Lab Command OS 架构、五大工作台、Worktree/OSC 7501 与双层流水线信任边界
+- [docs/CONFIGURATION.md](docs/CONFIGURATION.md) — 18 模型注册表、按任务自定义团队、预算护栏、Docker 镜像钉死与本地 CLI 模式
 - [docs/EXTENDING.md](docs/EXTENDING.md) — 接入新模型、新 Provider、新席位、自定义工具与执行后端
-- [SECURITY.md](SECURITY.md) — 安全模型、操作者职责、Live Smoke 防护与依赖审计说明
-- [CHANGELOG.md](CHANGELOG.md) — 版本变更记录 · [English Documentation](README.en.md)
+- [SECURITY.md](SECURITY.md) — 安全模型、操作者职责、SSRF 防护与依赖审计说明
+- [CHANGELOG.md](CHANGELOG.md) — 完整版本变更记录 · [English Documentation](README.en.md)
 
 基于 [MIT](LICENSE) 协议开源。

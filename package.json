@@ -1,8 +1,23 @@
 {
   "name": "multi-agent-workbench",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "private": true,
-  "description": "本机多 Agent 工作台，支持架构、交叉评审、隔离实现和实证验收流水线",
+  "description": "ApexCluster v2.0 — Local-First Multi-Lab Agent Command OS: 6 Frontier Labs, Fabel DAG orchestration, Git Worktrees, 5-Surface Workbench (Observatory, Split Diff Review, Streaming Terminal, Live Preview, 6-Lab Arena & Shared Memory), Cmd+K Palette & Immutable Sandboxes.",
+  "keywords": [
+    "multi-agent",
+    "ai-agents",
+    "agent-workbench",
+    "command-os",
+    "git-worktree",
+    "claude",
+    "openai",
+    "gemini",
+    "grok",
+    "deepseek",
+    "meta-muse",
+    "local-first",
+    "developer-tools"
+  ],
   "type": "module",
   "engines": {
     "node": ">=22.12"

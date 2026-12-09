@@ -10,6 +10,7 @@ import { createChatDrivers } from './drivers.js';
 import { createChatHttp, NativeDirectorySelector } from './http.js';
 import { ChatRuntime, type ChatRuntimeOptions, type WorkspaceToolHost } from './runtime.js';
 import { ChatStore } from './store.js';
+import { TerminalManager } from './terminal.js';
 
 import { WorkspaceRegistry } from './workspace.js';
 import { WorkspaceGateway } from './gateway.js';
@@ -198,9 +199,10 @@ export function bootstrapChats(config: WorkbenchConfig, bridgeToken: string, cwd
       startMinimax: (signal?: AbortSignal) => extensions.startMinimaxVideo(signal),
       stopMinimax: () => extensions.stopMinimaxVideo(),
     };
-    return { runtime, registry, picker, bots, sessionRoot, http: createChatHttp({ runtime, registry, picker, bridgeToken, port: config.port, dataRoot: sessionRoot, runner: availability, mediaVideo }) };
+    const terminals = new TerminalManager(registry, cwd);
+    return { runtime, registry, picker, bots, terminals, sessionRoot, http: createChatHttp({ runtime, registry, picker, bridgeToken, port: config.port, dataRoot: sessionRoot, runner: availability, mediaVideo, terminals }) };
   } catch (error) {
     const unavailableReason = `聊天运行层未启动：${error instanceof Error ? error.message : String(error)}`;
-    return { runtime: undefined, registry: undefined, picker: undefined, bots: undefined, http: createChatHttp({ bridgeToken, port: config.port, dataRoot, unavailableReason }) };
+    return { runtime: undefined, registry: undefined, picker: undefined, bots: undefined, terminals: undefined, http: createChatHttp({ bridgeToken, port: config.port, dataRoot, unavailableReason }) };
   }
 }

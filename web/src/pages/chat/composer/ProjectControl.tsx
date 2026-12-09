@@ -20,7 +20,7 @@ const closeKeepingFocus = (close: () => void) => () => {
   if (keep instanceof HTMLElement && keep !== document.body && !keep.closest('.project-pop')) keep.focus({ preventScroll: true });
 };
 
-export function ProjectControl({ chat, unavailable = false, workspaces, selected, busy, sending, nativePicker, onSelect, onChoose, onRevoke }: {
+export function ProjectControl({ chat, unavailable = false, workspaces, selected, busy, sending, nativePicker, onSelect, onChoose, onOpenBrowserPicker, onRevoke }: {
   chat: ChatRecord | null;
   /** An existing chat that is not loaded: 'loading' (skeleton) or 'failed'. Shows a disabled chip instead of the picker. */
   unavailable?: false | 'loading' | 'failed';
@@ -32,6 +32,8 @@ export function ProjectControl({ chat, unavailable = false, workspaces, selected
   onSelect(id: string): void;
   /** Resolves to true when a folder was picked and selected. */
   onChoose(): Promise<boolean> | void;
+  /** Opens the browser-native FolderPickerModal + Git Worktree manager. */
+  onOpenBrowserPicker?(): void;
   onRevoke(id: string): void;
 }) {
   const [manage, setManage] = useState(false);
@@ -60,9 +62,34 @@ export function ProjectControl({ chat, unavailable = false, workspaces, selected
           {workspaces.map(item => <option key={item.id} value={item.id}>{item.name} — {item.path}</option>)}
         </select>
       </label>
-      <button type="button" className="btn sm workspace-choose" onClick={() => void chooseAndClose(onChoose, () => open.current, closeKeepingFocus(close))} disabled={sending || busy || pickerOff} title={pickerOff ? '当前启动方式未连接系统目录选择器' : '打开系统文件夹选择窗口'}><Icon name="folder" size={14} />{busy ? '等待目录选择…' : '用系统选择目录'}</button>
-      <p className="muted">生成文件会自动保存到所选项目的 agent-outputs 文件夹。</p>
-      {pickerOff ? <p className="muted">当前启动方式未连接系统目录选择器。</p> : null}
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+        <button
+          type="button"
+          className="btn sm primary workspace-choose"
+          disabled={sending || busy}
+          onClick={() => {
+            closeKeepingFocus(close)();
+            if (onOpenBrowserPicker) onOpenBrowserPicker();
+            else window.dispatchEvent(new CustomEvent('apex:open-folder-picker'));
+          }}
+        >
+          <Icon name="folder" size={14} />
+          浏览目录 / Worktree
+        </button>
+        {!pickerOff ? (
+          <button
+            type="button"
+            className="btn sm workspace-choose"
+            onClick={() => void chooseAndClose(onChoose, () => open.current, closeKeepingFocus(close))}
+            disabled={sending || busy}
+            title="打开系统文件夹选择窗口"
+          >
+            <Icon name="monitor" size={14} />
+            {busy ? '等待目录选择…' : '用系统选择目录'}
+          </button>
+        ) : null}
+      </div>
+      <p className="muted">支持本地浏览器选目录与 Git Worktree 并行隔离；生成文件会保存到所选工作区。</p>
       {workspaces.length ? <div className="workspace-manage">
         <button type="button" className="btn-reset manage-toggle" aria-expanded={manage} onClick={() => setManage(value => !value)}><Icon name={manage ? 'chevron-down' : 'chevron-right'} size={12} />管理已授权目录</button>
         {manage ? <ul className="workspace-grants">{workspaces.map(item => <li key={item.id}>

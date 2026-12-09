@@ -98,7 +98,7 @@ if (chatCandidate) {
   });
 }
 copyFile(path.join(project, 'scripts/desktop/desktop-entry.mjs'), path.join(app, 'desktop.mjs'));
-json(path.join(app, 'package.json'), { name: 'dual-model-workbench-portable', private: true, type: 'module' });
+json(path.join(app, 'package.json'), { name: 'apexcluster-portable', private: true, type: 'module' });
 copyTree(path.join(project, 'web/dist'), path.join(app, 'web/dist'));
 
 // Ship runtime dependencies and their dependency closure; development tooling stays out.
@@ -107,20 +107,34 @@ const copiedPackages = new Map();
 function copyPackage(name) {
   if (copiedPackages.has(name)) return;
   const packageDir = path.join(project, 'node_modules', name);
+  if (!fs.existsSync(packageDir)) return;
   const manifest = JSON.parse(fs.readFileSync(path.join(packageDir, 'package.json'), 'utf8'));
   copiedPackages.set(name, manifest.version);
   copyTree(packageDir, path.join(app, 'node_modules', name));
   for (const dependency of Object.keys(manifest.dependencies ?? {})) copyPackage(dependency);
 }
-copyPackage('cross-spawn');
-copyPackage('zod');
-copyPackage('ajv');
+for (const pkg of ['cross-spawn', 'zod', 'ajv', '@anthropic-ai/sdk', '@google/genai', 'openai']) {
+  copyPackage(pkg);
+}
 if (fs.existsSync(path.join(project, 'compose.yaml'))) {
   copyFile(path.join(project, 'compose.yaml'), path.join(app, 'compose.yaml'));
   copyTree(path.join(project, 'services/document-worker'), path.join(app, 'services/document-worker'));
   copyFile(path.join(project, 'scripts/document-worker.ps1'), path.join(app, 'scripts/document-worker.ps1'));
   copyFile(path.join(project, 'tests/document-worker_smoke.py'), path.join(app, 'tests/document-worker_smoke.py'));
   fs.writeFileSync(path.join(output, '启动文档服务.cmd'), '@echo off\r\npowershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0app\\scripts\\document-worker.ps1" -Action up\r\nif errorlevel 1 pause\r\n', { flag: 'wx' });
+}
+if (fs.existsSync(path.join(project, 'compose.bots.yaml'))) {
+  copyFile(path.join(project, 'compose.bots.yaml'), path.join(app, 'compose.bots.yaml'));
+}
+for (const botDir of ['services/grokbot', 'services/muse']) {
+  if (fs.existsSync(path.join(project, botDir))) {
+    copyTree(path.join(project, botDir), path.join(app, botDir));
+  }
+}
+for (const botScript of ['scripts/deploy-bots.ps1', 'scripts/deploy-bots.sh']) {
+  if (fs.existsSync(path.join(project, botScript))) {
+    copyFile(path.join(project, botScript), path.join(app, botScript));
+  }
 }
 await esbuild.build({ entryPoints: [path.join(project, 'scripts/chat-backup.ts')], outfile: path.join(app, 'scripts/chat-backup.js'), bundle: false, platform: 'node', format: 'esm', target: 'node22', charset: 'utf8' });
 for (const name of ['COURSE_UPGRADE_20261104.md', 'COURSE_UPGRADE_ACCEPTANCE_20261104.md', 'HARNESS_COMPLETION_20261104.md', 'REFERENCE_COMPARISON_20261105.md', 'LONG_TASK_EXECUTION_CONTRACT_20261105.md', 'PROJECT_OUTPUT_AUTOSAVE_20261105.md']) {
@@ -131,7 +145,7 @@ copyFile(nodeFile, path.join(output, 'runtime/node.exe'));
 const nodeLicense = ['LICENSE', 'NODE-LICENSE.txt'].map(name => path.join(path.dirname(nodeFile), name)).find(file => fs.existsSync(file));
 if (!nodeLicense) throw new Error('Node runtime license not found alongside executable.');
 copyFile(nodeLicense, path.join(output, 'runtime/NODE-LICENSE.txt'));
-copyFile(launcherFile, path.join(output, '双模型工作台.exe'));
+copyFile(launcherFile, path.join(output, 'ApexCluster.exe'));
 if (desktopResources) copyTree(desktopResources, output);
 copyFile(path.join(project, 'web/public/workbench.ico'), path.join(output, 'workbench.ico'));
 
@@ -191,7 +205,7 @@ for (const file of dataFiles) {
 }
 json(path.join(output, 'data-import-manifest.json'), imported);
 
-const notices = ['双模型工作台便携版 — 第三方许可', 'Node.js 许可见 runtime/NODE-LICENSE.txt。', '后端运行库在 app/node_modules 中保留原始许可证。'];
+const notices = ['ApexCluster 便携版 — 第三方许可', 'Node.js 许可见 runtime/NODE-LICENSE.txt。', '后端运行库在 app/node_modules 中保留原始许可证。'];
 // Preserve licenses for the already-built frontend without shipping build tools.
 const webModules = path.join(project, 'web/node_modules');
 for (const top of fs.readdirSync(webModules, { withFileTypes: true })) {
@@ -209,7 +223,7 @@ for (const top of fs.readdirSync(webModules, { withFileTypes: true })) {
 }
 fs.writeFileSync(path.join(output, 'THIRD-PARTY-NOTICES.txt'), notices.join('\n'), { flag: 'wx' });
 json(path.join(output, 'build-info.json'), {
-  application: '双模型工作台', edition: chatCandidate ? '聊天便携候选版' : '便携桌面版', createdAt: new Date().toISOString(),
+  application: 'ApexCluster', edition: chatCandidate ? 'ApexCluster 聊天便携候选版' : 'ApexCluster 便携桌面版', createdAt: new Date().toISOString(),
   sourceProject: project, nodeVersion: process.version,
   runtimePackages: Object.fromEntries(copiedPackages),
   dataFilesCopied: imported.length, dataBytesCopied: imported.reduce((sum, f) => sum + f.size, 0),
@@ -217,7 +231,7 @@ json(path.join(output, 'build-info.json'), {
   configSource: sources.configSource,
   ...(desktopHost ? { desktopHost } : {}),
 });
-fs.writeFileSync(path.join(output, '使用说明.txt'), `双模型工作台 · 便携桌面版\r\n\r\n双击“ 双模型工作台.exe ”打开。请保留整个文件夹，不要单独移动 exe。\r\n无需安装 Node.js 或运行命令。界面使用本机 Edge 的独立应用窗口。\r\n\r\n启动和关闭\r\n- 只在双击时启动；不创建开机启动或计划任务。\r\n- 空闲时关闭窗口，工作台后台服务随之结束。\r\n- 有任务运行时会提示；取消退出可继续运行，确认退出才取消任务并关闭。\r\n- 重复双击会返回已打开的窗口。\r\n\r\n数据与模型\r\n- 历史记录和参考附件已复制到本文件夹 data；原项目保留。\r\n- 后续请使用这个便携版入口，原项目数据与这里不会自动同步。\r\n- 既有 Sol 构建工作区保留原路径，新工作区仍使用现有配置。\r\n- 模型继续调用本机已安装并登录的 Claude Code 和 Codex；不会打包登录凭证。\r\n- 本电脑可直接使用；换电脑时需要安装 Edge、相应模型 CLI 并登录，再调整 app/config/workbench.config.json 中的 CLI 路径。\r\n- 关闭状态不占用工作台服务资源；模型调用仍需联网。\r\n\r\n排错\r\n日志位于 work/logs。端口被占用时会报错，不接管或停止其他服务。\r\n专用 Edge 窗口数据位于 work/edge-profile，不使用日常浏览器配置。\r\n`, { flag: 'wx' });
+fs.writeFileSync(path.join(output, '使用说明.txt'), `ApexCluster · 便携桌面版\r\n\r\n双击“ ApexCluster.exe ”打开。请保留整个文件夹，不要单独移动 exe。\r\n无需安装 Node.js 或运行命令。界面使用本机 Edge 的独立应用窗口。\r\n\r\n启动和关闭\r\n- 只在双击时启动；不创建开机启动或计划任务。\r\n- 空闲时关闭窗口，工作台后台服务随之结束。\r\n- 有任务运行时会提示；取消退出可继续运行，确认退出才取消任务并关闭。\r\n- 重复双击会返回已打开的窗口。\r\n\r\n数据与模型\r\n- 历史记录和参考附件已复制到本文件夹 data；原项目保留。\r\n- 后续请使用这个便携版入口，原项目数据与这里不会自动同步。\r\n- 既有 Sol 构建工作区保留原路径，新工作区仍使用现有配置。\r\n- 模型继续调用本机已安装并登录的 Claude Code 和 Codex；不会打包登录凭证。\r\n- 本电脑可直接使用；换电脑时需要安装 Edge、相应模型 CLI 并登录，再调整 app/config/workbench.config.json 中的 CLI 路径。\r\n- 关闭状态不占用工作台服务资源；模型调用仍需联网。\r\n\r\n排错\r\n日志位于 work/logs。端口被占用时会报错，不接管或停止其他服务。\r\n专用 Edge 窗口数据位于 work/edge-profile，不使用日常浏览器配置。\r\n`, { flag: 'wx' });
 if (chatCandidate) {
   const guide = path.join(output, '使用说明.txt');
   const accepted = chatStatus.modelIsolation === 'verified' && chatStatus.realModelEndToEnd === 'verified' && chatStatus.nativeDesktop === 'verified';
@@ -233,7 +247,7 @@ if (chatCandidate) {
   json(path.join(output, 'chat-source-manifest.json'), {
     source: sourceFiles.map(file => ({ path: path.relative(sourceRoot, file).replaceAll('\\', '/'), sha256: digestFile(file) })),
     application: filesUnder(app).map(file => ({ path: path.relative(app, file).replaceAll('\\', '/'), sha256: digestFile(file) })),
-    launcherSha256: digestFile(path.join(output, '双模型工作台.exe')),
+    launcherSha256: digestFile(path.join(output, 'ApexCluster.exe')),
     nodeSha256: digestFile(path.join(output, 'runtime/node.exe')),
     runners: {
       windows: { module: 'src/chat/runner-windows.js', sha256: digestFile(path.join(app, 'src/chat/runner-windows.js')), proofFile: 'capabilities/runner-windows.json' },
@@ -247,7 +261,7 @@ if (desktopHost) {
   const resources = filesUnder(desktopResources).map(file => path.relative(desktopResources, file));
   json(path.join(output, 'desktop-host-manifest.json'), {
     ...desktopHost,
-    launcherSha256: digestFile(path.join(output, '双模型工作台.exe')),
+    launcherSha256: digestFile(path.join(output, 'ApexCluster.exe')),
     files: resources.map(file => ({ path: file.replaceAll('\\', '/'), sha256: digestFile(path.join(output, file)) })),
   });
   const guide = path.join(output, '使用说明.txt');
