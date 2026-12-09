@@ -3,7 +3,7 @@ import { createContext, createElement, useCallback, useContext, useEffect, useMe
 export type ThemeMode = 'dark' | 'light';
 export type ThemePreference = 'dark' | 'light' | 'system';
 
-export const THEME_STORAGE_KEY = 'apex.theme';
+export const THEME_STORAGE_KEY = 'apex.theme.v2';
 
 export interface ThemeContextValue {
   theme: ThemeMode;
@@ -13,23 +13,23 @@ export interface ThemeContextValue {
 }
 
 function readSystemTheme(): ThemeMode {
-  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return 'dark';
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return 'light';
   try {
-    return window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
+    return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
   } catch {
-    return 'dark';
+    return 'light';
   }
 }
 
 export function readStoredThemePreference(): ThemePreference {
-  if (typeof window === 'undefined') return 'dark';
+  if (typeof window === 'undefined') return 'light';
   try {
     const raw = window.localStorage?.getItem(THEME_STORAGE_KEY);
     if (raw === 'dark' || raw === 'light' || raw === 'system') return raw;
   } catch {
     // ignore storage errors in restricted environments
   }
-  return 'dark';
+  return 'light';
 }
 
 export function resolveTheme(preference: ThemePreference, systemTheme: ThemeMode = readSystemTheme()): ThemeMode {
@@ -48,8 +48,8 @@ export function applyThemeToDocument(theme: ThemeMode): void {
 }
 
 const DEFAULT_VALUE: ThemeContextValue = {
-  theme: 'dark',
-  preference: 'dark',
+  theme: 'light',
+  preference: 'light',
   setPreference: () => undefined,
   toggleTheme: () => undefined,
 };

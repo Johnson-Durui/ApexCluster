@@ -1,9 +1,9 @@
 <!doctype html>
-<html lang="zh-CN" data-theme="dark">
+<html lang="zh-CN" data-theme="light">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <meta name="theme-color" content="#090b10" />
+  <meta name="theme-color" content="#eef1f5" />
   <meta name="description" content="ApexCluster v2.0 — 本地优先的多实验室 Agent 指挥操作系统在线交互演示：6-Lab 路由、Fabel 编排、Git Worktree Diff 评审、交互终端与共享记忆；预设数据，不调用真实模型。" />
   <link rel="icon" href="./workbench.ico" sizes="any" />
   <link rel="icon" type="image/svg+xml" href="./workbench-icon.svg" />
@@ -11,10 +11,10 @@
   <script>
     (function () {
       try {
-        var pref = localStorage.getItem('apex.theme') || 'dark';
+        var pref = localStorage.getItem('apex.theme.v2') || 'light';
         var resolved = pref === 'system'
-          ? (window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark')
-          : (pref === 'light' ? 'light' : 'dark');
+          ? (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')
+          : (pref === 'dark' ? 'dark' : 'light');
         document.documentElement.dataset.theme = resolved;
         document.documentElement.style.colorScheme = resolved;
         var meta = document.querySelector('meta[name="theme-color"]');

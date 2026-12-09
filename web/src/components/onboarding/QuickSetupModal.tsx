@@ -112,8 +112,8 @@ export default function QuickSetupModal({ open, onClose, onNavigate }: QuickSetu
 
   const readyCount = mergedLabs.filter(l => l.ready).length;
   const themeChoices: ReadonlyArray<{ id: ThemePreference; title: string; subtitle: string; swatch: string }> = [
-    { id: 'dark', title: t('黑曜暗夜 (Obsidian)', 'Obsidian Nocturne'), subtitle: t('默认深色极简指挥台', 'Default low-glare dark chrome'), swatch: 'is-dark' },
-    { id: 'light', title: t('瓷白明亮 (Porcelain)', 'Porcelain Light'), subtitle: t('高对比日间审阅主题', 'High-contrast daylight deck'), swatch: 'is-light' },
+    { id: 'light', title: t('瓷白明亮 (Porcelain)', 'Porcelain Light'), subtitle: t('默认高对比瓷白指挥台', 'Default crisp porcelain deck'), swatch: 'is-light' },
+    { id: 'dark', title: t('黑曜暗夜 (Obsidian)', 'Obsidian Nocturne'), subtitle: t('可选低眩光深色模式', 'Optional low-glare dark chrome'), swatch: 'is-dark' },
     { id: 'system', title: t('跟随系统 (System)', 'Match System'), subtitle: t('自动同步操作系统外观', 'Follows OS preference'), swatch: 'is-system' },
   ];
 

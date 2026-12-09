@@ -103,8 +103,8 @@ export const SETTINGS_TABS: readonly SettingsTabMeta[] = [
     id: 'appearance',
     label: '外观与快捷键',
     labelEn: 'Appearance & Shortcuts',
-    desc: '暗黑/明亮主题、双语界面、快捷键与高级 JSON',
-    descEn: 'Obsidian/Porcelain theme, bilingual UI, shortcuts & JSON',
+    desc: '瓷白浅色/暗夜主题、双语界面、快捷键与高级 JSON',
+    descEn: 'Porcelain Light / Obsidian theme, bilingual UI, shortcuts & JSON',
     icon: 'settings',
   },
 ];
@@ -273,8 +273,8 @@ function AppearanceSettingsPanel() {
   const { preference, setPreference } = useTheme();
 
   const themes: ReadonlyArray<{ id: ThemePreference; title: string; subtitle: string }> = [
-    { id: 'dark', title: t('黑曜暗夜 (Obsidian Dark)', 'Obsidian Nocturne (Dark)'), subtitle: t('低眩光旗舰暗色，适合长时间多 Agent 指挥', 'Default calm dark chrome for multi-agent sessions') },
-    { id: 'light', title: t('瓷白明亮 (Porcelain Light)', 'Command Deck Porcelain (Light)'), subtitle: t('经典高对比瓷白日间阅读界面', 'Crisp daylight porcelain theme') },
+    { id: 'light', title: t('瓷白明亮 (Porcelain Light)', 'Command Deck Porcelain (Light)'), subtitle: t('默认高对比瓷白明亮指挥界面', 'Default crisp daylight porcelain theme') },
+    { id: 'dark', title: t('黑曜暗夜 (Obsidian Dark)', 'Obsidian Nocturne (Dark)'), subtitle: t('可选低眩光暗色，适合夜间多 Agent 指挥', 'Optional low-glare dark chrome for night sessions') },
     { id: 'system', title: t('跟随系统 (System)', 'Follow System'), subtitle: t('随操作系统深浅色自动切换', 'Automatically follows OS color scheme') },
   ];
 

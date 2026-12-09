@@ -29,7 +29,7 @@
   <img src="https://img.shields.io/badge/Labs-6%20Frontier%20Labs%20%C2%B7%2018%20Models-0EA5E9" alt="6 Frontier Labs 18 Models" />
   <img src="https://img.shields.io/badge/Workbench-5%20Surfaces%20%2B%20Git%20Worktrees-10B981" alt="5-Surface Workbench and Git Worktrees" />
   <img src="https://img.shields.io/badge/Auth-Local%20Subscriptions%20%2B%20BYOK-0284C7" alt="Local Subscriptions + BYOK" />
-  <img src="https://img.shields.io/badge/Theme-Obsidian%20Dark%20%2B%20Porcelain%20Light-18181B" alt="Dual Theme" />
+  <img src="https://img.shields.io/badge/Theme-Porcelain%20Light%20%2B%20Obsidian%20Dark-2563EB" alt="Porcelain Light Default with Dark Toggle" />
   <img src="https://img.shields.io/badge/Skills-14%20Built--in%20Open%20Skills-059669" alt="14 Built-in Skills" />
   <img src="https://img.shields.io/badge/Sandbox-Immutable%20Docker-2496ED?logo=docker&logoColor=white" alt="Immutable Docker Sandbox" />
   <img src="https://img.shields.io/badge/License-MIT-0E8A16" alt="MIT License" />
@@ -37,7 +37,7 @@
 
 <br/>
 
-[![ApexCluster v2.0 Obsidian Nocturne Flagship Workbench](docs/images/apex-v2-dark-workbench.png)](https://johnson-durui.github.io/ApexCluster/)
+[![ApexCluster v2.0 Command Deck Porcelain Light Flagship Workbench](docs/images/apex-v2-workbench.png)](https://johnson-durui.github.io/ApexCluster/)
 
 **[▶ Launch v2.0 Live Interactive Demo (Zero Backend, No API Keys) →](https://johnson-durui.github.io/ApexCluster/)** &nbsp;|&nbsp; **[Try the Delivered RoomDesk App →](https://johnson-durui.github.io/ApexCluster/demo-project/)**
 
@@ -51,7 +51,7 @@ Most AI coding tools remain trapped as **single-vendor chat sidebars** or **sing
 
 **ApexCluster v2.0** evolves into a **local-first, program-governed Multi-Lab Agent Command OS**:
 
-- **Obsidian Nocturne (Dark, Default) + Command Deck Porcelain (Light) + 1-Click ZH/EN Toggle**: Calm monochrome shell frame, rounded hairline workspace card, `color-mix()` semantic surfaces, and WCAG ≥ 4.5:1 verified contrast across both themes.
+- **Command Deck Porcelain (Light, Default) + Obsidian Nocturne (Optional Dark Toggle) + 1-Click ZH/EN Toggle**: Crisp porcelain-light monochrome shell frame, rounded hairline workspace card, `color-mix()` semantic surfaces, and WCAG ≥ 4.5:1 verified contrast across both themes.
 - **5-Surface Split Workbench & Task Layout Presets**: Seamlessly switch the secondary workbench pane between **Observatory · Diff Review · Streaming Terminal · Live Preview · 6-Lab Arena & Shared Memory** with borderless pill tabs, 6 layout presets, and `Alt+A` full-bleed maximize.
 - **Browser-Native Folder Picker + Git Worktree Isolation + 1-Click `orca.yaml` Migration**: Bind local repositories directly from `npm start` web mode, create/switch/remove isolated Git worktrees under `.apex-worktrees/`, and auto-detect `apex.yaml`, `orca.yaml`, `.cursorrules`, `AGENTS.md`, `CLAUDE.md`, and `devcontainer.json`.
 - **6 Frontier Labs, Partial-Model Ready**: Natively orchestrates **Anthropic · OpenAI · Google · xAI · DeepSeek · Meta** (18 pinned models), supports out-of-the-box local **Claude Code / Codex CLI** subscriptions (with automatic `*_API_KEY` isolation) and BYOK API keys — starts cleanly even with a single available model.
@@ -61,12 +61,12 @@ Most AI coding tools remain trapped as **single-vendor chat sidebars** or **sing
 
 ## Visual Tour of v2.0
 
-All screenshots below were captured live against the real ApexCluster v2.0 server and a real Git workspace:
+All screenshots below were captured live in the default Porcelain Light interface against the real ApexCluster v2.0 server and a real Git workspace:
 
 | | |
 |---|---|
 | [![Split Diff Review & Inline Line-Range Notes](docs/images/apex-v2-diff-review.png)](docs/images/apex-v2-diff-review.png)<br>**Interactive Diff Review & Cross-Lab Critique**: Unified & Split diffs, workspace file explorer, clickable/Shift-selectable line ranges with inline `DiffCommentCard`, 1-click **Send Notes to Chat**, and **Dispatch Cross-Lab Critique** | [![Streaming Terminal & 6-Lab Shared Memory](docs/images/apex-v2-terminal-arena.png)](docs/images/apex-v2-terminal-arena.png)<br>**Streaming ANSI Terminal & 6-Lab Shared Memory**: Multi-tab terminal with **OSC 7501** live status detection and auto-detected `apex.yaml`/`orca.yaml` script chips, paired with cross-lab `SOUL.md` & `MEMORY.md` editing |
-| [![Ctrl+K Unified Jump & Dispatch Palette](docs/images/apex-v2-command-palette.png)](docs/images/apex-v2-command-palette.png)<br>**Sub-50ms `Ctrl/⌘+K` Command & Dispatch Palette**: Search Session Vault (chats, messages, 14 skills), switch surfaces/layouts, or run `> route:`, `> fabel:`, `@grokbot`, and `@muse` straight from the keyboard | [![Porcelain Light Mode & 7-Tab Settings](docs/images/apex-v2-light-settings.png)](docs/images/apex-v2-light-settings.png)<br>**Porcelain Light Theme & 7-Tab Settings Workspace**: Clean left-nav settings for 6-Lab keys, routing & Fabel, workspaces/worktrees, one-click bots, built-in skills, media engines, and appearance/shortcuts |
+| [![Ctrl+K Unified Jump & Dispatch Palette](docs/images/apex-v2-command-palette.png)](docs/images/apex-v2-command-palette.png)<br>**Sub-50ms `Ctrl/⌘+K` Command & Dispatch Palette**: Search Session Vault (chats, messages, 14 skills), switch surfaces/layouts, or run `> route:`, `> fabel:`, `@grokbot`, and `@muse` straight from the keyboard | [![Porcelain Light 7-Tab Settings Workspace](docs/images/apex-v2-light-settings.png)](docs/images/apex-v2-light-settings.png)<br>**7-Tab Settings Workspace & Theme Controls**: Clean left-nav settings for 6-Lab keys, routing & Fabel, workspaces/worktrees, one-click bots, built-in skills, media engines, and Porcelain Light / optional Dark appearance & shortcuts |
 
 <details>
 <summary><strong>Watch the Interactive Online Demo Walkthrough (RoomDesk End-to-End Delivery)</strong></summary>
@@ -183,7 +183,7 @@ npm run build:web && npm start
 
 Open **<http://127.0.0.1:5170>** (bound strictly to loopback `127.0.0.1`; raw API keys are never sent to the browser):
 
-1. Click **Quick Setup / Import `orca.yaml`** on the welcome screen to inspect live 6-Lab readiness and switch Dark/Light theme or ZH/EN language.
+1. Click **Quick Setup / Import `orca.yaml`** on the welcome screen to inspect live 6-Lab readiness and switch Light/Dark theme or ZH/EN language.
 2. Click **Bind Folder / Worktree** to browse local drives directly in the browser, authorize any repository, or spin up an isolated **Git Worktree** in one click.
 3. Press **`Ctrl+K` / `⌘+K`** anytime to search Session Vault, jump surfaces/layouts, or dispatch `> fabel:` / `> route:` prompts.
 
@@ -277,12 +277,10 @@ npm run build:web && npm run prepublish:scan            # Production bundle + se
 ```
 
 <p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/images/star-surge-dark.svg" />
-    <source media="(prefers-color-scheme: light)" srcset="docs/images/star-surge.svg" />
-    <img src="docs/images/star-surge.svg" alt="ApexCluster star history: 0 to 184 stars in 5 days after the first star" width="760" />
-  </picture><br/>
-  <sub>0 → 184 stars in 5 days after the first star, peaking at +28 in a single hour · <a href="https://star-history.com/#Johnson-Durui/ApexCluster&Date">Live chart →</a></sub>
+  <a href="https://star-history.com/#Johnson-Durui/ApexCluster&Date">
+    <img src="docs/images/star-history.png" alt="GitHub star history chart for Johnson-Durui/ApexCluster" width="820" />
+  </a><br/>
+  <sub>0 → 336 ★ (2026-11-19 ~ 2026-12-09) · <a href="https://star-history.com/#Johnson-Durui/ApexCluster&Date">View live Star History →</a></sub>
 </p>
 
 ---

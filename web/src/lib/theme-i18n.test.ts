@@ -15,16 +15,16 @@ function I18nProbe() {
 }
 
 describe('theme & i18n providers', () => {
-  it('defaults to dark Obsidian theme and resolves system preferences cleanly', () => {
-    expect(THEME_STORAGE_KEY).toBe('apex.theme');
-    expect(readStoredThemePreference()).toBe('dark');
+  it('defaults to Porcelain Light theme and resolves system preferences cleanly', () => {
+    expect(THEME_STORAGE_KEY).toBe('apex.theme.v2');
+    expect(readStoredThemePreference()).toBe('light');
     expect(resolveTheme('dark', 'light')).toBe('dark');
     expect(resolveTheme('light', 'dark')).toBe('light');
     expect(resolveTheme('system', 'light')).toBe('light');
     expect(resolveTheme('system', 'dark')).toBe('dark');
     const html = renderToStaticMarkup(createElement(ThemeProvider, null, createElement(ThemeProbe)));
-    expect(html).toContain('data-theme="dark"');
-    expect(html).toContain('dark:dark');
+    expect(html).toContain('data-theme="light"');
+    expect(html).toContain('light:light');
   });
 
   it('defaults to zh locale with zero-crash t(zh, en) helper', () => {

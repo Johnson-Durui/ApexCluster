@@ -1,5 +1,5 @@
-/* ApexCluster v2.0 Design Tokens — Command Deck Porcelain (base :root / data-theme="light")
-   + Obsidian Nocturne Dark (default active via <html data-theme="dark"> & ThemeProvider).
+/* ApexCluster v2.0 Design Tokens — Command Deck Porcelain Light (default flagship theme via :root / data-theme="light")
+   + Obsidian Nocturne Dark (optional dark toggle via <html data-theme="dark"> & ThemeProvider).
    Quiet monochrome chrome framing high-craft multi-lab workspaces; semantic colour reserved for attention,
    git diffs, and 6-Lab identity accents. Every text token clears WCAG >= 4.5:1 in both themes. */
 
@@ -17,9 +17,9 @@
   --pane-elevated:#ffffff;
   --paper:#fcfbf8;
   --surface:#ffffff;
-  --surface-2:#f7f8fa;
-  --surface-3:#f1f3f7;
-  --code-bg:#f5f7fa;
+  --surface-2:#f6f8fb;
+  --surface-3:#edf1f7;
+  --code-bg:#f4f7fb;
   --mist-0:#f7f8fb;
   --mist-1:#e6ebf2;
   --mist:linear-gradient(180deg,var(--mist-0),var(--mist-1));
@@ -33,9 +33,9 @@
   --select:rgba(41,53,83,.075);
   --pill-bg:transparent;
   --pill-hover:color-mix(in srgb,var(--ink) 5%,transparent);
-  --pill-active:color-mix(in srgb,var(--ink) 11%,var(--pane));
+  --pill-active:color-mix(in srgb,var(--ink) 9%,var(--surface));
   --pill-active-muted:color-mix(in srgb,var(--ink) 5%,var(--pane));
-  --veil:rgba(28,36,54,.36);
+  --veil:rgba(24,34,56,.22);
   --decision-bg:linear-gradient(180deg,#f5f7fb,#ffffff 76px);
 
   /* Text ink tokens (>=4.5:1 on canvas/pane/surface): --ink --ink-2 --muted. Glyph/rule-only: --faint --ghost */
@@ -126,18 +126,18 @@
   --r1:3px; --r2:6px; --r3:10px; --pill:999px; --chamfer:14px; --chamfer-sm:8px;
 
   /* 3-tier elevation cap: hairline -> subtle card lift -> floating sheet */
-  --e1:0 1px 2px rgba(41,53,83,.07),0 10px 22px -12px rgba(41,53,83,.30);
-  --e2:inset 0 1px 0 rgba(255,255,255,.95),0 2px 4px rgba(41,53,83,.08),0 18px 34px -14px rgba(41,53,83,.36);
+  --e1:0 1px 2px rgba(41,53,83,.06),0 8px 20px -12px rgba(41,53,83,.24);
+  --e2:inset 0 1px 0 rgba(255,255,255,.95),0 2px 4px rgba(41,53,83,.07),0 16px 30px -14px rgba(41,53,83,.28);
   --e-gate:drop-shadow(0 10px 20px rgba(64,82,127,.13));
-  --e-sheet:0 30px 80px -24px rgba(35,45,72,.45),0 2px 8px rgba(35,45,72,.10);
+  --e-sheet:0 24px 64px -16px rgba(28,40,68,.24),0 4px 16px -4px rgba(28,40,68,.08),0 0 0 1px rgba(41,53,83,.06);
 
   /* Glass material */
-  --glass-bg:rgba(255,255,255,.80);
-  --glass-strong-bg:rgba(255,255,255,.92);
-  --glass-blur:blur(14px) saturate(1.1);
-  --glass-strong-blur:blur(20px) saturate(1.1);
-  --glass-line:rgba(150,163,191,.55);
-  --glass-shadow:inset 0 1px 0 #ffffff,0 8px 32px rgba(41,53,83,.11);
+  --glass-bg:rgba(255,255,255,.84);
+  --glass-strong-bg:rgba(255,255,255,.94);
+  --glass-blur:blur(14px) saturate(1.15);
+  --glass-strong-blur:blur(22px) saturate(1.22);
+  --glass-line:rgba(164,177,202,.62);
+  --glass-shadow:inset 0 1px 0 #ffffff,0 8px 28px rgba(41,53,83,.09);
 
   /* Focus */
   --focus-outline:2px solid var(--ink);
@@ -157,7 +157,7 @@
   --z-split:3; --z-sticky:10; --z-pop:40; --z-toast:60;
 }
 
-/* Obsidian Nocturne (Flagship Dark Theme — active by default via <html data-theme="dark"> & ThemeProvider) */
+/* Obsidian Nocturne (Optional Dark Theme — enabled via ThemeProvider / <html data-theme="dark">) */
 :root[data-theme="dark"]{
   color-scheme:dark;
   --shell-frame:#090b10;

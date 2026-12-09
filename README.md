@@ -29,7 +29,7 @@
   <img src="https://img.shields.io/badge/Labs-6%20Frontier%20Labs%20%C2%B7%2018%20Models-0EA5E9" alt="6 Frontier Labs 18 Models" />
   <img src="https://img.shields.io/badge/Workbench-5%20Surfaces%20%2B%20Git%20Worktrees-10B981" alt="5-Surface Workbench and Git Worktrees" />
   <img src="https://img.shields.io/badge/Auth-Local%20Subscriptions%20%2B%20BYOK-0284C7" alt="Local Subscriptions + BYOK" />
-  <img src="https://img.shields.io/badge/Theme-Obsidian%20Dark%20%2B%20Porcelain%20Light-18181B" alt="Dual Theme" />
+  <img src="https://img.shields.io/badge/Theme-Porcelain%20Light%20%2B%20Obsidian%20Dark-2563EB" alt="Porcelain Light Default with Dark Toggle" />
   <img src="https://img.shields.io/badge/Skills-14%20Built--in%20Open%20Skills-059669" alt="14 Built-in Skills" />
   <img src="https://img.shields.io/badge/Sandbox-Immutable%20Docker-2496ED?logo=docker&logoColor=white" alt="Immutable Docker Sandbox" />
   <img src="https://img.shields.io/badge/License-MIT-0E8A16" alt="MIT License" />
@@ -37,7 +37,7 @@
 
 <br/>
 
-[![ApexCluster v2.0 Obsidian Nocturne 旗舰工作台](docs/images/apex-v2-dark-workbench.png)](https://johnson-durui.github.io/ApexCluster/)
+[![ApexCluster v2.0 Command Deck Porcelain 浅色旗舰工作台](docs/images/apex-v2-workbench.png)](https://johnson-durui.github.io/ApexCluster/)
 
 **[▶ 立即打开 v2.0 在线交互演示（零后端、免 API Key） →](https://johnson-durui.github.io/ApexCluster/)** &nbsp;|&nbsp; **[试用演示交付的 RoomDesk 应用 →](https://johnson-durui.github.io/ApexCluster/demo-project/)**
 
@@ -51,7 +51,7 @@
 
 **ApexCluster v2.0** 将其升级为一套完整的 **本地优先、程序掌权、跨六大前沿实验室协同的 Agent 指挥操作系统（Command OS）**：
 
-- **Obsidian Nocturne（默认暗夜）+ Command Deck Porcelain（瓷白浅色）+ 中/英双语一键切换**：克制的单色静音边框、圆角细线工作台卡片、`color-mix()` 语义高亮与双主题 WCAG ≥ 4.5:1 对比度。
+- **Command Deck Porcelain（默认瓷白浅色）+ Obsidian Nocturne（可选暗夜切换）+ 中/英双语一键切换**：通透克制的瓷白单色边框、圆角细线工作台卡片、`color-mix()` 语义高亮与双主题 WCAG ≥ 4.5:1 对比度。
 - **五大无缝切换工作台（5-Surface Split Workbench）**：同一屏幕右侧一键切换 **拓扑观测（Observatory） · 代码审查（Diff Review） · 流式终端（Terminal） · 实时预览（Live Preview） · 6-Lab 矩阵与共享记忆（Arena & Memory）**，配合 6 套任务布局预设与 `Alt+A` 全屏缩放。
 - **浏览器原生目录选择 + Git Worktree 并行隔离 + 一键兼容 `orca.yaml`**：`npm start` 浏览器模式直接可视化浏览本机盘符与目录、一键创建/切换/清理隔离 Git Worktree，自动识别 `apex.yaml`、`orca.yaml`、`.cursorrules`、`AGENTS.md`、`CLAUDE.md` 与 `devcontainer.json`。
 - **6 大前沿实验室统一调度，缺模型照样用**：原生协同 **Anthropic · OpenAI · Google · xAI · DeepSeek · Meta** 共 18 个钉死模型；支持本机 **Claude Code / Codex CLI** 订阅免 Key 启动与 BYOK API，仅有 1 个模型也能跑通完整任务。
@@ -61,12 +61,12 @@
 
 ## v2.0 全景视觉预览
 
-以下截图均在本地真实 ApexCluster v2.0 后端 + 真实 Git 仓库环境下实时捕获：
+以下截图均在本地真实 ApexCluster v2.0 后端 + 真实 Git 仓库的默认 Porcelain 浅色界面下实时捕获：
 
 | | |
 |---|---|
 | [![Diff Review 双栏审查与行级批注](docs/images/apex-v2-diff-review.png)](docs/images/apex-v2-diff-review.png)<br>**交互式 Diff Review & 跨 Lab 批注**：支持 Unified / Split 双栏视图、文件树探索、行号框选内联 `DiffCommentCard`，一键发送至对话或**发起跨 Lab 深度评审** | [![流式终端与 6-Lab 共享记忆](docs/images/apex-v2-terminal-arena.png)](docs/images/apex-v2-terminal-arena.png)<br>**流式 ANSI 终端 & 6-Lab 共享记忆**：多标签终端内置 **OSC 7501** 实时状态感知与 `apex.yaml`/`orca.yaml` 快捷脚本芯片；支持全实验室共享 `SOUL.md` / `MEMORY.md` |
-| [![Ctrl+K 极速跳转调度与 10 秒向导](docs/images/apex-v2-command-palette.png)](docs/images/apex-v2-command-palette.png)<br>**`Ctrl/⌘+K` 全域调度面板**：毫秒级检索 Session Vault（历史会话/消息/Skills）、切换工作台与布局，支持 `> route:`、`> fabel:`、`@grokbot`、`@muse` 直接派发 | [![瓷白浅色模式与 7 分类设置工作台](docs/images/apex-v2-light-settings.png)](docs/images/apex-v2-light-settings.png)<br>**Porcelain 浅色主题 & 7 分类设置中心**：左侧导航清晰收纳 6-Lab 密钥、场景路由、Worktree、Bot 一键部署、14 开源 Skills、多模态媒体引擎与外观快捷键 |
+| [![Ctrl+K 极速跳转调度与 10 秒向导](docs/images/apex-v2-command-palette.png)](docs/images/apex-v2-command-palette.png)<br>**`Ctrl/⌘+K` 全域调度面板**：毫秒级检索 Session Vault（历史会话/消息/Skills）、切换工作台与布局，支持 `> route:`、`> fabel:`、`@grokbot`、`@muse` 直接派发 | [![Porcelain 浅色 7 分类设置工作台](docs/images/apex-v2-light-settings.png)](docs/images/apex-v2-light-settings.png)<br>**7 分类设置中心 & 主题外观**：左侧导航清晰收纳 6-Lab 密钥、场景路由、Worktree、Bot 一键部署、14 开源 Skills、多模态媒体引擎，以及 Porcelain 默认浅色 / 可选暗夜与快捷键配置 |
 
 <details>
 <summary><strong>查看在线交互演示流程（RoomDesk 会议室预约应用全链路交付）</strong></summary>
@@ -183,7 +183,7 @@ npm run build:web && npm start
 
 打开 **<http://127.0.0.1:5170>**（仅监听本机回环地址，绝不向前端暴露任何密钥值）：
 
-1. 点击欢迎页 **「10 秒快速配置 / 导入 `orca.yaml`」** 查看 6-Lab 实时就绪矩阵、切换暗夜/瓷白主题与中/英语言；
+1. 点击欢迎页 **「10 秒快速配置 / 导入 `orca.yaml`」** 查看 6-Lab 实时就绪矩阵、切换瓷白浅色 / 可选暗夜主题与中/英语言；
 2. 点击 **「绑定项目目录 / Worktree」** 直接在浏览器内浏览本机盘符、授权任意本地仓库、或一键创建隔离 **Git Worktree**（不再受限于桌面端弹窗！）；
 3. 按 **`Ctrl+K` / `⌘+K`** 随时跳转历史会话、Skills、切换五大工作台或执行 `> fabel:` / `> route:` 极速派发。
 
@@ -277,12 +277,10 @@ npm run build:web && npm run prepublish:scan            # 生产构建 + 敏感�
 ```
 
 <p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/images/star-surge-dark.svg" />
-    <source media="(prefers-color-scheme: light)" srcset="docs/images/star-surge.svg" />
-    <img src="docs/images/star-surge.svg" alt="ApexCluster Star 涨势：首颗 star 之后 5 天从 0 涨到 184" width="760" />
-  </picture><br/>
-  <sub>首颗 star 后 5 天 0 → 184，单小时峰值 +28 · <a href="https://star-history.com/#Johnson-Durui/ApexCluster&Date">查看实时曲线 →</a></sub>
+  <a href="https://star-history.com/#Johnson-Durui/ApexCluster&Date">
+    <img src="docs/images/star-history.png" alt="GitHub star history chart for Johnson-Durui/ApexCluster" width="820" />
+  </a><br/>
+  <sub>0 → 336 ★（2026-11-19 ~ 2026-12-09） · <a href="https://star-history.com/#Johnson-Durui/ApexCluster&Date">查看实时 Star History 曲线 →</a></sub>
 </p>
 
 ---

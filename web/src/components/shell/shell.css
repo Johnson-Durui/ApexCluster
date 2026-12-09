@@ -5,7 +5,8 @@
 .app{position:fixed;inset:0;display:grid;grid-template-columns:var(--side-w) minmax(0,1fr);grid-template-rows:minmax(0,1fr) var(--status-h);min-width:0;background:var(--shell-frame,var(--canvas))}
 .app-side{grid-row:1;grid-column:1}
 /* Rounded hairline workspace card floating quietly on --shell-frame */
-.app-main{grid-row:1;grid-column:2;display:grid;grid-template-rows:var(--top-h) minmax(0,1fr);min-width:0;min-height:0;margin:var(--shell-card-inset,6px) var(--shell-card-inset,6px) var(--shell-card-inset,6px) 0;border:1px solid var(--line-2);border-radius:var(--shell-card-radius,10px);overflow:hidden;background:var(--pane)}
+.app-main{grid-row:1;grid-column:2;display:grid;grid-template-rows:var(--top-h) minmax(0,1fr);min-width:0;min-height:0;margin:var(--shell-card-inset,6px) var(--shell-card-inset,6px) var(--shell-card-inset,6px) 0;border:1px solid var(--line-2);border-radius:var(--shell-card-radius,10px);overflow:hidden;background:var(--pane);box-shadow:0 1px 3px rgba(41,53,83,.05)}
+:root[data-theme="dark"] .app-main{box-shadow:none}
 .app-status{grid-row:2;grid-column:1/-1}
 .app-view{position:relative;min-width:0;min-height:0;overflow:auto;outline:none}
 .app-view:is(.is-chat,.is-run){display:flex;flex-direction:column;overflow:hidden}
@@ -35,7 +36,8 @@
 .side-brand small{margin-left:auto;padding:1px 6px;border:1px solid var(--line-2);border-radius:var(--pill);background:var(--surface);color:var(--muted);font:500 10.5px/1.4 var(--mono)}
 
 .side-top-actions{display:grid;gap:6px;flex:none;padding:6px 10px 8px}
-.side-cmd-trigger{width:100%;display:flex;align-items:center;justify-content:flex-start;gap:8px;height:30px;padding:0 8px 0 10px;border:1px solid var(--line-2);border-radius:var(--r2);background:var(--surface);color:var(--muted);font-size:12px;text-align:left;transition:border-color var(--t-hover),background-color var(--t-hover),color var(--t-hover)}
+.side-cmd-trigger{width:100%;display:flex;align-items:center;justify-content:flex-start;gap:8px;height:30px;padding:0 8px 0 10px;border:1px solid var(--line-2);border-radius:var(--r2);background:var(--surface);color:var(--muted);font-size:12px;text-align:left;box-shadow:0 1px 2px rgba(41,53,83,.04);transition:border-color var(--t-hover),background-color var(--t-hover),color var(--t-hover)}
+:root[data-theme="dark"] .side-cmd-trigger{box-shadow:none}
 .side-cmd-trigger:hover{border-color:var(--line-3);background:var(--surface-2);color:var(--ink)}
 .side-cmd-trigger>span{flex:1;min-width:0;text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .side-new{flex:none;min-height:32px;width:100%;margin:0}
@@ -88,7 +90,8 @@
 .side-chats ul{margin:0;padding:0;list-style:none;line-height:var(--lh-ui)}
 .side-chats a{position:relative;display:grid;gap:2px;padding:6px 9px 7px;border-radius:var(--r2);color:var(--ink);transition:background-color var(--t-hover)}
 .side-chats a:hover{background:var(--hover)}
-.side-chats a[aria-current=page]{background:var(--pill-active,var(--surface));box-shadow:inset 0 0 0 1px var(--line)}
+.side-chats a[aria-current=page]{background:var(--surface);box-shadow:0 1px 2px rgba(41,53,83,.06),inset 0 0 0 1px var(--line-2)}
+:root[data-theme="dark"] .side-chats a[aria-current=page]{background:var(--pill-active,var(--surface));box-shadow:inset 0 0 0 1px var(--line)}
 .side-chats a:focus-visible{outline-offset:-2px}
 .side-chat-head{display:flex;align-items:center;gap:6px;min-width:0}
 .side-attn-dot{width:6px;height:6px;border-radius:50%;background:var(--faint);flex:none}

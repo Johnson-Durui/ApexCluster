@@ -428,7 +428,7 @@ const memoryStore = new Map<string, { soul: string; memory: string; updatedAt: s
       '',
       '## RoomDesk Architecture Decisions',
       '- Booking conflict checks enforce strict `[start, end)` half-open intervals (`src/roomdesk-core.mjs`).',
-      '- Dark Obsidian Nocturne is the default theme (`data-theme="dark"`); Porcelain Light clears WCAG >= 4.5:1 across all seats.',
+      '- Porcelain Light is the default flagship theme (`data-theme="light"`); Obsidian Dark is available via 1-click toggle, both clearing WCAG >= 4.5:1 across all seats.',
       '- Migrated `orca.yaml` setup scripts into `apex.yaml` with `node_modules` shared across Git worktrees.',
     ].join('\n'),
     updatedAt: new Date().toISOString(),
@@ -597,7 +597,7 @@ export function install(): void {
     const msg = String(body.message ?? '').trim();
     const content = id === 'grokbot'
       ? `[GrokBot 在线演示模拟] 已收到排查指令「${msg || '状态检查'}」：\n1. 当前 RoomDesk 仓库存在 4 个变更文件（+54 / -12）。\n2. 建议优先在 Diff Review 面板对 \`src/roomdesk-core.mjs\` 第 45-53 行添加边界单测批注。`
-      : `[Muse 在线演示模拟] 收到视觉创意建议「${msg || '设计评审'}」：\n- 推荐保持黑曜暗夜 (#090b10) 静默边框 + 1px 发丝线卡片，状态色仅用于注意力和 Diff 增量。\n- 可在 Live Preview 面板切换 390px 移动端视口并直接发送 Design Note。`;
+      : `[Muse 在线演示模拟] 收到视觉创意建议「${msg || '设计评审'}」：\n- 推荐保持瓷白明亮 (#eef1f5 / #fbfbf9) 静默边框 + 1px 发丝线白卡，状态色仅用于注意力和 Diff 增量。\n- 可在 Live Preview 面板切换 390px 移动端视口并直接发送 Design Note。`;
     const resp: BotChatResponse = {
       result: {
         botId: id,

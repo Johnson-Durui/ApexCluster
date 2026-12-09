@@ -1,19 +1,19 @@
 <!doctype html>
-<html lang="zh-CN" data-theme="dark">
+<html lang="zh-CN" data-theme="light">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <meta name="theme-color" content="#090b10" />
+  <meta name="theme-color" content="#eef1f5" />
   <link rel="icon" href="/workbench.ico" sizes="any" />
   <link rel="icon" type="image/svg+xml" href="/workbench-icon.svg" />
   <title>ApexCluster — Multi-Lab Agent Command OS</title>
   <script>
     (function () {
       try {
-        var pref = localStorage.getItem('apex.theme') || 'dark';
+        var pref = localStorage.getItem('apex.theme.v2') || 'light';
         var resolved = pref === 'system'
-          ? (window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark')
-          : (pref === 'light' ? 'light' : 'dark');
+          ? (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')
+          : (pref === 'dark' ? 'dark' : 'light');
         document.documentElement.dataset.theme = resolved;
         document.documentElement.style.colorScheme = resolved;
         var meta = document.querySelector('meta[name="theme-color"]');

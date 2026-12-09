@@ -36,7 +36,19 @@ function withReason(prefix: string, reason: string, muted?: boolean): SandboxCel
   return { text, ...(full !== text ? { title: full } : {}), ...(muted ? { muted } : {}) };
 }
 
-export function sandboxCell(state: ExecState): SandboxCellWords {
+export function sandboxCell(state: ExecState, locale: 'zh' | 'en' = 'zh'): SandboxCellWords {
+  if (locale === 'en') {
+    if (state.status === 'loading') return { text: 'Sandbox · Loading', muted: true };
+    if (state.status === 'error') return { text: 'Sandbox · Unknown', muted: true };
+    const exec = state.exec;
+    if (exec?.unsafe) return { text: 'Unsandboxed local exec · Host file & network access enabled', tone: 'alert' };
+    if (!exec?.backend) {
+      const hasCjk = /[\u4e00-\u9fff]/.test(exec?.reason ?? '');
+      return withReason('Sandbox · ', !exec?.reason || hasCjk ? 'API runtime ready (local sandbox off)' : exec.reason, true);
+    }
+    const name = exec.backend === 'local-unsafe' ? 'Local Direct' : (BACKEND_NAMES[exec.backend] ?? exec.backend);
+    return exec.available ? { text: `Sandbox ${name} · Ready` } : withReason(`Sandbox ${name} · `, exec.reason ?? 'Unavailable');
+  }
   if (state.status === 'loading') return { text: '执行沙箱 · 正在读取', muted: true };
   if (state.status === 'error') return { text: '执行沙箱 · 状态未知', muted: true };
   const exec = state.exec;
@@ -89,8 +101,8 @@ export default function StatusBar() {
   const reach = useReachability();
   const connectionClaimed = useSlotClaimed('status-connection');
   const usageClaimed = useSlotClaimed('status-usage');
-  const sandbox = sandboxCell(useExecCapability());
   const { locale, toggleLocale, t } = useI18n();
+  const sandbox = sandboxCell(useExecCapability(), locale);
   const { theme, toggleTheme } = useTheme();
   const [telemetry, setTelemetry] = useState<TelemetrySummaryResponse | null>(null);
   const [ports, setPorts] = useState<WorkspacePortEntry[]>([]);

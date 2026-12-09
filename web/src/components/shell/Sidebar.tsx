@@ -89,7 +89,7 @@ function workspaceShortName(ws: WorkspaceGrant): string {
 export function ChatList({ chats, route, query, loading, error, onRetry, onNavigate }: {
   chats: ChatSummary[]; route: string; query: string; loading: boolean; error: string; onRetry(): void; onNavigate?(): void;
 }) {
-  const { t } = useI18n();
+  const { locale, t } = useI18n();
   const visible = filterChats(chats, query);
   const current = (route.split('?')[0] || '/') === '/' ? parseChatHash(route).chatId : null;
   const showLoading = loading && !chats.length && !error;
@@ -107,7 +107,7 @@ export function ChatList({ chats, route, query, loading, error, onRetry, onNavig
             <b>{chat.title}</b>
           </span>
           <span className="side-chat-meta">
-            <Status kind={chatStatusKind(chat.status)}>{chatStatusLabel(chat.status)}</Status>
+            <Status kind={chatStatusKind(chat.status)}>{chatStatusLabel(chat.status, locale)}</Status>
             {isFabel ? <span className="side-mini-pill is-fabel">Fabel</span> : null}
             {labs.map(lab => <span key={lab} className="side-mini-pill">{lab}</span>)}
             {isFixedDemoId(chat.id) ? <Tag tone="mock">▷ 演示</Tag> : null}

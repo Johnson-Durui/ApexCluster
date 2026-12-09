@@ -4,6 +4,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { Icon } from '../../../components/ui';
 import { useI18n } from '../../../lib/i18n';
+import { useTheme, type ThemeMode } from '../../../lib/theme';
 import * as v2Api from '../../../lib/v2-api';
 import type { TerminalOscState } from './types';
 
@@ -42,11 +43,43 @@ const ANSI_BG: Record<number, string> = {
   47: '#d1d5db',
 };
 
+const ANSI_FG_LIGHT: Record<number, string> = {
+  30: '#334155',
+  31: '#b91c1c',
+  32: '#15803d',
+  33: '#a16207',
+  34: '#1d4ed8',
+  35: '#7e22ce',
+  36: '#0e7490',
+  37: '#475569',
+  90: '#64748b',
+  91: '#dc2626',
+  92: '#16a34a',
+  93: '#b45309',
+  94: '#2563eb',
+  95: '#9333ea',
+  96: '#0891b2',
+  97: '#1e293b',
+};
+
+const ANSI_BG_LIGHT: Record<number, string> = {
+  40: '#e2e8f0',
+  41: '#fee2e2',
+  42: '#dcfce7',
+  43: '#fef3c7',
+  44: '#dbeafe',
+  45: '#f3e8ff',
+  46: '#cffafe',
+  47: '#f1f5f9',
+};
+
 // Strips OSC sequences (e.g. \x1b]7501;...\x07 or ST) and parses SGR \x1b[...m into React spans.
 const OSC_STRIP_RE = /\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)/g;
 const CSI_RE = /\x1b\[([0-9;]*)([a-zA-Z])/g;
 
-export function parseAnsiSpans(raw: string): AnsiSpan[] {
+export function parseAnsiSpans(raw: string, theme: ThemeMode = 'dark'): AnsiSpan[] {
+  const fgTable = theme === 'light' ? ANSI_FG_LIGHT : ANSI_FG;
+  const bgTable = theme === 'light' ? ANSI_BG_LIGHT : ANSI_BG;
   const cleaned = raw.replace(OSC_STRIP_RE, '');
   const spans: AnsiSpan[] = [];
   let fg: string | undefined;
@@ -94,8 +127,8 @@ export function parseAnsiSpans(raw: string): AnsiSpan[] {
           dim = false;
         } else if (code === 39) fg = undefined;
         else if (code === 49) bg = undefined;
-        else if (ANSI_FG[code]) fg = ANSI_FG[code];
-        else if (ANSI_BG[code]) bg = ANSI_BG[code];
+        else if (fgTable[code]) fg = fgTable[code];
+        else if (bgTable[code]) bg = bgTable[code];
       }
     }
     lastIndex = match.index + match[0].length;
@@ -132,6 +165,7 @@ export function TerminalPane({
   disableLiveFetch = false,
 }: TerminalPaneProps) {
   const { t } = useI18n();
+  const { theme } = useTheme();
   const [sessions, setSessions] = useState<v2Api.TerminalSessionSummary[]>([]);
   const [activeId, setActiveId] = useState<string>('');
   const [buffers, setBuffers] = useState<Record<string, string>>({});
@@ -339,7 +373,7 @@ export function TerminalPane({
 
   const activeSession = sessions.find(s => s.id === activeId) ?? null;
   const activeOsc = activeId ? oscMap[activeId] : undefined;
-  const renderedSpans = useMemo(() => parseAnsiSpans(activeBuffer), [activeBuffer]);
+  const renderedSpans = useMemo(() => parseAnsiSpans(activeBuffer, theme), [activeBuffer, theme]);
   const allChips = useMemo(() => {
     const seen = new Set<string>();
     const out: QuickChip[] = [];

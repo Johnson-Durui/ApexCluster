@@ -26,7 +26,21 @@ const statusKinds: Record<string, StatusKind> = {
   blocked: 'block',
 };
 
-export function chatStatusLabel(status: string): string {
+const statusLabelsEn: Record<string, string> = {
+  idle: 'Idle',
+  queued: 'Queued',
+  running: 'Running',
+  waiting_user: 'Needs You',
+  waiting_children: 'Waiting',
+  completed: 'Completed',
+  failed: 'Failed',
+  cancelled: 'Stopped',
+  interrupted: 'Interrupted',
+  blocked: 'Blocked',
+};
+
+export function chatStatusLabel(status: string, locale: 'zh' | 'en' = 'zh'): string {
+  if (locale === 'en') return statusLabelsEn[status] ?? 'Unknown';
   return statusLabels[status] ?? '状态未知';
 }
 

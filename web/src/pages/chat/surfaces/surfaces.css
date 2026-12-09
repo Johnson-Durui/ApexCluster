@@ -22,9 +22,12 @@
   min-height: 38px;
   padding: 4px 8px;
   border-bottom: 1px solid var(--border, var(--line-2));
-  background: var(--pane-elevated, var(--surface));
+  background: var(--surface-subtle, var(--surface-2));
   flex: none;
   min-width: 0;
+}
+:root[data-theme="dark"] .surface-bar {
+  background: var(--pane-elevated, var(--surface));
 }
 
 .surface-tabs {
@@ -70,9 +73,14 @@
 
 .surface-pill[aria-selected='true'] {
   border-color: var(--border, var(--line-2));
-  background: var(--surface-subtle, var(--surface-2));
+  background: var(--pane-elevated, var(--surface));
   color: var(--ink);
   font-weight: 600;
+  box-shadow: 0 1px 2px rgba(41, 53, 83, 0.06);
+}
+:root[data-theme="dark"] .surface-pill[aria-selected='true'] {
+  background: var(--surface-subtle, var(--surface-2));
+  box-shadow: none;
 }
 
 .surface-pill-badge {
@@ -604,13 +612,17 @@
 .diff-comment-card {
   margin: 8px 12px;
   padding: 10px 12px;
-  border: 1px solid color-mix(in srgb, var(--ai-accent, var(--gate)) 45%, var(--border, var(--line-2)));
+  border: 1px solid color-mix(in srgb, var(--ai-accent, var(--gate)) 38%, var(--border, var(--line-2)));
+  border-left: 3px solid var(--ai-accent, var(--gate));
   border-radius: var(--radius-card, 8px);
   background: var(--pane-elevated, var(--surface));
-  box-shadow: var(--shadow-floating, var(--e1));
+  box-shadow: 0 4px 16px -6px rgba(41, 53, 83, 0.14), 0 1px 2px rgba(41, 53, 83, 0.05);
   font-family: var(--font);
   display: grid;
   gap: 8px;
+}
+:root[data-theme="dark"] .diff-comment-card {
+  box-shadow: var(--shadow-floating, var(--e1));
 }
 
 .diff-comment-head {
@@ -653,10 +665,13 @@
   padding: 8px 10px;
   border: 1px solid var(--border, var(--line-2));
   border-radius: 6px;
-  background: var(--surface-subtle, var(--surface-2));
+  background: var(--surface);
   color: var(--ink);
   font-size: 12.5px;
   resize: vertical;
+}
+:root[data-theme="dark"] .diff-comment-card textarea {
+  background: var(--surface-subtle, var(--surface-2));
 }
 
 .diff-comment-actions {
@@ -669,10 +684,13 @@
 .diff-notes-tray {
   flex: none;
   border-top: 1px solid var(--border, var(--line-2));
-  background: var(--pane-elevated, var(--surface));
+  background: var(--surface-subtle, var(--surface-2));
   padding: 8px 12px;
   display: grid;
   gap: 8px;
+}
+:root[data-theme="dark"] .diff-notes-tray {
+  background: var(--pane-elevated, var(--surface));
 }
 
 .diff-notes-head {
@@ -696,12 +714,17 @@
   align-items: center;
   gap: 6px;
   padding: 4px 8px;
-  border: 1px solid var(--border, var(--line));
+  border: 1px solid var(--border, var(--line-2));
   border-radius: 6px;
-  background: var(--surface-subtle, var(--surface-2));
+  background: var(--pane-elevated, var(--surface));
+  box-shadow: 0 1px 2px rgba(41, 53, 83, 0.04);
   font-size: 11.5px;
   max-width: 280px;
   flex: none;
+}
+:root[data-theme="dark"] .diff-note-pill {
+  background: var(--surface-subtle, var(--surface-2));
+  box-shadow: none;
 }
 
 .diff-note-pill span {
@@ -809,11 +832,12 @@
   min-height: 0;
   overflow: auto;
   padding: 12px 14px;
-  background: #0b0e14;
-  color: #e4e8f1;
+  background: var(--code-bg, #f4f7fb);
+  color: var(--ink, #293553);
+  box-shadow: inset 0 1px 0 rgba(41, 53, 83, 0.04);
   font-family: var(--mono);
   font-size: 12.5px;
-  line-height: 1.55;
+  line-height: 1.58;
   white-space: pre-wrap;
   word-break: break-word;
 }
@@ -823,14 +847,14 @@
   align-items: center;
   gap: 8px;
   padding: 8px 12px;
-  border-top: 1px solid rgba(255, 255, 255, 0.08);
-  background: #0f131c;
-  color: #e4e8f1;
+  border-top: 1px solid var(--line-2);
+  background: var(--surface, #ffffff);
+  color: var(--ink, #293553);
   flex: none;
 }
 
 .term-prompt-glyph {
-  color: #38bdf8;
+  color: var(--unread, #2563eb);
   font-family: var(--mono);
   font-weight: 700;
 }
@@ -843,10 +867,30 @@
   padding: 0 4px;
   border: 0;
   background: transparent;
-  color: #f8fafc;
+  color: var(--ink, #293553);
   font-family: var(--mono);
   font-size: 12.5px;
   outline: none;
+}
+
+:root[data-theme="dark"] .term-viewport {
+  background: #0b0e14;
+  color: #e4e8f1;
+  box-shadow: none;
+}
+
+:root[data-theme="dark"] .term-input-bar {
+  border-top-color: rgba(255, 255, 255, 0.08);
+  background: #0f131c;
+  color: #e4e8f1;
+}
+
+:root[data-theme="dark"] .term-prompt-glyph {
+  color: #38bdf8;
+}
+
+:root[data-theme="dark"] .term-input-bar input {
+  color: #f8fafc;
 }
 
 /* ==================== Preview Pane ==================== */
@@ -1005,9 +1049,14 @@
   display: grid;
   gap: 2px;
   padding: 10px 12px;
-  border: 1px solid var(--border, var(--line));
+  border: 1px solid var(--border, var(--line-2));
   border-radius: var(--radius-card, 8px);
   background: var(--pane-elevated, var(--surface));
+  box-shadow: 0 1px 2px rgba(41, 53, 83, 0.04);
+}
+:root[data-theme="dark"] .arena-kpi {
+  border-color: var(--border, var(--line));
+  box-shadow: none;
 }
 
 .arena-kpi small {
@@ -1032,10 +1081,16 @@
   display: grid;
   gap: 6px;
   padding: 10px 12px;
-  border: 1px solid var(--border, var(--line));
+  border: 1px solid var(--border, var(--line-2));
   border-left: 3px solid var(--lab-accent, var(--ai-accent, var(--ink)));
   border-radius: var(--radius-card, 8px);
   background: var(--pane-elevated, var(--surface));
+  box-shadow: 0 1px 2px rgba(41, 53, 83, 0.045);
+}
+:root[data-theme="dark"] .arena-lab-card {
+  border-color: var(--border, var(--line));
+  border-left-color: var(--lab-accent, var(--ai-accent, var(--ink)));
+  box-shadow: none;
 }
 
 .arena-lab-head {
@@ -1070,11 +1125,17 @@
   display: grid;
   gap: 6px;
   padding: 10px 12px;
-  border: 1px solid var(--border, var(--line));
+  border: 1px solid var(--border, var(--line-2));
   border-top: 2px solid var(--ink-s, var(--ai-accent));
   border-radius: var(--radius-card, 8px);
   background: var(--pane-elevated, var(--surface));
+  box-shadow: 0 1px 2px rgba(41, 53, 83, 0.045);
   font-size: 12px;
+}
+:root[data-theme="dark"] .arena-seat-card {
+  border-color: var(--border, var(--line));
+  border-top-color: var(--ink-s, var(--ai-accent));
+  box-shadow: none;
 }
 
 .arena-seat-card pre {
@@ -1398,11 +1459,18 @@
   gap: 5px;
   height: 22px;
   padding: 0 8px;
-  border: 1px solid var(--border, var(--line));
+  border: 1px solid var(--border, var(--line-2));
   border-radius: 999px;
   background: var(--pane-elevated, var(--surface));
+  box-shadow: 0 1px 2px rgba(41, 53, 83, 0.035);
   font-size: 11px;
+  font-weight: 500;
+  color: var(--ink);
+}
+:root[data-theme="dark"] .welcome-lab-pill {
+  border-color: var(--border, var(--line));
   color: var(--ink-muted, var(--ink-2));
+  box-shadow: none;
 }
 
 .welcome-lab-dot {
@@ -1438,18 +1506,24 @@
   min-height: 0;
   height: auto;
   padding: 9px 11px;
-  border: 1px solid var(--border, var(--line));
+  border: 1px solid var(--border, var(--line-2));
   border-radius: var(--radius-card, 8px);
   background: var(--pane-elevated, var(--surface));
+  box-shadow: 0 1px 2px rgba(41, 53, 83, 0.045);
   color: var(--ink);
   text-align: left;
   cursor: pointer;
-  transition: border-color 140ms ease, transform 140ms ease, background-color 140ms ease;
+  transition: border-color 140ms ease, transform 140ms ease, background-color 140ms ease, box-shadow 140ms ease;
+}
+:root[data-theme="dark"] .welcome-mission-card {
+  border-color: var(--border, var(--line));
+  box-shadow: none;
 }
 
 .welcome-mission-card:hover {
   border-color: var(--border-strong, var(--line-3));
   background: var(--surface-subtle, var(--surface-2));
+  box-shadow: 0 6px 18px -10px rgba(41, 53, 83, 0.22);
   transform: translateY(-1px);
 }
 
@@ -1457,18 +1531,23 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 6px;
+  gap: 4px;
   width: 100%;
-  font-size: 12.5px;
+  font-size: 12px;
   font-weight: 600;
 }
 
 .welcome-mission-tag {
+  padding: 1px 5px;
+  border: 1px solid color-mix(in srgb, var(--ai-accent, #7c3aed) 22%, transparent);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--ai-accent, #7c3aed) 8%, var(--surface));
   font-family: var(--mono);
   font-size: 10px;
-  font-weight: 500;
+  font-weight: 600;
   color: var(--ai-accent, var(--ink-muted));
   white-space: nowrap;
+  flex: none;
 }
 
 .welcome-mission-card small {
