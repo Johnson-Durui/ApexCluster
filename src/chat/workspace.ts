@@ -17,18 +17,12 @@ import {
 import path from 'node:path';
 import { PROJECT_OUTPUT_DIRECTORY } from '../artifacts/project-output.js';
 import { buildWorkspaceDiff, type WorkspaceDiffReport } from './changes.js';
+import { sameName, sensitivePath, unsafeWindowsSegment } from './private-paths.js';
 
 const REPARSE_POINT = 0x400;
 const MAX_FILES = 20_000;
 const MAX_FILE_BYTES = 16 * 1024 * 1024;
-const SENSITIVE = new Set([
-  '.env', '.git', '.ssh', '.aws', '.azure', '.claude', '.codex', '.docker', '.gnupg', '.kube', '.terraform.d',
-  '.npmrc', '.pypirc', '.netrc', '.git-credentials',
-  'credentials.json', 'secrets.json', 'auth.json', 'id_rsa', 'id_dsa', 'id_ecdsa', 'id_ed25519',
-]);
 const SKIP_COPY = new Set(['node_modules', 'dist', 'build', '.cache', '__pycache__']);
-const WINDOWS_INVALID_SEGMENT = /[<>:"|?*\u0000-\u001f\u007f]/u;
-const WINDOWS_RESERVED_DEVICE = /^(?:con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])(?:\..*)?$/iu;
 
 export interface WorkspaceGrant {
   id: string;
@@ -236,17 +230,6 @@ function sameWorkspacePath(left: string, right: string): boolean {
     : normalizedLeft === normalizedRight;
 }
 
-function sensitiveSegment(segment: string): boolean {
-  const lower = segment.toLowerCase();
-  return SENSITIVE.has(lower) || lower.startsWith('.env.');
-}
-
-function sensitivePath(segments: string[]): boolean {
-  const lower = segments.map(segment => segment.toLowerCase());
-  return lower.some(sensitiveSegment) || lower.some((segment, index) =>
-    segment === '.config' && ['gcloud', 'gh'].includes(lower[index + 1] ?? ''));
-}
-
 /** A rejected path has performed no file operation and can be corrected by the caller. */
 export class WorkspacePathError extends Error {
   constructor(message: string) { super(message); this.name = 'WorkspacePathError'; }
@@ -257,10 +240,8 @@ export class WorkspaceFileMissingError extends Error {
 }
 
 function assertSafeWindowsSegment(segment: string): void {
-  if (!segment || segment === '.' || segment === '..') throw new WorkspacePathError('文件路径包含不安全的路径段。');
-  if (/[ .]$/u.test(segment)) throw new WorkspacePathError('Windows 路径段不能以空格或句点结尾。');
-  if (WINDOWS_INVALID_SEGMENT.test(segment)) throw new WorkspacePathError('Windows 路径段包含控制字符、通配符、备用数据流或其他非法字符。');
-  if (WINDOWS_RESERVED_DEVICE.test(segment)) throw new WorkspacePathError('Windows 路径段不能使用保留设备名。');
+  const reason = unsafeWindowsSegment(segment);
+  if (reason) throw new WorkspacePathError(reason);
 }
 
 function absoluteSegments(absolute: string): string[] {
@@ -311,6 +292,12 @@ function resolveSafe(root: string, relative: string, allowMissingLeaf = false): 
     if (info.isFile() && info.nlink > 1) throw new Error(`文件路径包含硬链接：${relative}`);
     const actual = realpathSync.native(cursor);
     if (!inside(actual, root)) throw new Error(`文件实际路径越过授权目录：${relative}`);
+    const name = path.basename(actual);
+    if (!sameName(name, parts[index]!)) {
+      // 短文件名（ENV~1）之类的别名：先按真实名字过一遍名单，再请调用方写真实名字。
+      const real = safeRelative([...parts.slice(0, index), name].join('/'));
+      throw new WorkspacePathError(`文件路径用了别名，请写真实名字：${real.replaceAll('\\', '/')}`);
+    }
   }
   return candidate;
 }

@@ -1,8 +1,9 @@
 import { createHash } from 'node:crypto';
-import { copyFileSync, existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
+import { constants, copyFileSync, existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { GitError, gitText, openRepository, runGit, type GitCommand } from '../adapters/git.js';
 import { filterNotice } from './git-diff.js';
+import { locatePlain } from './private-paths.js';
 import type { WorkspaceGrant, WorkspaceRegistry } from './workspace.js';
 
 export interface WorktreeEntry {
@@ -38,7 +39,6 @@ export interface DetectedWorkspaceConfig {
 
 const SLUG_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 const BRANCH_RE = /^[A-Za-z0-9][A-Za-z0-9._/-]{0,127}$/;
-const SENSITIVE_INCLUDE = new Set(['.git', '.ssh', '.aws', '.azure', '.gnupg', '.kube', 'id_rsa', 'id_ed25519']);
 
 function normalizeKey(value: string): string {
   const normalized = path.normalize(value);
@@ -246,25 +246,30 @@ export function detectWorkspaceConfigs(rootPath: string): DetectedWorkspaceConfi
   return detected;
 }
 
-function safeCopyIncludeFiles(sourceRoot: string, destRoot: string, includePatterns: readonly string[]): string[] {
+/** 清单来自仓库里的 apex.yaml：只复制其中的普通文件，密钥之类的一律不复制，并说明原因。 */
+function copyIncludedFiles(sourceRoot: string, destRoot: string, include: readonly string[]): { imported: string[]; refused: string[] } {
   const imported: string[] = [];
-  for (const item of includePatterns) {
-    const rel = item.replaceAll('\\', '/').replace(/^\.\//, '').trim();
-    if (!rel || path.isAbsolute(rel) || rel.includes('..') || rel.includes('*')) continue;
-    const segments = rel.split('/');
-    if (segments.some((s) => !s || s === '.' || s === '..' || SENSITIVE_INCLUDE.has(s.toLowerCase()))) continue;
-    const src = path.resolve(sourceRoot, rel);
-    const dst = path.resolve(destRoot, rel);
-    if (!src.startsWith(sourceRoot + path.sep) || !dst.startsWith(destRoot + path.sep)) continue;
-    if (!existsSync(src)) continue;
-    const info = lstatSync(src);
-    if (!info.isFile() || info.isSymbolicLink() || info.size > 2 * 1024 * 1024) continue;
-    if (existsSync(dst)) continue;
-    mkdirSync(path.dirname(dst), { recursive: true });
-    copyFileSync(src, dst);
-    imported.push(rel);
+  const refused: string[] = [];
+  for (const item of new Set(include.map((value) => value.replaceAll('\\', '/').replace(/^\.\//, '').trim()))) {
+    if (!item || !existsSync(path.join(sourceRoot, item)) || existsSync(path.join(destRoot, item))) continue;
+    try {
+      const info = statSync(locatePlain(sourceRoot, item));
+      if (!info.isFile()) throw new Error('只复制文件，不复制文件夹');
+      if (info.size > 2 * 1024 * 1024) throw new Error('文件超过 2 MB');
+      let folder = destRoot;
+      for (const part of item.split('/').slice(0, -1)) {
+        folder = path.join(folder, part);
+        if (!existsSync(folder)) mkdirSync(folder);
+        // 新工作树的内容由仓库决定，里面的文件夹可能是通往别处的链接。
+        if (!lstatSync(folder).isDirectory()) throw new Error('目标文件夹是链接');
+      }
+      copyFileSync(path.join(sourceRoot, item), path.join(destRoot, item), constants.COPYFILE_EXCL);
+      imported.push(item);
+    } catch (error) {
+      refused.push(`${item}（${(error as Error).message}）`);
+    }
   }
-  return imported;
+  return { imported, refused };
 }
 
 /** 只用本机已有的内容填充 Git LFS 文件：下载要联网，而传输程序可以由仓库指定。返回还缺多少个。 */
@@ -326,9 +331,7 @@ export async function createWorktree(
   const missingLargeFiles = await fillLargeFiles(git, destPath);
 
   const actualDest = realpathSync.native(destPath);
-  const configs = detectWorkspaceConfigs(repoRoot);
-  const includePaths = configs.flatMap((c) => c.include);
-  const setupImported = safeCopyIncludeFiles(repoRoot, actualDest, includePaths);
+  const included = copyIncludedFiles(repoRoot, actualDest, detectWorkspaceConfigs(repoRoot).flatMap((c) => c.include));
   const ws = registry.assert(workspaceId);
   const granted = registry.grantLocalDirectory(actualDest, `${ws.name} (${branch})`);
   const refreshed = await listWorktrees(registry, workspaceId);
@@ -345,10 +348,11 @@ export async function createWorktree(
   };
   const notices = [
     ...(existing ? [`分支 ${branch} 早已存在，这个工作树打开的是它原来的内容。`] : []),
+    ...(included.refused.length ? [`以下文件列在 include 里，但没有复制到新工作树：${included.refused.join('、')}。需要时请自己复制。`] : []),
     ...(missingLargeFiles ? [`有 ${missingLargeFiles} 个大文件（Git LFS）还没有下载到这台电脑，工作树里只是占位文件。需要它们时，请在该目录运行 git lfs pull。`] : []),
     ...filterNotice(git.skippedFilters),
   ];
-  return { worktree: entry, workspace: granted, setupImported, ...(notices.length ? { notices } : {}) };
+  return { worktree: entry, workspace: granted, setupImported: included.imported, ...(notices.length ? { notices } : {}) };
 }
 
 export async function removeWorktree(

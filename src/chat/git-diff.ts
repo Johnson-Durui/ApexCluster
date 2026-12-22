@@ -1,6 +1,7 @@
-import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
+import { existsSync, lstatSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { gitText, openRepository, runGit } from '../adapters/git.js';
+import { locatePlain, sensitivePath } from './private-paths.js';
 import type { WorkspaceRegistry } from './workspace.js';
 
 export type GitFileStatusCode = 'M' | 'A' | 'D' | 'R' | '?';
@@ -65,11 +66,6 @@ export interface ReviewNoteInput {
 }
 
 const SKIP_DIRS = new Set(['.git', 'node_modules', 'dist', 'build', '.cache', '__pycache__', '.next', '.vite']);
-const SENSITIVE_NAMES = new Set([
-  '.env', '.git', '.ssh', '.aws', '.azure', '.claude', '.codex', '.docker', '.gnupg', '.kube', '.terraform.d',
-  '.npmrc', '.pypirc', '.netrc', '.git-credentials',
-  'credentials.json', 'secrets.json', 'auth.json', 'id_rsa', 'id_dsa', 'id_ecdsa', 'id_ed25519',
-]);
 const MAX_READ_BYTES = 128 * 1024;
 const MAX_DIFF_LINES_PER_FILE = 1_500;
 const MAX_DIFF_FILES = 60;
@@ -89,9 +85,7 @@ export function languageForPath(filePath: string): string {
 }
 
 function isSensitiveRelPath(relPath: string): boolean {
-  const parts = relPath.replaceAll('\\', '/').split('/').filter(Boolean).map((p) => p.toLowerCase());
-  return parts.some((p) => SENSITIVE_NAMES.has(p) || p.startsWith('.env.'))
-    || parts.some((p, i) => p === '.config' && ['gcloud', 'gh'].includes(parts[i + 1] ?? ''));
+  return sensitivePath(relPath.replaceAll('\\', '/').split('/'));
 }
 
 function isInsideRoot(candidate: string, root: string): boolean {
@@ -315,23 +309,17 @@ export function listWorkspaceDirectory(
   workspaceId: string,
   dir?: string,
 ): { dir: string; entries: WorkspaceDirEntry[] } {
-  const ws = registry.assert(workspaceId);
-  const root = realpathSync.native(ws.path);
-  const relDir = (dir ?? '').trim().replaceAll('\\', '/').replace(/^\/+|\/+$/g, '');
-  if (relDir && (path.isAbsolute(relDir) || relDir.split('/').some((s) => s === '.' || s === '..') || isSensitiveRelPath(relDir))) {
-    throw new Error('目录路径不合法或受保护');
-  }
-  const target = relDir ? path.resolve(root, relDir) : root;
-  if (!isInsideRoot(target, root) || !existsSync(target)) throw new Error('目录不存在');
-  const targetReal = realpathSync.native(target);
-  if (!isInsideRoot(targetReal, root) || !statSync(targetReal).isDirectory()) throw new Error('目标不是合法目录');
+  const root = registry.assert(workspaceId).path;
+  const relDir = (dir ?? '').replaceAll('\\', '/').replace(/^\/+|\/+$/g, '');
+  const target = relDir ? locatePlain(root, relDir) : root;
+  if (!statSync(target).isDirectory()) throw new Error('目标不是合法目录');
 
   const entries: WorkspaceDirEntry[] = [];
-  for (const item of readdirSync(targetReal, { withFileTypes: true })) {
+  for (const item of readdirSync(target, { withFileTypes: true })) {
     if (SKIP_DIRS.has(item.name)) continue;
     const rel = relDir ? `${relDir}/${item.name}` : item.name;
     if (isSensitiveRelPath(rel)) continue;
-    const full = path.join(targetReal, item.name);
+    const full = path.join(target, item.name);
     let info;
     try { info = lstatSync(full); } catch { continue; }
     if (info.isSymbolicLink()) continue;
@@ -351,20 +339,11 @@ export function readWorkspaceTextFile(
   workspaceId: string,
   filePath: string,
 ): { path: string; content: string; truncated: boolean; language: string } {
-  const ws = registry.assert(workspaceId);
-  const root = realpathSync.native(ws.path);
-  const rel = filePath.trim().replaceAll('\\', '/').replace(/^\/+/, '');
-  if (!rel || path.isAbsolute(rel) || rel.split('/').some((s) => !s || s === '.' || s === '..') || isSensitiveRelPath(rel)) {
-    throw new Error('文件路径不合法或受保护');
-  }
-  const full = path.resolve(root, rel);
-  if (!isInsideRoot(full, root) || !existsSync(full)) throw new Error('文件不存在');
-  const info = lstatSync(full);
-  if (!info.isFile() || info.isSymbolicLink()) throw new Error('只允许读取普通文件');
-  const actual = realpathSync.native(full);
-  if (!isInsideRoot(actual, root)) throw new Error('文件越出工作区边界');
+  const rel = filePath.replaceAll('\\', '/').replace(/^\/+/, '');
+  const full = locatePlain(registry.assert(workspaceId).path, rel);
+  if (!statSync(full).isFile()) throw new Error('只允许读取普通文件');
 
-  const buf = readFileSync(actual);
+  const buf = readFileSync(full);
   const sample = buf.subarray(0, Math.min(buf.length, 8192));
   if (sample.includes(0)) throw new Error('二进制文件不支持文本预览');
   const truncated = buf.length > MAX_READ_BYTES;
