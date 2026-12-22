@@ -13,7 +13,9 @@ services:
     ports:
       - "127.0.0.1:${GROKBOT_PORT:-18782}:18782"
     environment:
+      # Inside the container the service has to listen on every address; the port above is published on this machine only.
       GROKBOT_HOST: "0.0.0.0"
+      BOT_ALLOW_REMOTE: "1"
       GROKBOT_PORT: "18782"
       GROKBOT_MODEL: "${GROKBOT_MODEL:-grok-4.7}"
       GROKBOT_UPSTREAM_URL: "${GROKBOT_UPSTREAM_URL:-https://api.x.ai/v1}"
@@ -51,7 +53,9 @@ services:
     ports:
       - "127.0.0.1:${MUSE_PORT:-18783}:18783"
     environment:
+      # Inside the container the service has to listen on every address; the port above is published on this machine only.
       MUSE_HOST: "0.0.0.0"
+      BOT_ALLOW_REMOTE: "1"
       MUSE_PORT: "18783"
       MUSE_MODEL: "${MUSE_MODEL:-muse-spark-1.3}"
       MUSE_UPSTREAM_URL: "${MUSE_UPSTREAM_URL:-https://api.meta.ai/v1}"

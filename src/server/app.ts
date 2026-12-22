@@ -347,6 +347,10 @@ export function createApp(deps: AppDeps) {
   });
 
   // ------------------------------------------------------------ 静态页面
+  const decodePath = (urlPath: string) => {
+    try { return decodeURIComponent(urlPath); }
+    catch { throw new HttpError(400, '网址里的 % 编码不完整'); }
+  };
   const serveStatic = (urlPath: string, res: ServerResponse) => {
     const root = path.resolve(deps.staticDir);
     const index = path.join(root, 'index.html');
@@ -355,7 +359,7 @@ export function createApp(deps: AppDeps) {
       res.end(PLACEHOLDER);
       return;
     }
-    const rel = decodeURIComponent(urlPath).replace(/^\/+/, '');
+    const rel = decodePath(urlPath).replace(/^\/+/, '');
     let file = path.resolve(root, rel || 'index.html');
     if (!file.startsWith(root + path.sep) && file !== root) file = index;
     if (!existsSync(file) || statSync(file).isDirectory()) file = index; // 单页应用回退
@@ -366,7 +370,9 @@ export function createApp(deps: AppDeps) {
 
   return async (req: IncomingMessage, res: ServerResponse) => {
     try {
-      const url = new URL(req.url ?? '/', 'http://localhost');
+      // “//x”“/\x” 会被 URL 当成主机名：抛错，或把路径读成别的东西。后面几层都会再解析同一个地址，所以在入口统一拒绝。
+      if (!/^\/(?![/\\])/.test(req.url ?? '')) return send(res, 400, { error: '请求地址无效：应以一个 / 开头' });
+      const url = new URL(req.url!, 'http://localhost');
       const method = (req.method ?? 'GET').toUpperCase();
       if (url.pathname.startsWith('/internal/chat-tools/') && deps.chatHttp) {
         if (await deps.chatHttp(req, res)) return;
