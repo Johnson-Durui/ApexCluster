@@ -7,7 +7,8 @@ import type { CommandSpec, RunnerResult } from './runner.js';
 import type { CommandRunner, RunnerCommandInfo } from './runner-contract.js';
 import type { AgentTask, ChatRecord, Invocation, ToolDefinition, ToolReply } from './types.js';
 import { chatRoster, taskSeat } from './roster.js';
-import { WorkspaceFileMissingError, WorkspaceRegistry, type IntegrationResult, type WorkspaceChanges, type WorkspaceSnapshot } from './workspace.js';
+import { FILE_CHANGE_TOOLS, fileChangeDefinitions, parseFileChange } from './file-changes.js';
+import { untrackedFolder, WorkspaceFileMissingError, WorkspaceRegistry, type IntegrationResult, type WorkspaceChanges, type WorkspaceSnapshot } from './workspace.js';
 import type { ExecResult, ExecWorkspace } from '../exec/types.js';
 import type {
   ManagedPipelineFile,
@@ -89,13 +90,13 @@ const objectSchema = (properties: Record<string, unknown>, required: string[] = 
 const stringSchema = { type: 'string' };
 
 const definitions: ToolDefinition[] = [
-  { name: 'file_list', description: '列出已授权工作区或当前独立副本中的文件；根目录请省略 path，禁止使用 . 或 .. 路径段。', inputSchema: objectSchema({ path: stringSchema }) },
+  { name: 'file_list', description: '列出已授权工作区或当前独立副本中的文件，包括各级子文件夹里的；看整个项目时省略 path，path 里不能有 ..。', inputSchema: objectSchema({ path: stringSchema }) },
   { name: 'file_read', description: '分页读取已授权工作区或当前独立副本中的文本文件；返回 next 与内容哈希。', inputSchema: objectSchema({ path: stringSchema, offset: { type: 'integer', minimum: 0 }, maxChars: { type: 'integer', minimum: 1, maximum: 4000 } }, ['path']) },
   { name: 'file_search', description: '在已授权工作区或当前独立副本中搜索文字。', inputSchema: objectSchema({ query: stringSchema }, ['query']) },
-  { name: 'file_write', description: '按预期哈希写文件。Sol 写原工作区；Grok edit 只写独立副本。', inputSchema: objectSchema({ path: stringSchema, text: stringSchema, expectedHash: { type: ['string', 'null'] } }, ['path', 'text', 'expectedHash']) },
+  ...fileChangeDefinitions,
   { name: 'workspace_changes', description: '读取程序计算的文件变化；Sol 可按 taskId 查看同一聊天中的 Grok 编辑结果。', inputSchema: objectSchema({ taskId: stringSchema }) },
   { name: 'test_submit', description: '登记结构化测试请求并结束本调用段。模型退出确认后，宿主才在派生测试副本中执行；平台和程序路径从 task_state 的 testCommands 选择。', inputSchema: objectSchema({ executable: stringSchema, args: { type: 'array', items: stringSchema, maxItems: 64 }, cwd: stringSchema, env: { type: 'object' }, timeoutMs: { type: 'integer', minimum: 1, maximum: 1_800_000 }, platform: { type: 'string', enum: ['windows', 'linux'] } }, ['executable', 'args']) },
-  { name: 'integrate_edit', description: 'Sol 集成同一聊天中已安全退出、真实测试通过的 Grok 编辑快照。', inputSchema: objectSchema({ taskId: stringSchema, allowedFiles: { type: 'array', items: stringSchema, maxItems: 200 } }, ['taskId', 'allowedFiles']) },
+  { name: 'integrate_edit', description: 'Sol 集成同一聊天中已安全退出、真实测试通过的 Grok 编辑快照。allowedFiles 须列出全部改动过的文件，包括新建和删除的；改名算一次删除和一次新建。', inputSchema: objectSchema({ taskId: stringSchema, allowedFiles: { type: 'array', items: stringSchema, maxItems: 200 } }, ['taskId', 'allowedFiles']) },
 ];
 
 const pathInput = z.string().min(1).max(2_000);
@@ -181,7 +182,7 @@ export class WorkspaceGateway implements PipelineWorkspaceHost {
       return { file, target, current, unchanged: false };
     });
     for (const { file, target, current, unchanged } of prepared) {
-      if (!unchanged) this.registry.writeManagedFile(task.workspaceId, target, file.text, current);
+      if (!unchanged) this.registry.write(task.workspaceId, target, file.text, current);
     }
   }
 
@@ -266,34 +267,35 @@ export class WorkspaceGateway implements PipelineWorkspaceHost {
       throw new Error('集成清单未覆盖候选的全部改动');
     }
     if (snapshot.kind === 'baseline') {
-      const candidatePaths = [...changes.modified, ...changes.created];
-      const drifted = candidatePaths.filter(item => this.registry.fileHash(candidate.workspaceId, item) !== snapshot.files[item]);
-      const restoredDeletes = changes.deleted.filter(item => this.registry.fileHash(candidate.workspaceId, item) !== null);
-      if (drifted.length || restoredDeletes.length) {
-        throw new Error(`Sol 候选冻结后声明路径已漂移：${[...drifted, ...restoredDeletes].join(', ')}`);
-      }
-      return { journalId: `main-${snapshot.id}`, changed: [...changes.modified, ...changes.created], created: [...changes.created] };
+      const drifted = this.driftedPaths(snapshot, changes);
+      if (drifted.length) throw new Error(`Sol 候选冻结后声明路径已漂移：${drifted.join(', ')}`);
+      return { journalId: `main-${snapshot.id}`, changed: [...changes.modified, ...changes.created], created: [...changes.created], deleted: [...changes.deleted] };
     }
     if (snapshot.kind !== 'edit' || snapshot.sourceSnapshotId !== baseline.id || !this.canIntegrate(chat, task)) {
       throw new Error('只有 Sol 可集成由基线派生的 Opus 编辑候选');
     }
     const alreadyApplied = this.registry.findAppliedIntegration(candidate.workspaceId, baseline.id, snapshot.id);
     if (alreadyApplied) {
-      const touched = [...changes.modified, ...changes.created];
-      const drifted = touched.filter(item => this.registry.fileHash(candidate.workspaceId, item) !== snapshot.files[item]);
-      const restoredDeletes = changes.deleted.filter(item => this.registry.fileHash(candidate.workspaceId, item) !== null);
-      if (drifted.length || restoredDeletes.length) {
-        throw new Error(`已集成候选的声明路径后来发生漂移：${[...drifted, ...restoredDeletes].join(', ')}`);
-      }
+      const drifted = this.driftedPaths(snapshot, changes);
+      if (drifted.length) throw new Error(`已集成候选的声明路径后来发生漂移：${drifted.join(', ')}`);
     }
     const integration = this.registry.integrateEdit(candidate.workspaceId, baseline, snapshot, paths);
-    if ((integration.changed.length || integration.created.length) && !alreadyApplied) {
+    if ((integration.changed.length || integration.deleted.length) && !alreadyApplied) {
       const revisions = chat.sourceRevisions ??= {};
       const revision = (revisions[task.turnId] ?? 0) + 1;
       revisions[task.turnId] = revision;
       this.sourceChanges.push({ chatId: chat.id, turnId: task.turnId, taskId: task.id, revision, kind: 'sol_integrate' });
     }
     return integration;
+  }
+
+  /** The changed paths of a candidate that no longer look in the project the way the candidate left them. */
+  private driftedPaths(snapshot: WorkspaceSnapshot, changes: WorkspaceChanges): string[] {
+    const current = (file: string) => this.registry.fileHash(snapshot.workspaceId, file);
+    // On Windows a file that was only renamed from button.tsx to Button.tsx still answers to its old name.
+    const names = new Set(changes.created.map(file => file.toLowerCase()));
+    return [...[...changes.modified, ...changes.created].filter(file => current(file) !== snapshot.files[file]),
+      ...changes.deleted.filter(file => current(file) !== null && !names.has(file.toLowerCase()))];
   }
 
   prepareVerification(chat: ChatRecord, task: AgentTask): ExecWorkspace {
@@ -426,7 +428,7 @@ export class WorkspaceGateway implements PipelineWorkspaceHost {
     }
     if (!changes.created.length && !changes.modified.length && !changes.deleted.length) return undefined;
     const edited = this.registry.freezeExecEdit(lease.copy, lease.source);
-    const integration = this.registry.integrateEdit(state.workspaceId, lease.source, edited, [...changes.created, ...changes.modified]);
+    const integration = this.registry.integrateEdit(state.workspaceId, lease.source, edited, [...changes.created, ...changes.modified, ...changes.deleted]);
     this.recordSourceChange(identity, 'sol_write');
     return integration;
   }
@@ -499,29 +501,30 @@ export class WorkspaceGateway implements PipelineWorkspaceHost {
       const results = view ? this.registry.snapshotSearch(view, query) : this.registry.search(task.workspaceId!, query);
       return jsonReply(identity.chat.pipeline ? results.filter(result => !this.isPipelineMetadata(result.path)) : results);
     }
-    if (name === 'file_write') {
-      const input = z.object({ path: pathInput, text: z.string().max(2_000_000), expectedHash: z.string().regex(/^[0-9a-f]{64}$/i).nullable() }).strict().parse(raw);
-      if (identity.chat.pipeline && this.isPipelineMetadata(input.path)) throw new Error('.agent 是程序受管目录，模型工具不能直接写入');
+    if (FILE_CHANGE_TOOLS.has(name)) {
+      const change = parseFileChange(name, raw);
+      const paths = change.kind === 'rename' ? [change.path, change.newPath] : [change.path];
       const milestonePaths = this.milestonePaths(task);
-      if (milestonePaths && !this.pathAllowed(input.path, milestonePaths)) throw new Error(`里程碑写入越出声明路径：${input.path}`);
-      if (this.canWriteIsolated(identity.chat, task)) {
+      for (const file of paths) {
+        if (chat.pipeline && this.isPipelineMetadata(file)) throw new Error('.agent 是程序受管目录，模型工具不能直接写入');
+        if (milestonePaths && !this.pathAllowed(file, milestonePaths)) throw new Error(`里程碑写入越出声明路径：${file}`);
+      }
+      const untracked = paths.map(untrackedFolder).find(Boolean);
+      if (this.canWriteIsolated(chat, task)) {
         const state = this.state(identity);
         if (state.integrated) throw new Error('已集成的编辑任务不能继续修改。');
-        const result = this.registry.snapshotWrite(state.working!, input.path, input.text, input.expectedHash);
+        if (untracked) throw new Error(`${untracked} 文件夹不参与版本比较，写在独立副本里的内容不会回到项目。请写到别的文件夹。`);
+        const result = this.registry.snapshotChangeFile(state.working!, change);
         // 新修改使此前冻结快照和测试证据失效，必须重新退出、冻结并测试。
         state.frozenEdit = undefined; state.exitConfirmed = false; state.tests = [];
         return jsonReply(result);
       }
-      if (this.canWriteMain(identity.chat, task)) {
-        if (demoEditor && !input.path.replaceAll('\\', '/').startsWith('demo/')) {
-          throw new Error('Demo 只能写入 demo/ 目录');
-        }
+      if (this.canWriteMain(chat, task)) {
+        if (demoEditor && paths.some(file => !file.replaceAll('\\', '/').startsWith('demo/'))) throw new Error('Demo 只能写入 demo/ 目录');
         this.state(identity);
-        const result = demoEditor
-          ? this.registry.writeManagedFile(task.workspaceId!, input.path, input.text, input.expectedHash)
-          : this.registry.write(task.workspaceId!, input.path, input.text, input.expectedHash);
-        if (result.created || result.hash !== input.expectedHash) this.recordSourceChange(identity, 'sol_write');
-        return jsonReply(result);
+        const result = this.registry.changeFile(task.workspaceId!, change);
+        if (result.hash !== change.expectedHash || change.kind === 'rename') this.recordSourceChange(identity, 'sol_write');
+        return jsonReply({ ...result, ...(untracked ? { note: `${untracked} 文件夹不参与版本比较，这次改动不会出现在改动清单里` } : {}) });
       }
       throw new Error('当前角色或任务模式没有文件写入权限。');
     }
@@ -565,7 +568,7 @@ export class WorkspaceGateway implements PipelineWorkspaceHost {
       if (!tests.length || tests.some((test) => !test.ok)) throw new Error('Grok 编辑没有真实通过的受控测试证据。');
       if (state.integrated) throw new Error('该编辑快照已经集成。');
       state.integrated = this.registry.integrateEdit(task.workspaceId!, state.baseline!, state.frozenEdit, input.allowedFiles);
-      if (state.integrated.changed.length || state.integrated.created.length) this.recordSourceChange(identity, 'sol_integrate');
+      if (state.integrated.changed.length || state.integrated.deleted.length) this.recordSourceChange(identity, 'sol_integrate');
       return jsonReply({ ...state.integrated, tests: state.tests });
     }
     throw new Error(`未知工作区工具：${name}`);

@@ -16,8 +16,9 @@ import { CHAT_LIMITS, terminalTask, type AgentTask, type ChatDriver, type ChatEv
 import { allowedDelegateSeats, canDelegateByWeight, chatRoster, CLI_ROSTER, freezeApiRoster, phaseSchema, resolvePool, resolveSeat, seatIdSchema, taskSeat, type ApiChatBinding, type PhaseId, type ResolvedSeat, type Roster } from './roster.js';
 import { buildApiTeamConfiguration, buildCliTeamConfiguration, synthesizeApiTeamRoster, synthesizeCliTeamRoster, type ChatTeamConfiguration, type ChatTeamInput } from './team.js';
 import { contextPolicy } from './window.js';
+import { FILE_CHANGE_TOOLS } from './file-changes.js';
 import { buildHandoff, immutableBlob } from './handoff.js';
-import { explainToolFailure, isRefusal, keepExplanation, recoveryKey, tidyToolInput } from './tool-feedback.js';
+import { explainToolFailure, isRefusal, keepExplanation, pageReply, recoveryKey, tidyToolInput } from './tool-feedback.js';
 import { apiBudgetPatch, estimateUsageUsd, parseApiRunSettings, reserveUsageUsd, type ApiRunSettings } from './api-run-settings.js';
 import { ModelThrottle } from './model-throttle.js';
 import { modelProviderFor } from '../providers/factory.js';
@@ -1391,7 +1392,6 @@ export class ChatRuntime {
           const candidate = this.options.pipelineWorkspace!.freezeMilestoneCandidate(chat, author);
           const issues = milestonePathIssues(definition.paths, candidate.changes);
           if (issues.length) { this.recordAuthorDrift(chat, author, issues); throw new Error(issues.join('；')); }
-          if (definition.owner === 'opus' && candidate.changes.deleted.length) throw new Error('Opus 集成要求保留既有文件；请把删除操作交给 Sol 并重新互签计划');
           if (Object.values(candidate.changes).every(paths => !paths.length)) throw new Error('未产生可评审改动');
           attempt.candidate = candidate;
           const subject = immutableBlob(this.store, chat.id, `milestone-${author.id}.json`, JSON.stringify(candidate));
@@ -1507,7 +1507,7 @@ export class ChatRuntime {
     if (!progress || !attempt?.candidate || !definition || definition.owner !== 'opus' || attempt.review?.outcome !== 'passed') {
       throw new HttpError(409, '仅能集成经过交叉评审的本轮 Opus 冻结候选');
     }
-    const changed = [...attempt.candidate.changes.created, ...attempt.candidate.changes.modified].sort();
+    const changed = Object.values(attempt.candidate.changes).flat().sort();
     if (JSON.stringify([...new Set(input.allowedFiles)].sort()) !== JSON.stringify(changed)) throw new HttpError(409, '集成路径须精确匹配评审过的候选改动');
     if (progress.status !== 'integrating' && !attempt.integration) throw new HttpError(409, '当前候选尚未进入集成阶段');
     this.requireStableMain(state);
@@ -2320,15 +2320,15 @@ export class ChatRuntime {
       if (!task.workspaceId) return false;
       if (!api) {
         if (cliRoster) {
-          if (tool.name === 'file_write') return task.mode === 'edit' && (can.writeMain || can.writeIsolated);
+          if (FILE_CHANGE_TOOLS.has(tool.name)) return task.mode === 'edit' && (can.writeMain || can.writeIsolated);
           if (tool.name === 'integrate_edit') return task.mode === 'edit' && can.integrate;
           if (tool.name === 'test_submit') return can.exec && task.mode !== 'read';
           return true;
         }
-        return !['file_write', 'integrate_edit'].includes(tool.name) || can.writeMain || (can.writeIsolated && task.mode === 'edit');
+        return !(FILE_CHANGE_TOOLS.has(tool.name) || tool.name === 'integrate_edit') || can.writeMain || (can.writeIsolated && task.mode === 'edit');
       }
       if (tool.name === 'test_submit') return !this.options.executor && can.exec && task.mode !== 'read' && Boolean(this.options.workspace?.commandInfo?.().length);
-      if (tool.name === 'file_write') return task.mode === 'edit' && (can.writeMain || can.writeIsolated);
+      if (FILE_CHANGE_TOOLS.has(tool.name)) return task.mode === 'edit' && (can.writeMain || can.writeIsolated);
       if (tool.name === 'integrate_edit') return task.mode === 'edit' && can.integrate;
       return true;
     });
@@ -2338,7 +2338,7 @@ export class ChatRuntime {
       .filter(t => t.name !== 'ask_user' || (can.askUser && task.role === this.rootRole(chat) && !task.parentTaskId && chat.pipeline?.gates.clarify !== 'auto'))
       .filter(t => t.name !== 'execution_read' || task.executionPolicyVersion === 1 || !!task.executionReviewOfTaskId)
       .filter(t => t.name !== 'execution_submit_review' || (can.acceptance && task.mode === 'verify' && !!task.executionReviewOfTaskId))
-      .filter(t => work !== 'implementation-sol' || !['file_write', 'exec', 'job_start', 'job_output', 'job_stop'].includes(t.name))
+      .filter(t => work !== 'implementation-sol' || !(FILE_CHANGE_TOOLS.has(t.name) || ['exec', 'job_start', 'job_output', 'job_stop'].includes(t.name)))
       .filter(t => t.name !== 'plan_update' || !work)
       .filter(t => t.name !== 'plan_update' || (!isExecutionReviewTask(chat, task) && chat.pipeline?.architectureTaskId !== task.id))
       .map(tool => tool.name === 'exec' && work === 'product-review' ? { ...tool,
@@ -2438,7 +2438,7 @@ export class ChatRuntime {
         reply.data = { result: reply.data ?? reply.text, files: produced };
         reply.text = JSON.stringify(reply.data); delete reply.files;
       }
-      const objectiveReceipt = ['file_read', 'file_search', 'file_list', 'file_write', 'integrate_edit', 'workspace_changes'].includes(name);
+      const objectiveReceipt = FILE_CHANGE_TOOLS.has(name) || ['file_read', 'file_search', 'file_list', 'integrate_edit', 'workspace_changes'].includes(name);
       const longReply = reply.text.length > CHAT_LIMITS.toolText;
       let toolBlob: ReturnType<ChatStore['putBlob']> | undefined;
       if (!['task_state', 'task_evidence', 'result_read', 'plan_read', 'plan_update', 'execution_read', 'execution_submit_review'].includes(name) ||
@@ -2447,7 +2447,7 @@ export class ChatRuntime {
         (chat.toolResults ??= []).push({ taskId: task.id, invocationId: invocation.id, name, toolNumber, provenance: objectiveReceipt ? 'workspace' : 'tool', ref: blob.relativePath, hash: blob.hash, bytes: blob.bytes });
         if (longReply) { reply.text = `${reply.text.slice(0, 3600)}\n完整结果引用：${blob.relativePath}`; reply.data = { ref: blob.relativePath }; }
       }
-      if (['file_read', 'file_search', 'file_list', 'file_write', 'integrate_edit', 'workspace_changes'].includes(name)) this.evidence(task, { name, data: reply.data ?? reply.text });
+      if (objectiveReceipt) this.evidence(task, { name, data: reply.data ?? reply.text });
       const candidate = reply[resultReadCandidate]; delete reply[resultReadCandidate]; let registered: ResultReadPage | undefined; let registeredDigest: string | undefined;
       let readPage: Record<string, unknown> | undefined;
       let bindRunnerEvidence: ((page: ResultReadPage) => void) | undefined;
@@ -2888,7 +2888,7 @@ export class ChatRuntime {
       const { metadata, bytes } = this.files.read(chat, input.fileId);
       if (!metadata.mime.startsWith('text/')) throw new HttpError(415, '该文件是二进制，请使用document_read或image_read');
       const text = bytes.toString('utf8'); const content = text.slice(input.offset, input.offset + 3500);
-      return json({ file: metadata, text: content, next: input.offset + content.length < text.length ? input.offset + content.length : null });
+      return pageReply({ file: metadata, text: content, next: input.offset + content.length < text.length ? input.offset + content.length : null }, input.offset);
     }
     if (name === 'session_file_write') {
       const input = z.object({ name: z.string().min(1).max(160), text: z.string().max(2_000_000) }).strict().parse(raw);
@@ -3291,18 +3291,22 @@ export class ChatRuntime {
       return this.options.capabilities.call(name, raw, { chat, task, invocation, toolCallId, signal: active.toolController.signal });
     }
     if (!this.options.workspace) throw new HttpError(503, '本地文件能力不可用');
-    if (name === 'file_write' && task.pipelineWork?.kind === 'milestone-author') {
-      const input = z.object({ path: z.string().min(1).max(2_000) }).passthrough().parse(raw);
-      const issues = milestonePathIssues(task.pipelineWork.paths, { created: [], modified: [input.path.replaceAll('\\', '/')], deleted: [] });
+    const changesFiles = FILE_CHANGE_TOOLS.has(name);
+    if (changesFiles && task.pipelineWork?.kind === 'milestone-author') {
+      const input = z.object({ path: z.string().min(1).max(2_000), newPath: z.string().min(1).max(2_000).optional() }).passthrough().parse(raw);
+      const paths = [input.path, ...(input.newPath ? [input.newPath] : [])].map(file => file.replaceAll('\\', '/'));
+      const issues = milestonePathIssues(task.pipelineWork.paths, { created: [], modified: paths, deleted: [] });
       if (issues.length) {
         this.recordAuthorDrift(chat, task, issues);
         return json({ ok: false, code: 'MILESTONE_PATH_DRIFT', issues, next: 'task_yield' });
       }
     }
-    if (['file_write', 'integrate_edit', 'test_submit'].includes(name)) { const issues = sourceCoverageIssues(chat, task, this.store); if (issues.length) throw new HttpError(409, `必保用户原文尚未核对：${issues.join('；')}`); }
+    if (changesFiles || ['integrate_edit', 'test_submit'].includes(name)) { const issues = sourceCoverageIssues(chat, task, this.store); if (issues.length) throw new HttpError(409, `必保用户原文尚未核对：${issues.join('；')}`); }
     const reply = await this.options.workspace.call(name, raw, { chat, task, invocation, signal: active.toolController.signal });
-    if (task.pipelineWork?.kind === 'milestone-author' && (name === 'file_write' || name === 'integrate_edit')) task.pipelineWork.started = true;
+    if (task.pipelineWork?.kind === 'milestone-author' && (changesFiles || name === 'integrate_edit')) task.pipelineWork.started = true;
     if (reply.stop === 'wait' && reply.ticketId) { const saved = this.wait(active, { type: 'tool', externalId: reply.ticketId, processStatus: 'registered' }); return { ...saved, ticketId: reply.ticketId }; }
+    const page = name === 'file_read' ? reply.data as { text?: string; next?: number | null } | undefined : undefined;
+    if (typeof page?.text === 'string' && page.next !== undefined) return pageReply({ ...page, text: page.text, next: page.next }, (raw as { offset?: number }).offset ?? 0);
     return reply;
   }
   private resultReadBaseline(chat: ChatRecord, task: AgentTask): { authority: string; sourceRevision: number | null } {
