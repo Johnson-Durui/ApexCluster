@@ -1,9 +1,12 @@
 import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
 import { createHmac, randomUUID } from 'node:crypto';
 import { mkdirSync, rmSync } from 'node:fs';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import path from 'node:path';
+import { createInterface } from 'node:readline';
 import test from 'node:test';
+import { fileURLToPath } from 'node:url';
 import { createChatHttp, NativeDirectorySelector, type VideoMediaControl } from '../src/chat/http.js';
 import { createApiChatBinding } from '../src/chat/api-driver.js';
 import { loadRoster, type ApiChatBinding } from '../src/chat/roster.js';
@@ -29,7 +32,7 @@ async function setup(invoke: (input: DriverInput) => ReturnType<ChatDriver['invo
   handler = createApp({ config: legacy.config, orchestrator: legacy.orch, bus: legacy.bus, token, staticDir: path.join(root, 'static'), chatHttp: createChatHttp({ runtime, registry, picker, bridgeToken, port, dataRoot: root, ...(mediaVideo ? { mediaVideo } : {}) }) });
   const base = `http://127.0.0.1:${port}`;
   const request = (url: string, method = 'GET', value?: unknown, headers: Record<string, string> = {}) => fetch(`${base}${url}`, { method, headers: { 'content-type': 'application/json', 'x-workbench-token': token, ...headers }, ...(value !== undefined ? { body: JSON.stringify(value) } : {}) });
-  return { root, registry, picker, runtime, request, bridgeToken, close: async () => { await runtime.shutdown(); server.closeAllConnections(); await new Promise<void>(resolve => server.close(() => resolve())); rmSync(root, { recursive: true, force: true }); } };
+  return { root, base, registry, picker, runtime, request, bridgeToken, close: async () => { await runtime.shutdown(); server.closeAllConnections(); await new Promise<void>(resolve => server.close(() => resolve())); rmSync(root, { recursive: true, force: true }); } };
 }
 test('chat HTTP preserves CSRF, validates input and keeps messages idempotent', async () => {
   const s = await setup(); try {
@@ -145,6 +148,25 @@ test('internal MCP identity is scoped to a currently active invocation and rejec
     s.runtime.cancel(chat.id); finish(); await s.runtime.idle();
     assert.equal((await s.request(url, 'POST', args, { authorization: `Bearer ${token}` })).status, 409);
   } finally { finish(); await s.close(); }
+});
+test('a command-line agent reads through its bridge why a call failed', async () => {
+  let answer: { isError: boolean; content: { text: string }[] } | undefined;
+  const s = await setup(async input => {
+    const token = createHmac('sha256', s.bridgeToken).update(`${input.chatId}\n${input.invocation.id}`).digest('hex');
+    const bridge = spawn(process.execPath, [fileURLToPath(new URL('../src/chat/mcp-bridge.mjs', import.meta.url))], { windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'], env: {
+      ...(process.env.SystemRoot ? { SystemRoot: process.env.SystemRoot } : {}),
+      CHAT_BRIDGE_URL: s.base, CHAT_BRIDGE_TOKEN: token, CHAT_BRIDGE_CHAT: input.chatId, CHAT_BRIDGE_INVOCATION: input.invocation.id, CHAT_BRIDGE_TOOLS: JSON.stringify(input.tools),
+    } });
+    bridge.stdin.end(`${JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'session_file_read', arguments: { fileId: 'nothing-here' } } })}\n`);
+    for await (const line of createInterface({ input: bridge.stdout })) answer = (JSON.parse(line) as { result: typeof answer }).result;
+    return { text: '没有这个附件', exitConfirmed: true };
+  });
+  try {
+    const chat = s.runtime.create({}); s.runtime.send(chat.id, { text: '看看附件', clientMessageId: 'one', confirmCost: true }); await s.runtime.idle();
+    assert.equal(answer?.isError, true);
+    assert.equal(answer?.content[0]!.text, 'session_file_read 没有成功：会话文件不存在');
+    assert.equal(chat.tasks[0]!.status, 'completed', chat.tasks[0]!.error);
+  } finally { await s.close(); }
 });
 test('chat SSE on an idle chat opens at once instead of waiting for the first event or ping', async () => {
   const s = await setup(); try {

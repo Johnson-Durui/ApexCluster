@@ -58,7 +58,7 @@ rl.on('line', line => {
       }
       const result = await response.json();
       if (typeof result?.text !== 'string') throw Error('invalid tool response');
-      send({ jsonrpc: '2.0', id, result: { content: [{ type: 'text', text: result.text.slice(0, 4000) }], isError: false } });
+      send({ jsonrpc: '2.0', id, result: { content: [{ type: 'text', text: result.text.slice(0, 4000) }], isError: result.isError === true } });
     } catch { send({ jsonrpc: '2.0', id, result: { content: [{ type: 'text', text: '工具调用失败或已失效' }], isError: true } }); }
   })();
 });

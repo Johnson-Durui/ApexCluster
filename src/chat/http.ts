@@ -5,6 +5,7 @@ import { z } from 'zod/v4';
 import { pipelineCreateSchema, pipelineGateActionSchema, type PipelineGateId } from '../pipeline/state.js';
 import { HttpError } from '../orchestrator/errors.js';
 import { safePlanFeedback } from './plans.js';
+import { explanationOf } from './tool-feedback.js';
 import { SECURITY_HEADERS, allowedHosts } from '../server/security.js';
 import { botChatMessageSchema, botDeployModeSchema, botIdSchema } from './bots/index.js';
 import { fabelWorkflowPlanSchema } from './fabel-orchestrator.js';
@@ -123,8 +124,10 @@ export function createChatHttp(options: ChatHttpOptions) {
       try { send(res, 200, await runtime().callTool(match[1]!, match[2]!, input.name, input.arguments)); }
       catch (error) {
         const feedback = safePlanFeedback(error, input.name);
-        if (!feedback) throw error;
-        send(res, feedback.status, { planError: { code: feedback.code, details: feedback.details } });
+        const text = explanationOf(error);
+        if (feedback) send(res, feedback.status, { planError: { code: feedback.code, details: feedback.details } });
+        else if (text) send(res, 200, { text, isError: true });
+        else throw error;
       }
       return true;
     }
