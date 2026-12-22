@@ -142,6 +142,8 @@ start_local_bot() {
   local pid=$!
   echo "$pid" > "$pid_file"
   if ! out="$(wait_healthy "$bot" "$port" 60)"; then
+    # The server says in one sentence why it did not start.
+    tail -n 5 "$err_log" >&2 || true
     stop_local_bot "$bot"
     return 1
   fi

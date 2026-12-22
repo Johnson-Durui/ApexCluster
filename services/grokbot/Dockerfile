@@ -2,6 +2,7 @@ FROM node:22-alpine
 
 ENV NODE_ENV=production \
     GROKBOT_HOST=0.0.0.0 \
+    BOT_ALLOW_REMOTE=1 \
     GROKBOT_PORT=18782 \
     GROKBOT_MODEL=grok-4.7 \
     GROKBOT_UPSTREAM_URL=https://api.x.ai/v1 \
