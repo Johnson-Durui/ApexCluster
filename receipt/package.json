@@ -1,0 +1,14 @@
+{
+  "name": "apexcluster-receipt",
+  "version": "3.0.0",
+  "description": "Your AI says it's done. Ask for the receipt.",
+  "type": "module",
+  "bin": { "receipt": "receipt.mjs" },
+  "files": ["receipt.mjs", "src"],
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "test": "node --test --test-concurrency=4 \"test/*.test.mjs\""
+  },
+  "repository": { "type": "git", "url": "git+https://github.com/Johnson-Durui/ApexCluster.git", "directory": "receipt" },
+  "license": "MIT"
+}

@@ -1,0 +1,12 @@
+.Fsx                                                                     [100%]
+================================== FAILURES ===================================
+________________________ test_books_the_last_seat_once ________________________
+
+>   def test_books_the_last_seat_once(): assert 1 == 2
+                                         ^^^^^^^^^^^^^
+E   assert 1 == 2
+
+test_s.py:3: AssertionError
+=========================== short test summary info ===========================
+FAILED test_s.py::test_books_the_last_seat_once - assert 1 == 2
+1 failed, 1 passed, 1 skipped, 1 xfailed in 0.28s

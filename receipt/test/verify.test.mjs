@@ -1,0 +1,115 @@
+// Checking somebody else's receipt. It must notice a changed number, another version of the code, a list that does not
+// fit the code, and a different result; and it must not run a stranger's commands without a yes.
+import assert from 'node:assert/strict';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
+import { test } from 'node:test';
+import { sealOf } from '../src/record.mjs';
+import { lab } from './lab.mjs';
+
+/** A check whose result depends on a file outside the repository, and which leaves a trace when it runs. */
+const setup = t => {
+  const repo = lab(t, { 'a.txt': 'one\n' });
+  const outside = path.join(repo.home, 'weather.txt');
+  const trace = path.join(repo.home, 'ran.txt');
+  writeFileSync(outside, 'good');
+  repo.write({ 'check.mjs': `import { appendFileSync, readFileSync } from 'node:fs';\nappendFileSync(${JSON.stringify(trace)}, 'x');\nprocess.exit(readFileSync(${JSON.stringify(outside)}, 'utf8') === 'good' ? 0 : 1);\n` });
+  repo.commit();
+  repo.write({ 'a.txt': 'two\n', 'b.txt': 'new\n' });
+  assert.equal(repo.run(['--check', 'node check.mjs']).status, 0);
+  return { repo, outside, runs: () => readFileSync(trace, 'utf8').length };
+};
+const rewrite = (repo, change, seal) => {
+  const record = repo.receipt();
+  change(record);
+  if (seal) record.seal = sealOf(record);
+  writeFileSync(repo.file('receipt.json'), JSON.stringify(record));
+};
+
+test('the same code with the same results: the receipt holds', t => {
+  const { repo, runs } = setup(t);
+  const result = repo.run(['verify', '--yes']);
+  assert.equal(result.status, 0, result.all);
+  assert.match(result.out, /^ +\| +HOLDS +\| *$/m);
+  assert.match(result.out, /node check\.mjs \.+ still passed/);
+  assert.equal(runs(), 2);
+  assert.equal(repo.run(['verify', repo.file('receipt.html'), '--no-run']).status, 0, 'the page carries the same data');
+  assert.equal(runs(), 2);
+});
+
+test('nothing runs without a yes, and the commands are named', t => {
+  const { repo, runs } = setup(t);
+  const result = repo.run(['verify']);
+  assert.equal(result.status, 2);
+  assert.match(result.err, /--yes/);
+  assert.equal(runs(), 1);
+});
+
+test('a changed number is noticed, and nothing is run for it', t => {
+  const { repo, runs } = setup(t);
+  rewrite(repo, record => { record.checks[0].durationMs += 1; });
+  const result = repo.run(['verify', '--yes']);
+  assert.equal(result.status, 1);
+  assert.match(result.out, /ALTERED/);
+  assert.match(result.out, /DOES NOT HOLD/);
+  assert.equal(runs(), 1);
+  assert.equal(repo.run(['show']).status, 1);
+});
+
+test('a different result now', t => {
+  const { repo, outside } = setup(t);
+  writeFileSync(outside, 'bad');
+  const result = repo.run(['verify', '--yes']);
+  assert.equal(result.status, 1);
+  assert.match(result.out, /then passed, now failed/);
+  assert.match(result.out, /DOES NOT HOLD/);
+});
+
+test('other code: the files that differ are named, even when the old state is gone', t => {
+  const { repo, runs } = setup(t);
+  repo.write({ 'a.txt': 'three\n', 'c.txt': 'more\n' });
+  const result = repo.run(['verify', '--yes']);
+  assert.equal(result.status, 1);
+  assert.match(result.out, /not here any more/);
+  assert.match(result.out, /a\.txt/);
+  assert.match(result.out, /c\.txt/);
+  assert.doesNotMatch(result.out, /b\.txt/);
+  assert.equal(runs(), 1, 'another version of the code proves nothing about this one');
+});
+
+test('code that was committed and then worked on: the receipt is checked against the commit', t => {
+  const { repo } = setup(t);
+  repo.commit('as on the receipt');
+  repo.write({ 'a.txt': 'three\n' });
+  const result = repo.run(['verify', '--yes']);
+  assert.equal(result.status, 0, result.all);
+  assert.match(result.out, /still in git/);
+});
+
+test('a forger who fixes the seal still has to make the list fit the code', t => {
+  const { repo, runs } = setup(t);
+  repo.write({ 'a.txt': 'three\n' });
+  rewrite(repo, record => { record.code.tree = 'f'.repeat(40); }, true);
+  const result = repo.run(['verify', '--yes']);
+  assert.equal(result.status, 1);
+  assert.match(result.out, /does not fit the code/);
+  assert.equal(runs(), 1);
+});
+
+test('not a receipt, no receipt', t => {
+  const repo = lab(t, { 'x.json': '{"format":"something else"}' });
+  assert.match(repo.run(['verify']).err, /no receipt/i);
+  const other = repo.run(['verify', path.join(repo.dir, 'x.json')]);
+  assert.equal(other.status, 2);
+  assert.match(other.err, /not a receipt/);
+});
+
+test('show prints it again, in the other language, and writes the page', t => {
+  const { repo } = setup(t);
+  const target = path.join(repo.home, 'copy.html');
+  const result = repo.run(['show', '--lang', 'zh', '--html', target]);
+  assert.equal(result.status, 0, result.all);
+  assert.match(result.out, /全部通过/);
+  assert.ok(existsSync(target));
+  assert.match(readFileSync(target, 'utf8'), /lang="zh-CN"/);
+});

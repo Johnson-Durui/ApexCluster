@@ -1,0 +1,33 @@
+
+ RUN  v4.1.12 /work/v
+
+ ❯ a.test.mjs (4 tests | 1 failed | 1 skipped | 1 todo) 7ms
+   × books the last seat once 5ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  a.test.mjs > books the last seat once
+AssertionError: expected 1 to be 2 // Object.is equality
+
+- Expected
++ Received
+
+- 2
++ 1
+
+ ❯ a.test.mjs:3:52
+      1| import { expect, test } from 'vitest';
+      2| test('adds', () => {});
+      3| test('books the last seat once', () => { expect(1).toBe(2); });
+       |                                                    ^
+      4| test.skip('later', () => {});
+      5| test.todo('some day');
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed | 1 passed (2)
+      Tests  1 failed | 2 passed | 1 skipped | 1 todo (5)
+   Start at  22:54:08
+   Duration  1.07s (transform 585ms, setup 0ms, import 1.06s, tests 9ms, environment 0ms)
+

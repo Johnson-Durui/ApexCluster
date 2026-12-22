@@ -6,3 +6,6 @@ web/public/fixed-demo/architecture.md text eol=lf
 web/public/fixed-demo/source.mjs text eol=lf
 web/public/fixed-demo/tests.txt text eol=lf
 web/public/fixed-demo/project.zip binary
+# The receipt tool is one package for every system: the same bytes, whoever packs it.
+receipt/** text=auto eol=lf
+*.woff2 binary

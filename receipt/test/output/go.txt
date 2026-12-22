@@ -1,0 +1,3 @@
+ok  	example.com/desk/seats	0.004s
+ok  	example.com/desk/rooms	(cached)
+?   	example.com/desk/cmd	[no test files]

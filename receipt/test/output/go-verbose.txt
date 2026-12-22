@@ -1,0 +1,14 @@
+=== RUN   TestBook
+--- PASS: TestBook (0.00s)
+=== RUN   TestTwice
+=== RUN   TestTwice/same_minute
+    seats_test.go:12: want 409, got 201
+--- FAIL: TestTwice (0.01s)
+    --- FAIL: TestTwice/same_minute (0.00s)
+=== RUN   TestLater
+    seats_test.go:16: later
+--- SKIP: TestLater (0.00s)
+FAIL
+FAIL	example.com/desk/seats	0.012s
+?   	example.com/desk/cmd	[no test files]
+FAIL
