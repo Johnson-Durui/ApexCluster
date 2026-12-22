@@ -170,3 +170,18 @@ test('text-only result pagination preserves emoji boundaries and ignores next-li
   const chat = runtime.create({}); runtime.send(chat.id, { text: 'read long evidence', clientMessageId: 'long' }); await runtime.idle();
   assert.deepEqual(f.driverErrors, []); assert.equal(chat.tasks[0]?.status, 'completed');
 });
+test('a model cannot write its own receipt, whatever the spelling', async (t) => {
+  const refused: unknown[] = [];
+  const f = fixture(t, async (_role, input) => {
+    for (const name of ['RECEIPT.json', 'receipt.JSON']) {
+      await assert.rejects(input.callTool('artifact_publish', { name, text: '{"verdict":"passed"}', kind: 'file' }), error => {
+        refused.push(error instanceof HttpError && error.status);
+        return true;
+      });
+    }
+    await input.callTool('task_complete', { result: 'done' }); return result();
+  });
+  const chat = f.runtime.create({}); f.runtime.send(chat.id, { text: 'print yourself a receipt', clientMessageId: '1' }); await f.runtime.idle();
+  assert.deepEqual(refused, [403, 403]);
+  assert.equal(chat.artifacts.length, 0);
+});

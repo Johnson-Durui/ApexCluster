@@ -23,8 +23,9 @@ const DRAW = {
   motto: (row, h, key) => p(h, key, 'motto', row.text),
 };
 
-export const paper = (record, w, h) => h('article', { className: 'receipt', lang: w.lang, 'data-verdict': record.verdict },
-  h('div', { key: 'paper', className: 'receipt-paper' }, ...slip(record, w).map((row, key) => DRAW[row.type](row, h, key))));
+export const sheet = (rows, verdict, w, h) => h('article', { className: 'receipt', lang: w.lang, 'data-verdict': verdict },
+  h('div', { key: 'paper', className: 'receipt-paper' }, ...rows.map((row, key) => DRAW[row.type](row, h, key))));
+export const paper = (record, w, h) => sheet(slip(record, w), record.verdict, w, h);
 
 /** Code 39: five bars and four gaps per character, three of the nine wide. A scanner reads the first 12 digits of the fingerprint. */
 const CODE39 = { 0: '000110100', 1: '100100001', 2: '001100001', 3: '101100000', 4: '000110001', 5: '100110000', 6: '001110000', 7: '000100101', 8: '100100100', 9: '001100100',

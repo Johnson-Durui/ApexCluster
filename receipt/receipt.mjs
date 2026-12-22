@@ -72,6 +72,11 @@ async function main() {
 
 let words = (process.env.RECEIPT_LANG ? /^zh/i : /^zh\b/i).test(process.env.RECEIPT_LANG ?? Intl.DateTimeFormat().resolvedOptions().locale) ? zh : en;
 for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(signal, interrupt);
+// Started by another program (the workbench): its word, or its end, counts as Ctrl-C.
+if (process.channel) {
+  process.on('message', word => { if (word === 'stop') interrupt(); }).on('disconnect', interrupt);
+  process.channel.unref();
+}
 main().then(code => { process.exitCode = code; }, error => {
   const known = error instanceof Problem && words.problems[error.code];
   process.stderr.write(known ? `${known(error.detail)}\n` : `${error.stack}\n`);

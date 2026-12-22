@@ -66,8 +66,8 @@ export function lab(t, files = {}, { commit = true, config = {}, name = 'room de
         env: { ...quiet, RECEIPT_LANG: 'en', NO_COLOR: '1', ...env } });
       return { status: result.status, signal: result.signal, out: result.stdout, err: result.stderr, all: result.stdout + result.stderr };
     },
-    start(args, { env = {}, cwd = dir } = {}) {
-      return spawn(NODE, [TOOL, ...args], { cwd, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'], env: { ...quiet, RECEIPT_LANG: 'en', NO_COLOR: '1', ...env } });
+    start(args, { env = {}, cwd = dir, stdio = ['ignore', 'pipe', 'pipe'] } = {}) {
+      return spawn(NODE, [TOOL, ...args], { cwd, windowsHide: true, stdio, env: { ...quiet, RECEIPT_LANG: 'en', NO_COLOR: '1', ...env } });
     },
     file: name => path.join(dir, '.receipt', name),
     receipt: () => JSON.parse(readFileSync(path.join(dir, '.receipt', 'receipt.json'), 'utf8')),

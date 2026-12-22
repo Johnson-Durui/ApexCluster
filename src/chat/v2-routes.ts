@@ -12,6 +12,7 @@ import {
 import { browseLocalFolders, grantWorkspaceFromBrowser } from './local-picker.js';
 import { readSharedMemory, writeSharedMemory } from './memory.js';
 import { discoverWorkspacePorts } from './ports.js';
+import type { ReceiptDesk } from '../receipts/desk.js';
 import type { ChatRuntime } from './runtime.js';
 import type { TerminalManager } from './terminal.js';
 import { buildTelemetrySummary, searchSessionVault } from './vault.js';
@@ -22,6 +23,7 @@ export interface V2RoutesOptions {
   runtime?: ChatRuntime;
   registry?: WorkspaceRegistry;
   terminals: TerminalManager;
+  receipts: ReceiptDesk;
   dataRoot: string;
   unavailableReason?: string;
 }
@@ -93,6 +95,17 @@ const terminalCreateSchema = z.object({
 
 const terminalInputSchema = z.object({
   data: z.string().max(64_000),
+}).strict();
+
+const line = (max: number) => z.string().trim().min(1).max(max).regex(/^[^\r\n\0]+$/, '必须是一行文字');
+const receiptOrderSchema = z.object({
+  checks: z.array(line(2_000)).min(1).max(20),
+  setup: z.array(line(2_000)).max(5).optional(),
+  link: z.array(line(500)).max(5).optional(),
+  claim: z.string().trim().min(1).max(2_000).optional(),
+  by: line(120).optional(),
+  timeoutMinutes: z.number().int().min(1).max(240).optional(),
+  lang: z.enum(['zh', 'en']).default('zh'),
 }).strict();
 
 const memoryPutSchema = z.object({
@@ -236,6 +249,33 @@ export function createV2Routes(options: V2RoutesOptions) {
         return true;
       } catch (err) {
         throw asHttpError(err, 400);
+      }
+    }
+
+    // Receipts for the code in a granted folder
+    const receipts = new RegExp(`^/api/workspaces/(${ID_RE})/receipts(?:/(${ID_RE})(?:/(stop|page))?)?$`).exec(pathname);
+    if (receipts) {
+      const [, workspaceId, id, action] = receipts;
+      try {
+        const workspace = requireRegistry().assert(workspaceId!);
+        if (!id && method === 'GET') { sendJson(res, 200, options.receipts.overview(workspace)); return true; }
+        if (!id && method === 'POST') { sendJson(res, 201, options.receipts.start(workspace, receiptOrderSchema.parse(await readJsonBody(req)))); return true; }
+        if (id && !action && method === 'GET') { sendJson(res, 200, options.receipts.read(workspace, id)); return true; }
+        if (id && action === 'stop' && method === 'POST') {
+          await readJsonBody(req);
+          await options.receipts.stop(workspace.id, id);
+          sendJson(res, 200, options.receipts.read(workspace, id));
+          return true;
+        }
+        if (id && action === 'page' && method === 'GET') {
+          const { name, html } = options.receipts.page(workspace, id);
+          res.writeHead(200, { ...SECURITY_HEADERS, 'Content-Type': 'text/html; charset=utf-8', 'Content-Disposition': `attachment; filename="${name}"`, 'Cache-Control': 'no-store' });
+          res.end(html);
+          return true;
+        }
+        throw new HttpError(405, '不支持的方法');
+      } catch (err) {
+        throw err instanceof z.ZodError ? err : asHttpError(err, 400);
       }
     }
 

@@ -23,6 +23,7 @@ import type { BotDeployManager } from '../chat/bots/index.js';
 import type { ChatRuntime } from '../chat/runtime.js';
 import type { NativeDirectorySelector } from '../chat/http.js';
 import type { TerminalManager } from '../chat/terminal.js';
+import type { ReceiptDesk } from '../receipts/desk.js';
 
 export interface WorkbenchRuntime {
   server: Server;
@@ -30,6 +31,7 @@ export interface WorkbenchRuntime {
   chats?: ChatRuntime;
   bots?: Pick<BotDeployManager, 'dispose'>;
   terminals?: Pick<TerminalManager, 'dispose'>;
+  receipts?: Pick<ReceiptDesk, 'dispose'>;
   directoryPicker?: NativeDirectorySelector;
 }
 
@@ -52,7 +54,7 @@ export async function stopWorkbench(runtime: WorkbenchRuntime, timeoutMs = 8000)
   });
   let shutdownError: unknown;
   try {
-    const results = await Promise.allSettled([runtime.orchestrator.shutdown(timeoutMs), runtime.chats?.shutdown(timeoutMs), runtime.bots?.dispose(), runtime.terminals?.dispose()]);
+    const results = await Promise.allSettled([runtime.orchestrator.shutdown(timeoutMs), runtime.chats?.shutdown(timeoutMs), runtime.bots?.dispose(), runtime.terminals?.dispose(), runtime.receipts?.dispose()]);
     const failed = results.find(r => r.status === 'rejected');
     if (failed?.status === 'rejected') throw failed.reason;
   } catch (error) {
@@ -134,7 +136,7 @@ export function startWorkbench(): WorkbenchRuntime {
     console.log(`Sol 工作区：${config.workspacesRoot}`);
   });
 
-  const runtime = { server, orchestrator, chats: chats.runtime, bots: chats.bots, terminals: chats.terminals, directoryPicker: chats.picker };
+  const runtime = { server, orchestrator, chats: chats.runtime, bots: chats.bots, terminals: chats.terminals, receipts: chats.receipts, directoryPicker: chats.picker };
   const shutdown = createShutdownHandler(runtime);
   // createShutdownHandler 已记录失败并设置非零退出码；信号回调必须消费 rejection，
   // 否则 Node 会把优雅关闭失败升级成未处理 Promise rejection。

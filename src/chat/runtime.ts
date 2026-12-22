@@ -44,6 +44,7 @@ import { buildClusterAggregate, clusterSubmitSchema, createClusterState, nextClu
 import type { ImplementationState, ManagedPipelineFile, MilestoneAttempt, MilestoneCheck, MilestoneDefinition, MilestoneProof, MilestoneProgress, PipelineMirrorEventInput, PipelineWorkspaceHost } from '../pipeline/implementation-types.js';
 import { implementationPlanSchema, milestonePathIssues, milestoneRefinementSchema, pipelineReviewSchema, readyMilestones, validateImplementationPlan, validatePipelineReview } from '../pipeline/implementation.js';
 import { buildImplementationTrace } from '../pipeline/trace.js';
+import { buildRunReceipt } from '../pipeline/receipt.js';
 import { approvedProposal, commandAcceptances, commandProof, implementationDocuments, readFrozenPipelineContract, readImplementationContract, sealProof } from '../pipeline/implementation-evidence.js';
 import { PipelineMirrorCoordinator } from '../pipeline/mirror.js';
 
@@ -52,7 +53,7 @@ type FailedOutcome = { reason: string; result?: string; demoRepair?: DemoRepairP
 type Active = { chat: ChatRecord; task: AgentTask; invocation: Invocation; controller: AbortController; toolController: AbortController; reason?: 'wait' | 'rotate' | 'cancel'; timer?: NodeJS.Timeout; done: Promise<void>; complete?: string; failedOutcome?: FailedOutcome; failureSubtree?: Promise<void>[]; progress: string; explicitCheckpoint?: boolean; pendingTools?: Set<Promise<ToolReply>>; toolFailures?: Map<string, { name: string; toolCallIds: Set<string> }>; receiptAcks?: Map<string, () => void> };
 export interface WorkspaceToolHost {
   definitions: ToolDefinition[];
-  assertWorkspace: (workspaceId: string, version?: number) => { version: number };
+  assertWorkspace: (workspaceId: string, version?: number) => { version: number; name?: string };
   call: (name: string, args: unknown, identity: WorkspaceToolIdentity) => Promise<ToolReply>;
   afterInvocation?: (identity: WorkspaceToolIdentity, exitConfirmed: boolean) => Promise<{ ticketId: string; reply: ToolReply }[]>;
   completionIssues?: (chat: ChatRecord, task: AgentTask) => string[];
@@ -1622,7 +1623,17 @@ export class ChatRuntime {
     this.persistVerifiedMilestones(chat, sol, this.eventInput('pipeline_trace_published', {
       ...state.trace, unverified: trace.unverified,
     }, task, invocation));
+    this.publishRunReceipt(active, hash);
     return { ...state.trace, unverified: trace.unverified };
+  }
+  /** The trace is the proof; the receipt is how a person reads it. A run is not held up when the paper jams. */
+  private publishRunReceipt(active: Active, traceHash: string) {
+    const { chat, task, invocation } = active;
+    try {
+      const receipt = buildRunReceipt({ repository: this.options.workspace?.assertWorkspace(chat.workspaceId!).name ?? chat.title, issuedAt: time(), traceHash, contract: readImplementationContract(this.store, chat),
+        state: chat.pipeline!.implementation!, read: ref => this.store.readBlob(chat.id, ref).toString('utf8') });
+      this.publishArtifact(chat, task, invocation, { name: 'RECEIPT.json', text: `${JSON.stringify(receipt, null, 2)}\n`, kind: 'file' }, 'workspace');
+    } catch (error) { console.warn('没有开出这次运行的收据：', error instanceof Error ? error.message : String(error)); }
   }
   answer(id: string, input: { ticketId: string; text: string; clientMessageId: string }): ChatRecord {
     const chat = this.get(id); const ticket = chat.tickets.find(t => t.id === input.ticketId && t.type === 'user');
@@ -3187,6 +3198,7 @@ export class ChatRuntime {
       const input = z.object({ name: z.string().regex(/^[^\\/:\u0000-\u001f]{1,160}$/), text: z.string().max(2_000_000), kind: z.enum(['file', 'diff', 'test', 'report']).default('file') }).strict().parse(raw);
       const state = chat.pipeline;
       if (state && input.name.toLowerCase() === 'trace.json') throw new HttpError(403, 'TRACE.json 由程序根据冻结验收及回执发布');
+      if (input.name.toLowerCase() === 'receipt.json') throw new HttpError(403, 'RECEIPT.json 由程序开出，模型不能自己写收据');
       if (state?.stage === 'architecture' && (input.name === 'CONTRACT.json' || (state.contract && ['PRD.md', 'ARCHITECTURE.md'].includes(input.name)))) {
         throw new HttpError(409, '需求契约由程序发布，已冻结的文档须在下一修订更新');
       }

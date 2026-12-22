@@ -6,7 +6,7 @@ import { page } from '../src/page.mjs';
 import { bars } from '../src/paper.mjs';
 import { FORMAT, judge, sealOf } from '../src/record.mjs';
 import { plain } from '../src/run.mjs';
-import { slip } from '../src/slip.mjs';
+import { slip, soFar } from '../src/slip.mjs';
 import { COLUMNS, draw, look, paint, width, wrap } from '../src/terminal.mjs';
 import { en, zh } from '../src/words.mjs';
 
@@ -36,11 +36,19 @@ const record = more => ({
 const squash = text => text.replace(/\s+/g, '');
 const textOf = html => html.match(/<article[\s\S]*<\/article>/)[0].replace(/<svg[\s\S]*?<\/svg>/g, '').replace(/<[^>]+>/g, '').replace(/&#(\d+);/g, (_, code) => String.fromCharCode(code));
 
+/** The receipt of a run in the workbench: other hands wrote and checked, and the standard was fixed before work began. */
+const run = record({
+  run: { contract: '3f2a91'.padEnd(64, '0'), trace: '77aa01'.padEnd(64, '0') }, claim: null, people: { author: null, checker: null }, setup: [],
+  code: { ...record().code, folder: '', added: undefined, removed: undefined },
+  reviews: [{ title: 'Booking API', author: 'OpenAI', checker: 'Anthropic', rounds: 2, outcome: 'accepted' }, { title: 'Calendar page', author: 'Anthropic', checker: 'OpenAI', rounds: 1, outcome: 'accepted' }],
+  checks: [{ command: 'npm test', script: 'AC-001', outcome: 'passed', exitCode: 0, durationMs: 8120 }], marks: [{ level: 'note', kind: 'by-hand', items: ['It feels quick on a phone'] }], verdict: 'passed',
+});
+
 test('terminal and page carry the same words in the same order, in both languages', () => {
-  for (const w of [en, zh]) {
-    const rows = slip(record(), w);
+  for (const w of [en, zh]) for (const one of [record(), run]) {
+    const rows = slip(one, w);
     const words = rows.flatMap(row => [row.name, row.left, row.text, row.time, row.right, row.result].filter(Boolean)).map(squash);
-    assert.equal(squash(textOf(page(record(), w))), words.join(''));
+    assert.equal(squash(textOf(page(one, w))), words.join(''));
     const lines = rows.flatMap(draw).map(line => paint(line, 'none'));
     const printed = squash(lines.join('')).replace(/\.{3,}|[-=]{10,}|\+-+\+/g, '');
     for (const word of words) assert.ok(printed.includes(word.replace(/\.{3,}/g, '')), `${word} is missing in\n${lines.join('\n')}`);
@@ -53,6 +61,23 @@ test('no line is wider than the paper, whatever comes in', () => {
     const rows = slip(record({ claim: text, checks: [{ command: text, script: text, outcome: 'failed', exitCode: 1, durationMs: 3_600_000, reasons: { lines: [text], more: 0 } }], marks: [{ level: 'doubt', kind: 'exit-masked', text }], people: { author: text } }), w);
     for (const line of rows.flatMap(draw)) assert.ok(width(line[0]) <= COLUMNS, `${width(line[0])}: ${line[0]}`);
   }
+});
+
+test('a run in the workbench: who wrote, who checked, what was agreed before', () => {
+  const said = slip(run, en).map(row => [row.left ?? row.name, row.right ?? row.result, row.text].filter(Boolean).join(' | '));
+  for (const line of ['Agreed on | 3f2a91000000, before work began', 'Change | 1 file', 'Booking API | accepted', 'written by OpenAI, checked by Anthropic, accepted on attempt 2', 'written by Anthropic, checked by OpenAI',
+    '1 thing only you can check', 'It feels quick on a phone', 'Every line has its proof in TRACE.json (77aa01000000)']) assert.ok(said.includes(line), `${line}\n${said.join('\n')}`);
+  assert.doesNotMatch(said.join('\n'), /receipt verify|undefined/, 'nothing that is not true for a run');
+});
+
+test('while the checks run, the paper shows what has ended and what is running, and no verdict', () => {
+  const [first] = record().checks;
+  const running = record({ checks: [first, { command: 'npm run build', outcome: 'not-run' }, { command: 'npm run lint', outcome: 'not-run' }], verdict: 'unfinished' });
+  const rows = soFar(running, en, 12_900);
+  assert.deepEqual(rows.at(-1), { type: 'item', name: 'npm run build', time: '12 s', result: 'running', tone: 'faint' });
+  assert.ok(rows.some(row => row.name === 'npm test' && row.result === 'failed'));
+  assert.ok(!rows.some(row => row.type === 'stamp' || row.name === 'npm run lint'));
+  assert.equal(soFar(record({ setup: [{ command: 'npm ci', outcome: 'not-run' }] }), zh, 61_000).at(-1).time, '1 分 1 秒');
 });
 
 test('text wraps like text: no closing mark at the start of a line, words stay whole', () => {
@@ -102,6 +127,8 @@ test('the verdict: failures weigh more than notes, an interrupted run is no resu
   for (const outcome of ['failed', 'timeout', 'not-started', 'not-run']) assert.equal(judge({ setup: [], checks: [ok, { outcome }], marks: doubt, accepted: true }), 'failed', outcome);
   assert.equal(judge({ setup: [{ outcome: 'failed' }], checks: [ok], marks: [] }), 'failed');
   assert.equal(judge({ setup: [], checks: [{ outcome: 'interrupted' }, { outcome: 'not-run' }], marks: [] }), 'unfinished');
+  assert.equal(judge({ setup: [], reviews: [{ outcome: 'accepted' }], checks: [ok], marks: [] }), 'passed');
+  assert.equal(judge({ setup: [], reviews: [{ outcome: 'returned' }], checks: [ok], marks: [] }), 'failed');
 });
 
 test('the seal depends on every value and not on their order', () => {

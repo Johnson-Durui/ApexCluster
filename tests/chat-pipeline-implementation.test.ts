@@ -186,6 +186,11 @@ for (const variant of [
     assert.deepEqual(trace.entries.map(item => item.acceptanceId), ['AC-001', 'AC-002']);
     assert.ok(trace.entries.every(item => item.status === 'passed' && item.finalProofs.length));
     assert.deepEqual(trace.unverified, []);
+    const paper = chat.artifacts.find(item => item.name === 'RECEIPT.json');
+    assert.ok(paper, 'the program prints the receipt of the run beside its trace');
+    const receipt = JSON.parse(store.readBlob(chat.id, paper.relativePath).toString('utf8')) as { verdict: string; run: { trace: string }; checks: { outcome: string; exitCode: number }[] };
+    assert.deepEqual([receipt.verdict, receipt.run.trace], ['passed', implementation.trace.hash]);
+    assert.deepEqual(receipt.checks.map(check => [check.outcome, check.exitCode]), [['passed', 0], ['passed', 0]]);
     assert.equal(existsSync(path.join(project, 'demo', 'cli.mjs')), true);
     assert.match(readFileSync(path.join(project, 'demo', 'cli.mjs'), 'utf8'), /M7 todo-cli/);
     assert.ok((chat.execJobs ?? []).filter(job => job.purpose === 'test').length >= 4);

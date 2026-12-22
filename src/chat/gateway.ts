@@ -367,9 +367,9 @@ export class WorkspaceGateway implements PipelineWorkspaceHost {
 
   commandInfo(): RunnerCommandInfo[] { return this.runner?.commandInfo?.() ?? []; }
 
-  assertWorkspace(workspaceId: string, version?: number): { version: number } {
+  assertWorkspace(workspaceId: string, version?: number): { version: number; name: string } {
     const grant = this.registry.assert(workspaceId, version);
-    return { version: grant.version };
+    return { version: grant.version, name: grant.name };
   }
 
   /** Prepare a credential-filtered command copy under the already authorized workspace. */

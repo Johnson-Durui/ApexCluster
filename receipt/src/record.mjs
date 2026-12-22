@@ -16,8 +16,9 @@ const sorted = value => Array.isArray(value) ? value.map(sorted)
 export const sealOf = record => createHash('sha256').update(JSON.stringify(sorted({ ...record, seal: undefined }))).digest('hex');
 
 export function judge(record) {
-  if ([...record.setup, ...record.checks].some(item => item.outcome === 'interrupted')) return 'unfinished';
-  if ([...record.setup, ...record.checks].some(item => item.outcome !== 'passed')) return 'failed';
+  const all = [...record.setup, ...record.reviews ?? [], ...record.checks];
+  if (all.some(item => item.outcome === 'interrupted')) return 'unfinished';
+  if (all.some(item => !['passed', 'accepted'].includes(item.outcome))) return 'failed';
   return record.marks.some(mark => mark.level === 'doubt') && !record.accepted ? 'doubt' : 'passed';
 }
 

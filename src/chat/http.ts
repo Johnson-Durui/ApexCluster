@@ -1,5 +1,6 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import path from 'node:path';
 import { z } from 'zod/v4';
 import { pipelineCreateSchema, pipelineGateActionSchema, type PipelineGateId } from '../pipeline/state.js';
 import { HttpError } from '../orchestrator/errors.js';
@@ -11,6 +12,7 @@ import type { VideoMediaStatusResponse, VideoProviderRuntimeStatus } from './med
 import { EFFORT_LEVELS } from './scene-router.js';
 import type { ChatRuntime } from './runtime.js';
 import { chatTeamInputSchema } from './team.js';
+import { ReceiptDesk } from '../receipts/desk.js';
 import { TerminalManager } from './terminal.js';
 import { createV2Routes } from './v2-routes.js';
 import type { WorkspaceGrant, WorkspaceRegistry } from './workspace.js';
@@ -56,6 +58,7 @@ export interface ChatHttpOptions {
   runner?: { available: boolean; reason?: string; platforms?: import('./runner-contract.js').RunnerAvailability[]; commands?: import('./runner-contract.js').RunnerCommandInfo[] };
   mediaVideo?: VideoMediaControl;
   terminals?: TerminalManager;
+  receipts?: ReceiptDesk;
 }
 function requestAbortSignal(res: ServerResponse): { signal: AbortSignal; cleanup: () => void } {
   const controller = new AbortController();
@@ -103,6 +106,7 @@ export function createChatHttp(options: ChatHttpOptions) {
     runtime: options.runtime,
     registry: options.registry,
     terminals: options.terminals ?? new TerminalManager(options.registry),
+    receipts: options.receipts ?? new ReceiptDesk(path.join(options.dataRoot, 'receipts')),
     dataRoot: options.dataRoot,
     unavailableReason: options.unavailableReason,
   });

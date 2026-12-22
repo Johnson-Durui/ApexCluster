@@ -165,6 +165,18 @@ test('a check that kills its parent leaves an unfinished receipt, not the good o
   assert.equal(repo.run(['verify', repo.file('receipt.json'), '--yes']).status, 1);
 });
 
+for (const [how, stop] of [['says stop', tool => tool.send('stop')], ['is gone', tool => tool.disconnect()]]) {
+  test(`when the program that started it ${how}, that counts as Ctrl-C`, { timeout: 60_000 }, async t => {
+    const repo = lab(t, { 'slow.mjs': 'setInterval(() => {}, 1000);\n', 'ok.mjs': '' });
+    const tool = repo.start(['--check', 'node slow.mjs', '--check', 'node ok.mjs'], { stdio: ['ignore', 'ignore', 'ignore', 'ipc'] });
+    while (!repo.hasReceipt()) await new Promise(resolve => setTimeout(resolve, 50));
+    stop(tool);
+    assert.deepEqual(await new Promise(resolve => tool.once('exit', (...how) => resolve(how))), [130, null]);
+    assert.deepEqual(repo.receipt().checks.map(check => check.outcome), ['interrupted', 'not-run']);
+    assert.equal(repo.receipt().verdict, 'unfinished');
+  });
+}
+
 test('Ctrl-C ends the check and its children, and leaves an unfinished receipt', { skip: WINDOWS && 'Windows cannot send Ctrl-C to one process', timeout: 60_000 }, async t => {
   const repo = lab(t, { 'slow.mjs': "import { spawn } from 'node:child_process';\nconst child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' });\nconsole.log(child.pid);\nsetInterval(() => {}, 1000);\n", 'ok.mjs': '' });
   const tool = repo.start(['--check', 'node slow.mjs', '--check', 'node ok.mjs']);

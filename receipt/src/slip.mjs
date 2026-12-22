@@ -11,7 +11,7 @@ const pair = (left, right, more) => ({ type: 'pair', left, right: String(right),
 const when = iso => iso.replace('T', ' ').replace(/(Z|[+-]\d\d:\d\d)$/, ' $1');
 
 export function head(record, w) {
-  const { code, people, machine } = record;
+  const { code, people, machine, run } = record;
   return [
     { type: 'title', text: w.title },
     { type: 'center', text: oneLine(code.repository), strong: true },
@@ -21,7 +21,8 @@ export function head(record, w) {
     pair(w.code, code.tree.slice(0, 12)),
     ...(code.branch ? [pair(w.branch, oneLine(code.branch))] : []),
     ...(code.folder ? [pair(w.inFolder, oneLine(code.folder))] : []),
-    pair(w.change, code.changed.length ? `${w.files(code.changed.length)}  +${code.added}  -${code.removed}` : w.unchanged),
+    ...(run ? [pair(w.agreed, w.before(run.contract.slice(0, 12)))] : []),
+    pair(w.change, code.changed.length ? `${w.files(code.changed.length)}${code.added === undefined ? '' : `  +${code.added}  -${code.removed}`}` : w.unchanged),
     ...(people.author ? [pair(w.author, oneLine(people.author)), pair(w.checker, people.checker ? oneLine(people.checker) : w.program)] : []),
     { type: 'rule' },
   ];
@@ -47,6 +48,12 @@ export function item(check, w, setup = false) {
     ...under,
   ];
 }
+
+/** One model's work, looked at by another: who wrote it, who checked it, and how many times it went back. */
+const review = ({ title, author, checker, rounds, outcome }, w) => [
+  { type: 'item', name: oneLine(title), time: '', result: w.outcome[outcome], tone: TONE[outcome] ?? 'bad' },
+  { type: 'under', text: w.hands({ author: oneLine(author), checker: oneLine(checker), rounds }) },
+];
 
 /**
  * What was measured, beside the claim. In tests where they could be counted; a check that failed for another reason
@@ -77,13 +84,25 @@ export function end(record, w) {
   } else rows.push(pair(w.checks(record.checks.length), w.tally(passed, record.checks.length - passed), { strong: true }));
   rows.push({ type: 'stamp', text: w.stamp[record.verdict], tone: { passed: 'good', failed: 'bad', doubt: 'warn', unfinished: 'faint' }[record.verdict] });
   rows.push({ type: 'code', text: record.code.tree });
-  rows.push({ type: 'small', text: w.small }, { type: 'small', text: w.recheck }, { type: 'motto', text: w.motto });
+  rows.push({ type: 'small', text: record.run ? w.smallRun : w.small }, { type: 'small', text: record.run ? w.evidence(record.run.trace.slice(0, 12)) : w.recheck }, { type: 'motto', text: w.motto });
   return rows;
 }
 
 export const slip = (record, w) => [
   ...head(record, w),
   ...record.setup.flatMap(check => item(check, w, true)),
+  ...(record.reviews?.length ? [...record.reviews.flatMap(work => review(work, w)), { type: 'rule' }] : []),
   ...record.checks.flatMap(check => item(check, w)),
   ...end(record, w),
 ];
+
+/** The slip while the checks are still running: what has ended, what is running now, and nothing that is not known yet. */
+export function soFar(record, w, elapsedMs) {
+  const all = [...record.setup.map(check => [check, true]), ...record.checks.map(check => [check, false])];
+  const next = all.findIndex(([check]) => check.outcome === 'not-run');
+  return [
+    ...head(record, w),
+    ...all.slice(0, next < 0 ? all.length : next).flatMap(([check, setup]) => item(check, w, setup)),
+    ...(next < 0 ? [] : [{ type: 'item', name: oneLine(all[next][0].command), time: w.clock(elapsedMs), result: w.running, tone: 'faint' }]),
+  ];
+}
