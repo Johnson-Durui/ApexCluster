@@ -8,7 +8,8 @@ import { loadRoster } from '../src/chat/roster.js';
 import { ChatRuntime } from '../src/chat/runtime.js';
 import { ChatStore } from '../src/chat/store.js';
 import { explainToolFailure } from '../src/chat/tool-feedback.js';
-import type { AgentTask, ChatRecord } from '../src/chat/types.js';
+import { respondCodexRequest } from '../src/chat/drivers.js';
+import type { AgentTask, ChatDriver, ChatRecord, ChatRole, DriverInput } from '../src/chat/types.js';
 import { WorkspaceRegistry } from '../src/chat/workspace.js';
 import { loadModelRegistry } from '../src/providers/registry.js';
 import { ScriptedProvider, type ProviderScript } from '../src/providers/scripted.js';
@@ -26,8 +27,8 @@ const use = (...calls: Call[]): ProviderEvent[] => [
   { type: 'end', reason: 'tool_calls' },
 ];
 
-/** A real project folder, the real file tools and a lead or builder whose model follows a script. */
-function bench(t: TestContext, script: ProviderScript, setup?: (parts: { registry: WorkspaceRegistry; workspaceId: string }) => void) {
+/** A real project folder, the real file tools and a lead or builder whose model or command-line agent follows a script. */
+function bench(t: TestContext, agent: ProviderScript | { cli: (input: DriverInput) => Promise<void> }, setup?: (parts: { registry: WorkspaceRegistry; workspaceId: string }) => void) {
   const base = tempDir('dmw-tool-errors-');
   const project = path.join(base, 'project');
   mkdirSync(path.join(project, 'src'), { recursive: true });
@@ -38,8 +39,13 @@ function bench(t: TestContext, script: ProviderScript, setup?: (parts: { registr
   const workspaceId = registry.grantLocalDirectory(project).id;
   setup?.({ registry, workspaceId });
   const store = new ChatStore(base);
-  const api = createApiChatBinding(roster, models, null, { offline: true, providerFor: model => new ScriptedProvider(script, model.protocol) });
-  const runtime = new ChatRuntime({ store, drivers: {}, api, workspace: new WorkspaceGateway(registry), handoffMs: 5 });
+  const workspace = new WorkspaceGateway(registry);
+  const runtime = new ChatRuntime(typeof agent === 'function'
+    ? { store, drivers: {}, workspace, handoffMs: 5, api: createApiChatBinding(roster, models, null, { offline: true, providerFor: model => new ScriptedProvider(agent, model.protocol) }) }
+    : { store, workspace, handoffMs: 5, drivers: Object.fromEntries((['claude', 'astra', 'sol', 'grok'] as const).map(role => [role, {
+      capability: { role, available: true, isolationVerified: true },
+      invoke: async input => { await agent.cli(input); return { text: '', exitConfirmed: true }; },
+    } satisfies ChatDriver])) as Record<ChatRole, ChatDriver> });
   t.after(() => runtime.shutdown());
   return { base, project, registry, workspaceId, store, runtime };
 }
@@ -197,6 +203,44 @@ test('a finished report cannot slip past a write that failed in the same reply',
   assert.equal(heard.length, 2, 'the report waits until the model has read that the write failed');
   assert.deepEqual(heard[1]!.map(item => item.isError === true), [true, true]);
   assert.match(heard[1]![1]!.text, /file_write/);
+  assert.equal(lead.status, 'completed', lead.error);
+  assert.match(lead.result ?? '', /没有改动/);
+});
+
+test('a command-line agent hears why a call failed, puts it right and finishes', async t => {
+  const target = 'src/index.ts';
+  const heard: string[] = [];
+  const fx = bench(t, { cli: async input => {
+    const call = async (name: string, args: unknown) => {
+      const reply = await respondCodexRequest({ id: 1, method: 'item/tool/call', params: { threadId: 't', turnId: 'u', namespace: null, tool: name, arguments: args } }, input, 't', 'u') as { result: { success: boolean; contentItems: { text: string }[] } };
+      if (!reply.result.success) heard.push(reply.result.contentItems[0]!.text);
+      return reply.result.contentItems[0]!.text;
+    };
+    await call('file_read', { path: 'src/app.ts' });
+    await call('file_write', { path: target, text: 'export const answer = 42;\n', expectedHash: null });
+    const { hash } = JSON.parse(await call('file_read', { path: target })) as { hash: string };
+    await call('file_write', { path: target, text: 'export const answer = 42;\n', expectedHash: hash });
+    await call('task_complete', { result: '答案改成了 42' });
+  } });
+  const { lead } = await ask(fx, { ...builder, leadModel: 'sol' });
+
+  assert.equal(lead.status, 'completed', lead.error);
+  assert.equal(readFileSync(path.join(fx.project, target), 'utf8'), 'export const answer = 42;\n');
+  assert.equal(heard.length, 2, heard.join('\n'));
+  assert.match(heard[0]!, /src 文件夹里有：index\.ts/);
+  assert.match(heard[1]!, /拒绝覆盖/);
+});
+
+test('a command-line agent cannot hand in its result past a write that failed, but may explain it', async t => {
+  const answers: string[] = [];
+  const fx = bench(t, { cli: async input => {
+    await assert.rejects(input.callTool('file_write', { path: 'README.md', text: '# New\n', expectedHash: null }));
+    await input.callTool('task_complete', { result: '已改好 README' }).catch(error => { answers.push((error as Error).message); });
+    await input.callTool('task_complete', { result: 'README 没有改动：文件在此期间变了' });
+  } });
+  const { lead } = await ask(fx, { ...builder, leadModel: 'sol' });
+  assert.equal(answers.length, 1);
+  assert.match(answers[0]!, /file_write/);
   assert.equal(lead.status, 'completed', lead.error);
   assert.match(lead.result ?? '', /没有改动/);
 });

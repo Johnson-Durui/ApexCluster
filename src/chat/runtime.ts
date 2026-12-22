@@ -17,7 +17,7 @@ import { allowedDelegateSeats, canDelegateByWeight, chatRoster, CLI_ROSTER, free
 import { buildApiTeamConfiguration, buildCliTeamConfiguration, synthesizeApiTeamRoster, synthesizeCliTeamRoster, type ChatTeamConfiguration, type ChatTeamInput } from './team.js';
 import { contextPolicy } from './window.js';
 import { buildHandoff, immutableBlob } from './handoff.js';
-import { explainToolFailure, isRefusal, tidyToolInput } from './tool-feedback.js';
+import { explainToolFailure, isRefusal, keepExplanation, recoveryKey, tidyToolInput } from './tool-feedback.js';
 import { apiBudgetPatch, estimateUsageUsd, parseApiRunSettings, reserveUsageUsd, type ApiRunSettings } from './api-run-settings.js';
 import { ModelThrottle } from './model-throttle.js';
 import { modelProviderFor } from '../providers/factory.js';
@@ -51,7 +51,7 @@ import { PipelineMirrorCoordinator } from '../pipeline/mirror.js';
 
 type DemoRepairPlan = { fromRevision: number; goal: string; reportRef: string };
 type FailedOutcome = { reason: string; result?: string; demoRepair?: DemoRepairPlan };
-type Active = { chat: ChatRecord; task: AgentTask; invocation: Invocation; controller: AbortController; toolController: AbortController; reason?: 'wait' | 'rotate' | 'cancel'; timer?: NodeJS.Timeout; done: Promise<void>; complete?: string; failedOutcome?: FailedOutcome; failureSubtree?: Promise<void>[]; progress: string; explicitCheckpoint?: boolean; pendingTools?: Set<Promise<ToolReply>>; toolFailures?: Map<string, { name: string; toolCallIds: Set<string> }>; receiptAcks?: Map<string, () => void> };
+type Active = { chat: ChatRecord; task: AgentTask; invocation: Invocation; controller: AbortController; toolController: AbortController; reason?: 'wait' | 'rotate' | 'cancel'; timer?: NodeJS.Timeout; done: Promise<void>; complete?: string; failedOutcome?: FailedOutcome; failureSubtree?: Promise<void>[]; progress: string; explicitCheckpoint?: boolean; pendingTools?: Set<Promise<ToolReply>>; toolFailures?: Map<string, { name: string; toolCallIds: Set<string>; named?: boolean }>; receiptAcks?: Map<string, () => void> };
 export interface WorkspaceToolHost {
   definitions: ToolDefinition[];
   assertWorkspace: (workspaceId: string, version?: number) => { version: number; name?: string };
@@ -239,8 +239,6 @@ const { $schema: _implDraft, ...implementationPlanInput } = z.toJSONSchema(imple
 const { $schema: _refinementDraft, ...refinementInput } = z.toJSONSchema(milestoneRefinementSchema);
 const { $schema: _reviewDraft, ...pipelineReviewInput } = z.toJSONSchema(pipelineReviewSchema);
 const milestoneVerifyInput = z.object({ milestoneId: z.string().min(1).max(80) }).strict();
-const canonical = (value: unknown): unknown => Array.isArray(value) ? value.map(canonical) : value && typeof value === 'object' ? Object.fromEntries(Object.entries(value).sort(([left], [right]) => left.localeCompare(right)).map(([key, item]) => [key, canonical(item)])) : value;
-const toolFailureKey = (name: string, args: unknown) => createHash('sha256').update(JSON.stringify([name, canonical(args)])).digest('hex');
 const resultReadCandidate = Symbol('resultReadCandidate');
 const toolTerminalCommitUnknown = Symbol('toolTerminalCommitUnknown');
 type ResultReadCandidate = ResultReadPage & { digest: string; legacyDigest: string; runnerEvidenceCandidate?: RunnerEvidenceMetadata };
@@ -2410,8 +2408,8 @@ export class ChatRuntime {
     }
     const toolNumber = ++invocation.toolCount;
     const toolCallId = `${invocation.id}:${toolNumber}`;
-    const failureKey = toolFailureKey(name, args);
-    const retryingFailureIds = new Set(active.toolFailures?.get(failureKey)?.toolCallIds ?? []);
+    const failureKey = policy ? undefined : recoveryKey(name, args);
+    const retryingFailureIds = new Set(failureKey ? active.toolFailures?.get(failureKey)?.toolCallIds ?? [] : []);
     let ran = false;
     this.emit(chat, 'tool_started', { name, toolCallId }, task, invocation);
     try {
@@ -2525,8 +2523,8 @@ export class ChatRuntime {
         if (!policy) { try { this.store.save(chat); } catch { /* CLI recovery reconciles the durable tool_result */ } }
         for (const fn of this.listeners.get(chat.id) ?? []) { try { fn(event); } catch { /* 客户端断开不改变任务结果。 */ } }
       } else this.emit(chat, 'tool_result', toolResultData, task, invocation);
-      const failures = active.toolFailures?.get(failureKey);
-      if (failures) { for (const id of retryingFailureIds) failures.toolCallIds.delete(id); if (!failures.toolCallIds.size) active.toolFailures!.delete(failureKey); }
+      const failures = failureKey ? active.toolFailures?.get(failureKey) : undefined;
+      if (failures && failureKey) { for (const id of retryingFailureIds) failures.toolCallIds.delete(id); if (!failures.toolCallIds.size) active.toolFailures!.delete(failureKey); }
       if (!policy && invocation.toolCount >= CHAT_LIMITS.toolActions && !active.reason && !active.complete) { checkpoint(chat, task, invocation, '12次工具动作后继续'); this.release(active, 'rotate'); reply.stop = 'rotate'; }
       return reply;
     } catch (error) {
@@ -2534,8 +2532,9 @@ export class ChatRuntime {
         chat.blockedReason = '工具结果事件提交状态未知，已停止派发；核对事件日志后再恢复'; task.status = 'interrupted'; this.release(active, 'cancel'); active.controller.abort(); active.toolController.abort(); throw error;
       }
       // Failed control/state queries remain visible in the trace; they do not invalidate work already produced.
-      if (!policy && !['task_complete','task_fail','task_state','task_evidence','result_read','plan_update','plan_read','execution_read','execution_submit_review'].includes(name)) {
-        const failures = active.toolFailures ??= new Map(); const entry = failures.get(failureKey) ?? { name, toolCallIds: new Set<string>() }; entry.toolCallIds.add(toolCallId); failures.set(failureKey, entry);
+      if (failureKey) {
+        const failures = active.toolFailures ??= new Map(); const entry = failures.get(failureKey) ?? { name, toolCallIds: new Set<string>() };
+        entry.toolCallIds.add(toolCallId); entry.named = false; failures.set(failureKey, entry);
       }
       if (error && typeof error === 'object' && (error as { exitConfirmed?: boolean }).exitConfirmed === false) {
         chat.blockedReason = '扩展工具进程退出状态未知，已停止派发；核实残留进程后再恢复';
@@ -2545,11 +2544,12 @@ export class ChatRuntime {
       }
       const planFeedback = safePlanFeedback(error, name);
       // A result that could not be recorded is the workbench's own failure. Everything else is the answer to this call.
-      const answer = policy && (!ran || error instanceof HttpError) && this.windowOpen(active)
-        ? this.failedReply(active, toolCallId, toolNumber, name, args, error, tools, actionLimit) : undefined;
-      this.emit(chat, 'tool_error', { name, error: error instanceof Error ? error.message : String(error), toolCallId, ...(answer ? { answer: answer.text } : {}),
+      const explanation = (!ran || error instanceof HttpError) && this.windowOpen(active) ? explainToolFailure(name, args, error, tools) : undefined;
+      const answer = explanation && policy ? this.failedReply(active, toolCallId, toolNumber, name, explanation, isRefusal(name, args, error), actionLimit) : undefined;
+      this.emit(chat, 'tool_error', { name, error: error instanceof Error ? error.message : String(error), toolCallId, ...(explanation ? { answer: explanation } : {}),
         ...(planFeedback ? { planError: { code: planFeedback.code, details: planFeedback.details } } : {}) }, task, invocation);
       if (answer) return answer;
+      if (explanation) keepExplanation(error, explanation);
       throw error;
     }
   }
@@ -2562,13 +2562,12 @@ export class ChatRuntime {
     catch { return false; }
     return true;
   }
-  private failedReply(active: Active, toolCallId: string, toolNumber: number, name: string, args: unknown, error: unknown, tools: readonly ToolDefinition[], actionLimit: number | null): ToolReply {
+  private failedReply(active: Active, toolCallId: string, toolNumber: number, name: string, text: string, refused: boolean, actionLimit: number | null): ToolReply {
     const { chat, invocation } = active;
-    const text = explainToolFailure(name, args, error, tools);
     const stop = this.rotateAfterLastAction(active, actionLimit) ? 'rotate' as const : undefined;
     const blob = this.store.putBlob(chat.id, `api-receipt-${invocation.id}-${toolNumber}.txt`, text);
     (invocation.toolReceiptDeliveries ??= []).push({ id: toolCallId, name, ref: blob.relativePath, hash: blob.hash, bytes: blob.bytes, failed: true });
-    return { text, isError: true, receiptId: toolCallId, ...(stop ? { stop } : {}), ...(isRefusal(name, args, error) ? { refused: true } : {}) };
+    return { text, isError: true, receiptId: toolCallId, ...(stop ? { stop } : {}), ...(refused ? { refused } : {}) };
   }
   private rotateAfterLastAction(active: Active, actionLimit: number | null): boolean {
     const { chat, task, invocation } = active;
@@ -3202,8 +3201,12 @@ export class ChatRuntime {
       if (memoIssues.length) throw new HttpError(409, memoIssues.join('；'));
       const unheard = (invocation.toolReceiptDeliveries ?? []).filter(item => item.failed && !item.delivered && item.name !== name);
       if (unheard.length) throw new HttpError(409, `同一轮里还有调用没有成功：${[...new Set(unheard.map(item => item.name))].join('、')}。先读它们的原因，处理之后再提交结果；确实不影响时在结果里写明。`);
-      const outstandingFailures = [...(active.toolFailures ?? [])].filter(([key]) => key !== toolFailureKey(name, raw));
-      if (outstandingFailures.length) throw new HttpError(409, `工具失败尚未恢复：${[...new Set(outstandingFailures.map(([, item]) => item.name))].join('、')}`);
+      // Named once, so that nothing fails unnoticed. A model that hands in its result again has made up its mind.
+      const unnamed = [...(active.toolFailures?.values() ?? [])].filter(item => !item.named);
+      if (unnamed.length) {
+        unnamed.forEach(item => { item.named = true; });
+        throw new HttpError(409, `还有工具调用没有成功：${[...new Set(unnamed.map(item => item.name))].join('、')}。先解决原因再重试；确实不影响结果时，在结果里写明，再提交一次。`);
+      }
       if (this.pending(chat, task).length || this.children(chat, task).some(t => !terminalTask(t.status) || !t.disposition || (t.status === 'interrupted' && !t.interruptionSafe))) throw new HttpError(409, '子任务、待回答问题或采用声明尚未收口');
       this.observePipelinePlan(chat, task);
       const sourceIssues = sourceCoverageIssues(chat, task, this.store); const planIssues = planCompletionIssues(chat, task); const workspaceIssues = this.options.workspace?.completionIssues?.(chat, task) ?? [];
@@ -3217,6 +3220,7 @@ export class ChatRuntime {
       if (outputIssues.length) return this.executionFeedback('PROJECT_OUTPUT_UNVERIFIED', outputIssues, task.executionPolicyVersion === 1 ? 'execution_read' : 'task_evidence');
       const executionIssues = this.executionIssues(chat, task);
       if (executionIssues.length) return this.executionFeedback('EXECUTION_REVIEW_REQUIRED', executionIssues);
+      active.toolFailures = undefined;
       active.complete = result; return { ...json({ submitted: true, completion: 'awaiting_process_exit' }), stop: 'completed' };
     }
     if (name === 'task_fail') {

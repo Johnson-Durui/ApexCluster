@@ -11,6 +11,11 @@ export const READ_ONLY_TOOLS: ReadonlySet<string> = new Set([
   'task_state', 'task_evidence', 'user_source_list', 'user_source_read', 'result_read',
 ]);
 
+/** Failures of these leave nothing undone, so the result does not have to answer for them. */
+const LEAVES_NO_GAP: ReadonlySet<string> = new Set([
+  ...READ_ONLY_TOOLS, 'plan_update', 'execution_submit_review', 'task_complete', 'task_fail',
+]);
+
 /** Arguments that name a file or folder relative to the project. */
 const PATH_ARGUMENTS: Readonly<Record<string, readonly string[]>> = {
   file_list: ['path'],
@@ -40,6 +45,11 @@ function tidyPath(value: string): string {
   return slashed.split('/').filter(part => part && part !== '.').join('/');
 }
 
+const canonical = (value: unknown): unknown => Array.isArray(value) ? value.map(canonical)
+  : value && typeof value === 'object'
+    ? Object.fromEntries(Object.entries(value).sort(([left], [right]) => left < right ? -1 : 1).map(([key, item]) => [key, canonical(item)]))
+    : value;
+
 function pathArguments(name: string, args: unknown): string[] {
   if (!args || typeof args !== 'object') return [];
   return (PATH_ARGUMENTS[name] ?? []).map(key => (args as Record<string, unknown>)[key])
@@ -53,6 +63,16 @@ export function tidyToolInput(name: string, args: unknown): unknown {
   const input = { ...args as Record<string, unknown> };
   for (const key of keys) if (typeof input[key] === 'string') input[key] = tidyPath(input[key]);
   return input;
+}
+
+/**
+ * What a later call has to succeed at to make up for a failed one, or undefined when nothing is left to make up for.
+ * For a file that is the file, not the arguments: a second try carries the new hash.
+ */
+export function recoveryKey(name: string, args: unknown): string | undefined {
+  if (LEAVES_NO_GAP.has(name)) return undefined;
+  const files = pathArguments(name, tidyToolInput(name, args));
+  return JSON.stringify(files.length ? ['file', ...files] : [name, canonical(args)]);
 }
 
 const leavesProject = (value: string) => {
@@ -127,10 +147,18 @@ export function explainToolFailure(name: string, args: unknown, error: unknown, 
   return `${name} 没有成功：${reason(name, args, error, tools)}`;
 }
 
-const canonical = (value: unknown): unknown => Array.isArray(value) ? value.map(canonical)
-  : value && typeof value === 'object'
-    ? Object.fromEntries(Object.entries(value).sort(([left], [right]) => left < right ? -1 : 1).map(([key, item]) => [key, canonical(item)]))
-    : value;
+/**
+ * Command-line agents get failed calls as exceptions, which pass through a transport that must not repeat arbitrary error
+ * texts to the model. Only an explanation written by the runtime is kept here, and only that goes out.
+ */
+const explanations = new WeakMap<object, string>();
+export function keepExplanation(error: unknown, text: string): void {
+  if (error && typeof error === 'object') explanations.set(error, text);
+}
+export function explanationOf(error: unknown): string | undefined {
+  return error && typeof error === 'object' ? explanations.get(error) : undefined;
+}
+
 const didNotWork = (reply: ToolReply) => reply.isError === true ||
   (!!reply.data && typeof reply.data === 'object' && (reply.data as { accepted?: unknown }).accepted === false);
 

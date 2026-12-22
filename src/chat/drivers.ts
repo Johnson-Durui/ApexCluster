@@ -17,6 +17,7 @@ import { createChatWindowsJobReceiptDirectory, loadChatWindowsJobSupervisorAsset
 import { WindowsJobAppServerProcess, type WindowsJobAppServerEvidence } from './windows-job-app-server.js';
 import { WorkspacePathError } from './workspace.js';
 import { safePlanFeedback } from './plans.js';
+import { explanationOf } from './tool-feedback.js';
 import { ZodError } from 'zod';
 
 type Proof = { version: string; fingerprint: string; policy: string; verified: true; isolationVerified: true; tests: Record<string, boolean>; nativeToolExclusion?: CursorNativeToolExclusionBinding; runtime?: { windowsJobSupervisor?: ReturnType<typeof loadChatWindowsJobSupervisorAssets> } };
@@ -230,7 +231,10 @@ export async function respondCodexRequest(message: any, input: DriverInput, thre
     const result = await input.callTool(message.params.tool, message.params.arguments);
     if (input.signal.aborted) throw new Error('cancelled');
     return { id: message.id, result: { success: true, contentItems: [{ type: 'inputText', text: result.text.slice(0, CHAT_LIMITS.toolText) }] } };
-  } catch (error) { const feedback = !input.signal.aborted ? safePlanFeedback(error, message.params.tool) : null; return { id: message.id, result: { success: false, contentItems: [{ type: 'inputText', text: feedback?.text.slice(0, CHAT_LIMITS.toolText) ?? '工具调用失败' }] } }; }
+  } catch (error) {
+    const text = input.signal.aborted ? undefined : safePlanFeedback(error, message.params.tool)?.text ?? explanationOf(error);
+    return { id: message.id, result: { success: false, contentItems: [{ type: 'inputText', text: text?.slice(0, CHAT_LIMITS.toolText) ?? '工具调用失败' }] } };
+  }
 }
 
 type CodexRpc = { id?: number; method?: string; params?: any; result?: any; error?: any };
@@ -571,9 +575,9 @@ export async function runCursorHostTools(input: DriverInput, isolation: CursorWr
     catch (e) {
       if (input.signal.aborted) return { text: '', exitConfirmed: true, finishReason: 'cancelled' };
       if (e && typeof e === 'object' && (e as { exitConfirmed?: boolean }).exitConfirmed === false) throw driverError(e, false);
-      const feedback = safePlanFeedback(e, obj.tool);
-      if (feedback) {
-        history.push({ tool: obj.tool, error: true, text: feedback.text.slice(0, CHAT_LIMITS.toolText) });
+      const explained = safePlanFeedback(e, obj.tool)?.text ?? explanationOf(e);
+      if (explained) {
+        history.push({ tool: obj.tool, error: true, text: explained.slice(0, CHAT_LIMITS.toolText) });
         continue;
       }
       if (!(e instanceof WorkspacePathError || e instanceof ZodError)) throw driverError(e, true);
