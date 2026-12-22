@@ -49,8 +49,16 @@ const toolCall = z.object({
   type: z.literal('tool_call'),
   callId: z.string().min(1),
   name: z.string().min(1),
-  args: z.record(z.string(), z.unknown()),
+  /** Checked by the tool itself, which can tell the model what is wrong with them. */
+  args: z.unknown(),
 }).strict();
+
+/** Arguments as the model wrote them. Broken JSON stays text, which the tool turns down with a reason instead of ending the session. */
+export function parseToolArguments(text: string): unknown {
+  if (!text.trim()) return {};
+  try { return JSON.parse(text) as unknown; } catch { return text; }
+}
+
 const displayEvent = z.object({ type: z.enum(['text', 'reasoning_summary']), delta: z.string() }).strict();
 const responseMetadata = z.object({ type: z.literal('response_metadata'), modelId: z.string().min(1).optional(), effort: z.string().min(1).optional() }).strict();
 
@@ -68,7 +76,6 @@ export function createProviderSession<Item>(init: ProviderSessionInit, adapter: 
   const { apiKey } = adapter;
   assertNoKey({ model: init.model, system: init.system, tools: init.tools, cacheKey: init.cacheKey }, apiKey);
   let history: Item[] = [];
-  const names = new Set(init.tools.map(tool => tool.name));
   let used = { input: 0, output: 0 };
   let pending: string[] = [];
   let running = false;
@@ -112,8 +119,9 @@ export function createProviderSession<Item>(init: ProviderSessionInit, adapter: 
           turn.events.filter(event => event.type === type).map(event => event.delta).join('')), apiKey);
         const calls = turn.toolCalls;
         const ids = calls.map(call => call.callId);
+        // A name that was never offered is the model's mistake and gets an answer like any other failed call.
         if ((turn.reason === 'tool_calls') !== (calls.length > 0) || new Set(ids).size !== ids.length ||
-          calls.some(call => !names.has(call.name))) throw new Error('Invalid provider tool call set');
+          (calls.length > 0 && !init.tools.length)) throw new Error('Invalid provider tool call set');
 
         history = requestHistory.concat(turn.historyItems);
         pending = ids;

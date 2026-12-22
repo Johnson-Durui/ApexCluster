@@ -252,9 +252,28 @@ export class WorkspacePathError extends Error {
   constructor(message: string) { super(message); this.name = 'WorkspacePathError'; }
 }
 
+/** The path names credentials or version-control data. No task gets access, however the path is written. */
+export class WorkspaceRefusedError extends WorkspacePathError {}
+
 export class WorkspaceFileMissingError extends Error {
-  constructor(relativePath: string) { super('文件路径不存在：' + relativePath); }
+  constructor(readonly relativePath: string, private readonly root?: string) { super('文件路径不存在：' + relativePath); }
+
+  /** The closest folder that does exist and what the file tools would show in it. */
+  nearby(limit = 30): { folder: string; entries: string[]; omitted: number } | undefined {
+    if (!this.root) return undefined;
+    const parts = this.relativePath.replaceAll('\\', '/').split('/').slice(0, -1);
+    while (parts.length && !statSync(path.join(this.root, ...parts), { throwIfNoEntry: false })?.isDirectory()) parts.pop();
+    const names = readdirSync(path.join(this.root, ...parts), { withFileTypes: true })
+      .filter(entry => (entry.isDirectory() || entry.isFile()) && !SKIP_COPY.has(entry.name) && !sensitivePath([...parts, entry.name])
+        && (parts.length || !['.agent', PROJECT_OUTPUT_DIRECTORY].includes(entry.name.toLowerCase())))
+      .map(entry => entry.isDirectory() ? `${entry.name}/` : entry.name).sort();
+    return { folder: parts.join('/'), entries: names.slice(0, limit), omitted: Math.max(0, names.length - limit) };
+  }
 }
+
+const readAgain = '请重新用 file_read 读取，再用读到的 hash 作 expectedHash。';
+const newFileHash = '文件不存在，不能使用已有文件哈希。新文件的 expectedHash 写 null。';
+const staleHash = (expectedHash: string | null) => `${expectedHash ? '文件已被其他操作修改' : '文件已经存在'}，拒绝覆盖。${readAgain}`;
 
 function assertSafeWindowsSegment(segment: string): void {
   if (!segment || segment === '.' || segment === '..') throw new WorkspacePathError('文件路径包含不安全的路径段。');
@@ -274,7 +293,7 @@ function safeRelative(relative: string): string {
   parts.forEach(assertSafeWindowsSegment);
   if (parts[0]!.toLowerCase() === PROJECT_OUTPUT_DIRECTORY) throw new WorkspacePathError('agent-outputs 是受管产物目录，请使用会话文件工具访问正式产物。');
   if (sensitivePath(parts)) {
-    throw new WorkspacePathError('文件路径指向凭证、认证或版本控制元数据。');
+    throw new WorkspaceRefusedError('文件路径指向凭证、认证或版本控制元数据。');
   }
   return parts.join(path.sep);
 }
@@ -304,7 +323,7 @@ function resolveSafe(root: string, relative: string, allowMissingLeaf = false): 
     cursor = path.join(cursor, parts[index]!);
     if (!existsSync(cursor)) {
       if (allowMissingLeaf && index === parts.length - 1) return candidate;
-      throw new WorkspaceFileMissingError(relative);
+      throw new WorkspaceFileMissingError(relative, root);
     }
     const info = lstatSync(cursor);
     if (isReparse(info)) throw new Error(`文件路径包含链接或 junction：${relative}`);
@@ -490,10 +509,10 @@ export class WorkspaceRegistry {
     const workspace = this.assert(id);
     const absolute = resolveSafe(workspace.path, relativePath, true);
     const created = !existsSync(absolute);
-    if (created && expectedHash !== null) throw new Error('文件不存在，不能使用已有文件哈希。');
+    if (created && expectedHash !== null) throw new Error(newFileHash);
     if (!created) {
       const current = hash(readFileSync(absolute));
-      if (!expectedHash || current !== expectedHash) throw new Error('文件已被其他操作修改，拒绝覆盖。');
+      if (!expectedHash || current !== expectedHash) throw new Error(staleHash(expectedHash));
     }
     mkdirSync(path.dirname(absolute), { recursive: true });
     const data = Buffer.from(text, 'utf8');
@@ -507,7 +526,7 @@ export class WorkspaceRegistry {
     }
     if (!created && hash(readFileSync(absolute)) !== expectedHash) {
       unlinkSync(temp);
-      throw new Error('文件在写入提交前发生变化，拒绝覆盖。');
+      throw new Error(`文件在写入提交前发生变化，拒绝覆盖。${readAgain}`);
     }
     renameSync(temp, absolute);
     return { hash: hash(data), created };
@@ -843,6 +862,7 @@ export class WorkspaceRegistry {
     if (!Number.isInteger(offset) || offset < 0) throw new Error('文件读取偏移量无效。');
     const absolute = resolveSafe(root, relativePath);
     const info = statSync(absolute);
+    if (info.isDirectory()) throw new Error('这是文件夹，请用 file_list 查看里面的文件。');
     if (!info.isFile() || info.size > MAX_FILE_BYTES) throw new Error('只允许读取大小受限的普通文件。');
     const data = readFileSync(absolute); const text = data.toString('utf8');
     const end = Math.min(text.length, offset + maxChars);
@@ -872,13 +892,13 @@ export class WorkspaceRegistry {
 
   private writeAt(root: string, relativePath: string, text: string, expectedHash: string | null) {
     const absolute = resolveSafe(root, relativePath, true); const created = !existsSync(absolute);
-    if (created && expectedHash !== null) throw new Error('文件不存在，不能使用已有文件哈希。');
-    if (!created && (!expectedHash || hash(readFileSync(absolute)) !== expectedHash)) throw new Error('文件已被其他操作修改，拒绝覆盖。');
+    if (created && expectedHash !== null) throw new Error(newFileHash);
+    if (!created && (!expectedHash || hash(readFileSync(absolute)) !== expectedHash)) throw new Error(staleHash(expectedHash));
     mkdirSync(path.dirname(absolute), { recursive: true }); const data = Buffer.from(text, 'utf8');
     const temp = `${absolute}.${process.pid}.${randomUUID()}.tmp`; writeFileSync(temp, data, { flag: 'wx' });
     const parent = path.dirname(absolute); const parentInfo = lstatSync(parent);
     if (isReparse(parentInfo) || !inside(realpathSync.native(parent), root)) { unlinkSync(temp); throw new Error('文件父目录在写入期间发生变化。'); }
-    if (!created && hash(readFileSync(absolute)) !== expectedHash) { unlinkSync(temp); throw new Error('文件在写入提交前发生变化，拒绝覆盖。'); }
+    if (!created && hash(readFileSync(absolute)) !== expectedHash) { unlinkSync(temp); throw new Error(`文件在写入提交前发生变化，拒绝覆盖。${readAgain}`); }
     renameSync(temp, absolute); return { hash: hash(data), created };
   }
 }

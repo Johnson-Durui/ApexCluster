@@ -13,6 +13,7 @@ const now = () => new Date().toISOString();
 
 function fixture(t: TestContext) {
   const workRoot = path.join(process.cwd(), 'work');
+  mkdirSync(workRoot, { recursive: true });
   const root = mkdtempSync(path.join(workRoot, 'chat-gateway-'));
   t.after(() => {
     if (path.dirname(root) !== workRoot || !path.basename(root).startsWith('chat-gateway-')) throw new Error(`unsafe cleanup ${root}`);
