@@ -1,8 +1,9 @@
-// Orca-inspired quiet borderless pill surface switcher + 1-click Task Layout Presets
-// for the right pane of ChatWorkspace. Supports keyboard navigation (ArrowLeft/Right/Home/End).
+// Tabs of the right side of the workbench, the receipt first. Arrow keys, Home and End move between them.
+// The task layouts (LAYOUT_PRESETS) are in the command palette.
 import { useRef, type KeyboardEvent } from 'react';
 import { Icon, type IconName } from '../../../components/ui';
 import { useI18n } from '../../../lib/i18n';
+import { WORDS } from '../../../components/receipt/Receipt';
 import type { LayoutPreset, SurfaceBadges, WorkspaceSurface } from './types';
 import './surfaces.css';
 
@@ -17,61 +18,67 @@ interface SurfaceDef {
 
 export const WORKSPACE_SURFACES: ReadonlyArray<SurfaceDef> = [
   {
-    id: 'observatory',
-    icon: 'activity',
-    zh: '观测台',
-    en: 'Observatory',
-    tipZh: '实时多 Lab 协作拓扑、决策管道与上下文窗口',
-    tipEn: 'Live multi-lab topology, pipeline stages, and context windows',
+    id: 'receipt',
+    icon: 'file',
+    zh: '收据',
+    en: 'Receipt',
+    tipZh: '在干净的副本里跑检查，看真实的结果',
+    tipEn: 'Run the checks in a clean copy and see how they really ended',
   },
   {
     id: 'diff',
     icon: 'review',
-    zh: '审查',
-    en: 'Diff',
-    tipZh: 'Git 变更与文件浏览、行级批注、跨 Lab 评审',
-    tipEn: 'Git diff & file explorer, line-range review notes, cross-lab critique',
+    zh: '改动',
+    en: 'Changes',
+    tipZh: '改了哪些文件、哪些行，可以逐行写意见',
+    tipEn: 'What changed, file by file and line by line, with notes',
   },
   {
     id: 'terminal',
     icon: 'terminal',
-    zh: '终端',
-    en: 'Terminal',
-    tipZh: '工作区实时流式终端、OSC 7501 状态感知与快捷脚本',
-    tipEn: 'Live workspace streaming terminal, OSC 7501 status, and script chips',
+    zh: '命令',
+    en: 'Commands',
+    tipZh: '在项目文件夹里运行命令，看输出',
+    tipEn: 'Run commands in the project folder and read their output',
   },
   {
     id: 'preview',
     icon: 'monitor',
     zh: '预览',
     en: 'Preview',
-    tipZh: '本地端口自动发现、响应式视口与 Design Note 反馈',
-    tipEn: 'Localhost port discovery, responsive viewports, and design feedback',
+    tipZh: '打开你在本机运行的网页，按桌面、平板和手机的尺寸看',
+    tipEn: 'Look at a page that runs on this computer, in desktop, tablet and phone size',
+  },
+  {
+    id: 'observatory',
+    icon: 'activity',
+    zh: '过程',
+    en: 'Progress',
+    tipZh: '现在谁在做什么，做到了哪一步',
+    tipEn: 'Who is doing what right now, and how far they are',
   },
   {
     id: 'arena',
     icon: 'layers',
-    zh: '6-Lab',
-    en: '6-Lab',
-    tipZh: '6-Lab 实时矩阵对比、共享 SOUL/MEMORY 编辑与历史检索',
-    tipEn: '6-Lab live arena, shared SOUL/MEMORY editor, and Session Vault search',
+    zh: '更多',
+    en: 'More',
+    tipZh: '比较各家模型的回答、写给模型的备忘、搜索以前的对话',
+    tipEn: 'Compare answers of several models, notes for the models, search in earlier chats',
   },
 ];
 
 export const LAYOUT_PRESETS: ReadonlyArray<{ id: LayoutPreset; zh: string; en: string }> = [
-  { id: 'observatory', zh: '拓扑协作', en: 'Observatory' },
-  { id: 'code-diff', zh: '代码审查', en: 'Code + Diff' },
-  { id: 'terminal', zh: '开发终端', en: 'Dev + Term' },
-  { id: 'preview', zh: '实时预览', en: 'UI Preview' },
-  { id: 'arena', zh: '6-Lab 任务', en: '6-Lab' },
-  { id: 'focus-chat', zh: '专注对话', en: 'Focus Chat' },
+  { id: 'receipt', zh: '对话和收据', en: 'Chat and receipt' },
+  { id: 'code-diff', zh: '对话和改动', en: 'Chat and changes' },
+  { id: 'terminal', zh: '对话和命令', en: 'Chat and commands' },
+  { id: 'preview', zh: '对话和预览', en: 'Chat and preview' },
+  { id: 'observatory', zh: '对话和过程', en: 'Chat and progress' },
+  { id: 'focus-chat', zh: '只看对话', en: 'Chat only' },
 ];
 
 export interface WorkspaceSurfaceBarProps {
   active: WorkspaceSurface;
   onSelect(surface: WorkspaceSurface): void;
-  preset: LayoutPreset;
-  onPreset(preset: LayoutPreset): void;
   badges?: SurfaceBadges;
   maximised: boolean;
   onToggleMax(): void;
@@ -81,14 +88,13 @@ export interface WorkspaceSurfaceBarProps {
 export function WorkspaceSurfaceBar({
   active,
   onSelect,
-  preset,
-  onPreset,
   badges,
   maximised,
   onToggleMax,
   onCollapse,
 }: WorkspaceSurfaceBarProps) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
+  const w = WORDS[locale];
   const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
 
   function onTabKeyDown(event: KeyboardEvent<HTMLDivElement>) {
@@ -115,7 +121,7 @@ export function WorkspaceSurfaceBar({
       <div
         className="surface-tabs"
         role="tablist"
-        aria-label={t('工作台视图切换', 'Workbench Surfaces')}
+        aria-label={t('右侧看什么', 'What to show on the right')}
         onKeyDown={onTabKeyDown}
       >
         {WORKSPACE_SURFACES.map((item, idx) => {
@@ -138,6 +144,10 @@ export function WorkspaceSurfaceBar({
               <Icon name={item.icon} size={13} />
               <span>{t(item.zh, item.en)}</span>
 
+              {item.id === 'receipt' && badges?.receipt ? (
+                <span className={`surface-pill-badge is-${badges.receipt}`}>{badges.receipt === 'running' ? w.running : w.stamp[badges.receipt]}</span>
+              ) : null}
+
               {item.id === 'observatory' && badges?.observatoryActive ? (
                 <span className="surface-pill-badge is-accent">{badges.observatoryActive}</span>
               ) : null}
@@ -152,7 +162,7 @@ export function WorkspaceSurfaceBar({
               {item.id === 'terminal' && badges?.terminalState && badges.terminalState !== 'idle' ? (
                 <span
                   className={`surface-status-dot is-${badges.terminalState}`}
-                  aria-label={badges.terminalState === 'working' ? t('终端运行中', 'Terminal running') : t('终端等待输入', 'Terminal needs attention')}
+                  aria-label={badges.terminalState === 'working' ? t('命令正在运行', 'A command is running') : t('命令在等你输入', 'A command is waiting for you')}
                 />
               ) : item.id === 'terminal' && badges?.terminalTabs ? (
                 <span className="surface-pill-badge">{badges.terminalTabs}</span>
@@ -162,34 +172,18 @@ export function WorkspaceSurfaceBar({
                 <span className="surface-pill-badge">{badges.previewPorts}</span>
               ) : null}
 
-              {item.id === 'arena' && badges?.labsReady !== undefined && badges?.labsTotal ? (
-                <span className="surface-pill-badge">{badges.labsReady}/{badges.labsTotal}</span>
-              ) : null}
             </button>
           );
         })}
       </div>
 
       <div className="surface-bar-right">
-        <select
-          className="surface-preset-select"
-          aria-label={t('任务布局预设', 'Task Layout Preset')}
-          value={preset}
-          onChange={e => onPreset(e.target.value as LayoutPreset)}
-        >
-          {LAYOUT_PRESETS.map(item => (
-            <option key={item.id} value={item.id}>
-              {t(item.zh, item.en)}
-            </option>
-          ))}
-        </select>
-
         {!maximised ? (
           <button
             type="button"
             className="surface-icon-btn"
-            aria-label={t('收起右侧工作台', 'Collapse right workbench')}
-            title={t('收起右侧工作台', 'Collapse right workbench')}
+            aria-label={t('收起右侧', 'Hide the right side')}
+            title={t('收起右侧', 'Hide the right side')}
             onClick={onCollapse}
           >
             <Icon name="panel-right" size={14} />
@@ -199,8 +193,8 @@ export function WorkspaceSurfaceBar({
         <button
           type="button"
           className="surface-icon-btn"
-          aria-label={maximised ? t('还原分屏', 'Restore split view') : t('最大化工作台', 'Maximize workbench')}
-          title={maximised ? t('还原分屏 (Alt+A)', 'Restore split (Alt+A)') : t('最大化工作台 (Alt+A)', 'Maximize workbench (Alt+A)')}
+          aria-label={maximised ? t('回到左右两栏', 'Back to two columns') : t('铺满', 'Fill the window')}
+          title={maximised ? t('回到左右两栏 (Alt+A)', 'Back to two columns (Alt+A)') : t('铺满 (Alt+A)', 'Fill the window (Alt+A)')}
           aria-keyshortcuts="Alt+A"
           onClick={onToggleMax}
         >

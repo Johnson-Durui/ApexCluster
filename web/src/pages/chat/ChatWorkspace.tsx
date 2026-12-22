@@ -88,6 +88,8 @@ function WorkspaceGrid(props: ChatWorkspaceProps & { workRef: { current: HTMLEle
     if (!signal || signal.seq === lastLayoutSeq.current) return;
     lastLayoutSeq.current = signal.seq;
     if (typeof signal.collapsed === 'boolean') {
+      // On a narrow window there is no room for two columns: what was asked for fills it.
+      if (!signal.collapsed && autoCollapse(size.w, 0)) setMaximised(true);
       setUserCollapsed(signal.collapsed);
       writeStored(COLLAPSED_KEY, signal.collapsed ? '1' : null);
       if (signal.collapsed && maximised) setMaximised(false);
@@ -97,7 +99,7 @@ function WorkspaceGrid(props: ChatWorkspaceProps & { workRef: { current: HTMLEle
       setFraction(signal.fraction);
       writeStored(THREAD_KEY, signal.fraction === null ? null : String(Math.round(signal.fraction * 10000) / 10000));
     }
-  }, [props.layoutSignal, maximised]);
+  }, [props.layoutSignal, maximised, size.w]);
 
   useLayoutEffect(() => {
     const element = workRef.current;
@@ -188,7 +190,7 @@ function WorkspaceGrid(props: ChatWorkspaceProps & { workRef: { current: HTMLEle
   // inside it and refocuses its tab on the next mount. No workspace-level focus tracking (it went stale when focus left
   // through the portaled top-bar buttons and then pulled focus into the inspector on a later placement change).
 
-  const expandMap = () => { setUserCollapsed(false); writeStored(COLLAPSED_KEY, null); };
+  const expandMap = () => { setUserCollapsed(false); writeStored(COLLAPSED_KEY, null); if (autoCollapse(size.w, 0)) maximise(); };
   const collapseMap = () => { setUserCollapsed(true); writeStored(COLLAPSED_KEY, '1'); if (maximised) restore(); };
   // The dock row sizes itself: ChatInspector owns its height, its row splitter and dmw:deck:dock-h:v1 (§4.9). This
   // wrapper only carries the collapsed state, so the page has exactly one 调整协作详情高度 separator.

@@ -86,13 +86,15 @@ export class ReceiptDesk {
     return this.entry(job, folder, true);
   }
 
-  read(workspace: { id: string; path: string }, id: string): { entry: ReceiptEntry; record: ReceiptRecord | null; intact: boolean } {
+  /** `since` is when the running check began: the paper is written again whenever one ends. */
+  read(workspace: { id: string; path: string }, id: string): { entry: ReceiptEntry; record: ReceiptRecord | null; intact: boolean; since?: string } {
     const folder = this.folder(workspace, id);
     const running = this.running.get(workspace.id)?.job.id === id;
     const paper = this.paper(folder);
     const entry = id === TERMINAL ? this.fromTerminal(workspace) : this.entry(readJson<Job>(path.join(folder, 'job.json')) ?? { id, startedAt: '', checks: [] }, folder, running);
     if (!entry) throw new HttpError(404, '没有这张收据');
-    return { entry, record: paper?.record ?? null, intact: paper?.intact ?? false };
+    const since = running && paper ? { since: statSync(path.join(folder, 'receipt.json')).mtime.toISOString() } : {};
+    return { entry, record: paper?.record ?? null, intact: paper?.intact ?? false, ...since };
   }
 
   /** The saved page: one file to send, print or keep. */

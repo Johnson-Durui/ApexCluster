@@ -34,6 +34,7 @@ import { ArenaMemoryPane } from './surfaces/ArenaMemoryPane';
 import { DiffReviewPane } from './surfaces/DiffReviewPane';
 import { FolderPickerModal } from './surfaces/FolderPickerModal';
 import { PreviewPane } from './surfaces/PreviewPane';
+import { ReceiptPane } from './surfaces/ReceiptPane';
 import { TerminalPane } from './surfaces/TerminalPane';
 import {
   isWorkspaceSurface,
@@ -41,6 +42,7 @@ import {
   resolveLayoutPreset,
   writeStoredSurface,
   type LayoutPreset,
+  type ReceiptStatus,
   type SurfaceBadges,
   type TerminalOscState,
   type WorkspaceSurface,
@@ -59,14 +61,6 @@ export { validateAttachmentFiles } from './hooks/useChatSend';
 
 const NO_DRIVERS: never[] = [];
 type Route = { chatId: string | null; fresh: boolean; demoParam: boolean };
-
-function presetForSurface(surface: WorkspaceSurface): LayoutPreset {
-  if (surface === 'diff') return 'code-diff';
-  if (surface === 'terminal') return 'terminal';
-  if (surface === 'preview') return 'preview';
-  if (surface === 'arena') return 'arena';
-  return 'observatory';
-}
 
 export default function ChatPage() {
   const parsed = parseChatHash(location.hash);
@@ -144,27 +138,28 @@ function ChatSession({ route, handoff }: { route: Route; handoff: { current: str
 
   // V2 Multi-Surface Workbench state
   const [surface, setSurface] = useState<WorkspaceSurface>(() => readStoredSurface());
-  const [layoutPreset, setLayoutPreset] = useState<LayoutPreset>(() => presetForSurface(readStoredSurface()));
   const [layoutSignal, setLayoutSignal] = useState<{ seq: number; collapsed?: boolean; fraction?: number | null }>({ seq: 0 });
   const [folderPickerOpen, setFolderPickerOpen] = useState(false);
   const [injectedSource, setInjectedSource] = useState('');
 
   // Live surface badges
+  const [receiptStatus, setReceiptStatus] = useState<ReceiptStatus>();
   const [diffStats, setDiffStats] = useState({ files: 0, added: 0, deleted: 0, notes: 0 });
   const [termStatus, setTermStatus] = useState<{ state: TerminalOscState; tabs: number }>({ state: 'idle', tabs: 0 });
   const [previewPorts, setPreviewPorts] = useState(0);
   const [labsSummary, setLabsSummary] = useState<{ ready: number; total: number } | null>(null);
 
+  // The right side follows the work until the person picks a tab: who is doing what, and then the receipt.
+  const picked = useRef(false);
   const selectSurface = useCallback((next: WorkspaceSurface) => {
+    picked.current = true;
     setSurface(next);
     writeStoredSurface(next);
-    setLayoutPreset(presetForSurface(next));
     setLayoutSignal(prev => ({ seq: prev.seq + 1, collapsed: false }));
   }, []);
 
   const applyPreset = useCallback((nextPreset: LayoutPreset) => {
     const plan = resolveLayoutPreset(nextPreset);
-    setLayoutPreset(nextPreset);
     if (!plan.collapsed) {
       setSurface(plan.surface);
       writeStoredSurface(plan.surface);
@@ -243,18 +238,29 @@ function ChatSession({ route, handoff }: { route: Route; handoff: { current: str
   );
   const canStop = chat?.tasks.some(activeTask) ?? false;
   const active = isWorkActive(model.tasks, demo.paused);
+  const live = isLiveOrigin(state.origin);
+  useEffect(() => { if (send.sending) picked.current = false; }, [send.sending]);
+  const working = useRef(canStop);
+  useEffect(() => {
+    if (working.current === canStop) return;
+    working.current = canStop;
+    if (live && !picked.current) setSurface(canStop ? 'observatory' : 'receipt');
+  }, [canStop, live]);
   const streams = visibleStreams(state);
   const welcome = !loading && !loadError && !state.messages.length && !streams.length;
   const pendingGate = chat?.pipeline?.stage === 'gate-a' ? 'A' : chat?.pipeline?.stage === 'gate-b' ? 'B' : null;
-  const live = isLiveOrigin(state.origin);
   const effectiveWorkspaceId = chat?.workspaceId ?? (grants.selected || undefined);
   const bound = grants.workspaces.find(item => item.id === effectiveWorkspaceId);
+  // Written by the program when a run ends (publishRunReceipt); a model can not publish a file of this name.
+  const runReceipt = chat?.artifacts.findLast(item => item.name === 'RECEIPT.json' && item.provenance === 'workspace');
+  const lastWords = state.messages.findLast(item => item.role !== 'user');
   const runningSeat = model.tasks
     .filter(task => task.status === 'running')
     .sort((a, b) => (Date.parse(b.updatedAt) || 0) - (Date.parse(a.updatedAt) || 0))[0]?.role;
 
   const surfaceBadges = useMemo<SurfaceBadges>(
     () => ({
+      receipt: receiptStatus,
       observatoryActive: model.tasks.filter(t => t.status === 'running').length,
       diffFiles: diffStats.files,
       diffAdded: diffStats.added,
@@ -266,7 +272,7 @@ function ChatSession({ route, handoff }: { route: Route; handoff: { current: str
       labsReady: labsSummary?.ready ?? capabilities.filter(c => c.available).length,
       labsTotal: labsSummary?.total ?? (capabilities.length || 6),
     }),
-    [model.tasks, diffStats, termStatus, previewPorts, labsSummary, capabilities],
+    [receiptStatus, model.tasks, diffStats, termStatus, previewPorts, labsSummary, capabilities],
   );
 
   // Completion observed live (§7 row 13): one toast; its action has a non-toast twin (deliverables, inspector 文件).
@@ -559,15 +565,15 @@ function ChatSession({ route, handoff }: { route: Route; handoff: { current: str
             <WorkspaceSurfaceBar
               active={surface}
               onSelect={selectSurface}
-              preset={layoutPreset}
-              onPreset={applyPreset}
               badges={surfaceBadges}
               maximised={context.variant === 'full'}
               onToggleMax={context.onToggleMax}
               onCollapse={context.onCollapse}
             />
             <div className="surface-body">
-              {surface === 'observatory' ? (
+              {surface === 'receipt' ? (
+                <ReceiptPane workspaceId={effectiveWorkspaceId} workspaceName={bound?.name} runUrl={runReceipt && chatApi.artifactUrl(chat!.id, runReceipt.id)} lastWords={lastWords?.text} lastWordsAt={lastWords?.createdAt} onStatus={setReceiptStatus} />
+              ) : surface === 'observatory' ? (
                 <ChatMap
                   model={model}
                   chat={chat}

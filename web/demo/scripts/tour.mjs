@@ -94,7 +94,7 @@ const liveRun = [
   at('play-gate-a-confirm', String.raw`
     const button = need($('.gate-wrap[data-gate="A"] [data-gate-confirm]'), 'gate A confirm button is gone (auto-confirmed before the click?)');
     button.click();
-    const receipt = need(await until(() => $$('.chat-message.receipt').find(node => node.innerText.includes('关卡 A')), 8000), 'no gate A receipt');
+    const receipt = need(await until(() => $$('.chat-message.gate-answer').find(node => node.innerText.includes('关卡 A')), 8000), 'no gate A receipt');
     need(receipt.innerText.includes('由你决定'), 'gate A receipt is not 由你决定: ' + flat(receipt.innerText));
     need(await until(() => stageNow() === 'implementation', 8000), 'the implementation stage did not start');
     await sleep(1500);
@@ -113,7 +113,7 @@ const liveRun = [
     need(/关卡 B 等待你确认 · \d+ 秒后自动确认/.test(pill()), 'the pill shows no gate B countdown: ' + pill());
     return { card: flat(card.innerText).slice(0, 220), ...state() };`, { ...SMALL, expectText: ['关卡 B', '确认继续'] }),
   at('play-gate-b-auto', String.raw`
-    const receipt = need(await until(() => $$('.chat-message.receipt').find(node => node.innerText.includes('关卡 B')), 30000), 'gate B was not decided');
+    const receipt = need(await until(() => $$('.chat-message.gate-answer').find(node => node.innerText.includes('关卡 B')), 30000), 'gate B was not decided');
     need(receipt.innerText.includes('由系统自动通过'), 'gate B receipt is not the automatic one: ' + flat(receipt.innerText));
     const done = need(await until(async () => (await snapshot()).chat.pipeline?.stage === 'completed', 30000), 'the pipeline did not reach completed');
     await sleep(2500);
@@ -387,7 +387,7 @@ const unattended = [
     const gates = snap.messages.filter(message => message.pipelineGate).map(message => message.pipelineGate.id + ':' + (message.auto ? 'auto' : 'user'));
     need(gates.join(',') === 'A:auto,B:auto', 'expected both gates decided automatically, got ' + gates.join(','));
     need(snap.chat.tasks.every(task => task.status === 'completed') && snap.chat.artifacts.length === 14, 'the unattended run is incomplete');
-    const answer = $$('.chat-message.receipt').at(-1);
+    const answer = $$('.chat-message.gate-answer').at(-1);
     if (answer) await reveal(answer, 'start');
     return { gates, tasks: snap.chat.tasks.length, artifacts: snap.chat.artifacts.length, ...state() };`,
     { ...SMALL, ...LIVE, expectText: ['由系统自动通过'] }),

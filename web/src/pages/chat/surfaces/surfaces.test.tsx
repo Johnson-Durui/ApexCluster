@@ -9,27 +9,21 @@ import { resolveLayoutPreset } from './types';
 import { WorkspaceSurfaceBar } from './WorkspaceSurfaceBar';
 
 describe('ApexCluster v2.0 Multi-Surface Workbench', () => {
-  it('renders all 5 Orca-style surface pills, badges, and layout presets in WorkspaceSurfaceBar', () => {
+  it('shows the receipt first, plain names and what each pane has to say', () => {
     const html = renderToStaticMarkup(
       <WorkspaceSurfaceBar
         active="diff"
         onSelect={vi.fn()}
-        preset="code-diff"
-        onPreset={vi.fn()}
-        badges={{ observatoryActive: 2, diffFiles: 5, diffNotes: 3, terminalState: 'working', previewPorts: 2, labsReady: 6, labsTotal: 6 }}
+        badges={{ receipt: 'failed', observatoryActive: 2, diffFiles: 5, diffNotes: 3, terminalState: 'working', previewPorts: 2 }}
         maximised={false}
         onToggleMax={vi.fn()}
         onCollapse={vi.fn()}
       />,
     );
-    expect(html).toContain('观测台');
-    expect(html).toContain('审查');
-    expect(html).toContain('终端');
-    expect(html).toContain('预览');
-    expect(html).toContain('6-Lab');
+    expect([...html.matchAll(/<span>([^<]+)<\/span>/g)].map(match => match[1])).toEqual(['收据', '改动', '命令', '预览', '过程', '更多']);
+    expect(html).toContain('is-failed">退回');
     expect(html).toContain('aria-selected="true"');
     expect(html).toContain('is-working');
-    expect(html).toContain('6/6');
     expect(resolveLayoutPreset('focus-chat').collapsed).toBe(true);
     expect(resolveLayoutPreset('code-diff')).toEqual({ surface: 'diff', collapsed: false, fraction: 0.38 });
   });
