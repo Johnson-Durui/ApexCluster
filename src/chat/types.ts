@@ -22,6 +22,8 @@ export interface ToolReceiptDelivery {
   hash: string;
   bytes: number;
   terminal?: true;
+  /** The call did not work; the stored text is the explanation written for the model. */
+  failed?: true;
   delivered?: true;
 }
 /** One immutable whole-note version. Only the latest version is shown to the model by default. */
@@ -223,7 +225,13 @@ export interface ChatEvent {
   data: unknown;
 }
 export interface ToolDefinition { name: string; description: string; inputSchema: Record<string, unknown> }
-export interface ToolReply { text: string; data?: unknown; stop?: 'wait' | 'rotate' | 'completed'; ticketId?: string; processExitConfirmed?: boolean; receiptId?: string }
+export interface ToolReply {
+  text: string; data?: unknown; stop?: 'wait' | 'rotate' | 'completed'; ticketId?: string; processExitConfirmed?: boolean; receiptId?: string;
+  /** The call did not work. The text tells the model why and what to do instead. */
+  isError?: true;
+  /** The call asked for something no task may touch: credentials, version-control data or a path outside the project. */
+  refused?: true;
+}
 export interface DriverInput {
   chatId: string; task: AgentTask; invocation: Invocation; directory: string;
   systemPrompt: string; prompt: string; tools: ToolDefinition[]; signal: AbortSignal;

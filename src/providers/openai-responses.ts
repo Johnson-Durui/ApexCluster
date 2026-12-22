@@ -7,7 +7,7 @@ import type {
 } from 'openai/resources/responses/responses';
 import { readApiKey, withRedactedErrors } from './redact.js';
 import { fetchSingleAttempt, ProviderTransportError } from './retry.js';
-import { cloneSessionInit, createProviderSession, type NativeTurn } from './session.js';
+import { cloneSessionInit, createProviderSession, parseToolArguments, type NativeTurn } from './session.js';
 import type { ModelListTarget, ModelProvider, ProviderInput, ProviderSession, ProviderSessionInit } from './types.js';
 
 const XAI_TIMEOUT_MS = 900_000;
@@ -27,7 +27,8 @@ function functionOutput(input: ProviderInput): ResponseInputItem[] {
     type: 'function_call_output',
     call_id: result.callId,
     output: result.text,
-    status: result.isError ? 'incomplete' : 'completed',
+    // There is no error flag here: the text says that the call failed, and "incomplete" would mean a cut-off output.
+    status: 'completed',
   }));
 }
 
@@ -68,7 +69,7 @@ function decode(
     events,
     toolCalls: stop === 'tool_calls' ? calls.map(call => {
       if (call.status !== undefined && call.status !== 'completed') throw new Error('Provider returned an unfinished tool call');
-      return { type: 'tool_call' as const, callId: call.call_id, name: call.name, args: JSON.parse(call.arguments) as unknown };
+      return { type: 'tool_call' as const, callId: call.call_id, name: call.name, args: parseToolArguments(call.arguments) };
     }) : [],
     usage: usage(response),
     metadata: {
