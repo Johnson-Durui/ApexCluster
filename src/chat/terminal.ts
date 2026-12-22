@@ -103,7 +103,9 @@ function scrubbedTerminalEnv(): NodeJS.ProcessEnv {
 
 function defaultShellSpec(): { file: string; args: string[]; label: string } {
   if (process.platform === 'win32') {
-    return { file: 'powershell.exe', args: ['-NoLogo', '-NoProfile', '-NoExit', '-Command', '-'], label: 'powershell' };
+    // 终端在用户的文件夹里启动；只写名字，Windows 会先运行那个文件夹里的 powershell.exe。
+    const file = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+    return { file, args: ['-NoLogo', '-NoProfile', '-NoExit', '-Command', '-'], label: 'powershell' };
   }
   const file = existsSync('/bin/bash') ? '/bin/bash' : '/bin/sh';
   return { file, args: [], label: path.basename(file) };

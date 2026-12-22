@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
+import { gitArguments, openGitSync, type GitCommand } from '../adapters/git.js';
 
 export interface GitCheckpointRequest {
   workspaceRoot: string;
@@ -26,7 +27,7 @@ interface GitContext {
   gitDir: string;
   ref: string;
   createdRepository: boolean;
-  env: NodeJS.ProcessEnv;
+  git: GitCommand;
 }
 
 interface TreeNode {
@@ -109,9 +110,9 @@ function baseEnvironment(gitDir: string, root: string, hooks: string): NodeJS.Pr
 }
 
 function runGit(context: GitContext, args: readonly string[], input?: string | Buffer, allowMissing = false): string | undefined {
-  const result = spawnSync('git', [...args], {
+  const result = spawnSync(context.git.file, [...context.git.prefixArgs, ...gitArguments(args)], {
     cwd: context.root,
-    env: context.env,
+    env: context.git.env,
     input,
     encoding: 'utf8',
     windowsHide: true,
@@ -163,7 +164,7 @@ function prepareContext(request: GitCheckpointRequest): GitContext {
     gitDir,
     ref: requestedRef,
     createdRepository,
-    env: baseEnvironment(gitDir, root, path.join(gitDir, 'dmw', 'no-hooks')),
+    git: openGitSync(root, { base: baseEnvironment(gitDir, root, path.join(gitDir, 'dmw', 'no-hooks')) }),
   };
   const absoluteGitDir = runGit(context, ['rev-parse', '--absolute-git-dir']);
   if (!absoluteGitDir || realpathSync.native(absoluteGitDir) !== gitDir) throw new Error('Git checkpoint 拒绝使用授权根目录外的 Git 元数据');

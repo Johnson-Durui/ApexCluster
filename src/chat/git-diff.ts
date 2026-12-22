@@ -1,6 +1,6 @@
-import { spawnSync } from 'node:child_process';
 import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import path from 'node:path';
+import { gitText, openRepository, runGit } from '../adapters/git.js';
 import type { WorkspaceRegistry } from './workspace.js';
 
 export type GitFileStatusCode = 'M' | 'A' | 'D' | 'R' | '?';
@@ -21,6 +21,8 @@ export interface GitStatusResponse {
   totalAdded: number;
   totalDeleted: number;
   files: GitStatusFile[];
+  /** 影响显示结果、用户应当知道的事，每条一句话。 */
+  notices?: string[];
 }
 
 export interface DiffLine {
@@ -97,16 +99,9 @@ function isInsideRoot(candidate: string, root: string): boolean {
   return rel === '' || (!path.isAbsolute(rel) && rel !== '..' && !rel.startsWith(`..${path.sep}`));
 }
 
-function gitRun(cwd: string, args: readonly string[]): { ok: boolean; stdout: string } {
-  const res = spawnSync('git', [...args], {
-    cwd,
-    encoding: 'utf8',
-    windowsHide: true,
-    timeout: 15_000,
-    maxBuffer: 8 * 1024 * 1024,
-  });
-  if (res.error || res.status !== 0) return { ok: false, stdout: '' };
-  return { ok: true, stdout: String(res.stdout ?? '') };
+/** 仓库可以带着自己的过滤程序（例如清理笔记本输出）；工作台不运行它们，差异里因此会多出内容。 */
+export function filterNotice(skipped: readonly string[]): string[] {
+  return skipped.length ? [`这个仓库的设置要求用它自己指定的程序处理部分文件（${skipped.join('、')}）。工作台没有运行这些程序，相关文件可能显示为已修改。信任它们时，请把同样的设置写进你自己的全局 git 配置。`] : [];
 }
 
 function parseNumstat(output: string): Map<string, { added: number; deleted: number }> {
@@ -133,22 +128,22 @@ function mapStatusCode(x: string, y: string): { status: GitFileStatusCode; stage
   return { status: 'M', staged };
 }
 
-export function getGitStatus(registry: WorkspaceRegistry, workspaceId: string): GitStatusResponse {
+export async function getGitStatus(registry: WorkspaceRegistry, workspaceId: string): Promise<GitStatusResponse> {
   const ws = registry.assert(workspaceId);
-  const check = gitRun(ws.path, ['rev-parse', '--is-inside-work-tree']);
-  if (!check.ok || check.stdout.trim() !== 'true') {
+  const git = await openRepository(ws.path);
+  if (!git) {
     return { isGitRepo: false, branch: '', ahead: 0, behind: 0, totalAdded: 0, totalDeleted: 0, files: [] };
   }
-  const statusOut = gitRun(ws.path, ['status', '--porcelain=v1', '-b', '-uall']);
-  const unstagedNum = parseNumstat(gitRun(ws.path, ['diff', '--numstat']).stdout);
-  const stagedNum = parseNumstat(gitRun(ws.path, ['diff', '--cached', '--numstat']).stdout);
+  const statusOut = await gitText(git, ['status', '--porcelain=v1', '-b', '-uall'], { cwd: ws.path });
+  const unstagedNum = parseNumstat(await gitText(git, ['diff', '--numstat'], { cwd: ws.path }));
+  const stagedNum = parseNumstat(await gitText(git, ['diff', '--cached', '--numstat'], { cwd: ws.path }));
 
   let branch = 'HEAD';
   let ahead = 0;
   let behind = 0;
   const files: GitStatusFile[] = [];
 
-  for (const line of statusOut.stdout.replaceAll('\r\n', '\n').split('\n')) {
+  for (const line of statusOut.replaceAll('\r\n', '\n').split('\n')) {
     if (!line) continue;
     if (line.startsWith('## ')) {
       const head = line.slice(3);
@@ -185,7 +180,8 @@ export function getGitStatus(registry: WorkspaceRegistry, workspaceId: string): 
 
   const totalAdded = files.reduce((sum, f) => sum + f.added, 0);
   const totalDeleted = files.reduce((sum, f) => sum + f.deleted, 0);
-  return { isGitRepo: true, branch, ahead, behind, totalAdded, totalDeleted, files };
+  const notices = filterNotice(git.skippedFilters);
+  return { isGitRepo: true, branch, ahead, behind, totalAdded, totalDeleted, files, ...(notices.length ? { notices } : {}) };
 }
 
 function parseUnifiedDiff(raw: string): DiffFile[] {
@@ -277,34 +273,33 @@ function synthesizeUntrackedDiff(root: string, relPath: string): DiffFile | null
   };
 }
 
-export function getGitDiff(registry: WorkspaceRegistry, workspaceId: string, filterPath?: string): { files: DiffFile[] } {
+export async function getGitDiff(registry: WorkspaceRegistry, workspaceId: string, filterPath?: string): Promise<{ files: DiffFile[] }> {
   const ws = registry.assert(workspaceId);
-  const check = gitRun(ws.path, ['rev-parse', '--is-inside-work-tree']);
-  if (!check.ok || check.stdout.trim() !== 'true') return { files: [] };
+  const git = await openRepository(ws.path);
+  if (!git) return { files: [] };
 
   const cleanFilter = filterPath?.trim().replaceAll('\\', '/').replace(/^\.\//, '');
   if (cleanFilter && (path.isAbsolute(cleanFilter) || cleanFilter.includes('..') || isSensitiveRelPath(cleanFilter))) {
     throw new Error('Diff 文件路径不合法或受保护');
   }
 
-  const hasHead = gitRun(ws.path, ['rev-parse', '--verify', '--quiet', 'HEAD']).ok;
+  const hasHead = (await runGit(git, ['rev-parse', '--verify', '--quiet', 'HEAD'], { cwd: ws.path, ok: [0, 1] })).code === 0;
   const baseArgs = hasHead
     ? ['diff', 'HEAD', '--unified=3', '--no-color']
     : ['diff', '--unified=3', '--no-color'];
   const args = cleanFilter ? [...baseArgs, '--', cleanFilter] : baseArgs;
-  const primary = gitRun(ws.path, args);
-  const files = parseUnifiedDiff(primary.stdout);
+  const files = parseUnifiedDiff(await gitText(git, args, { cwd: ws.path }));
 
   if (!hasHead) {
     const stagedArgs = cleanFilter ? ['diff', '--cached', '--unified=3', '--no-color', '--', cleanFilter] : ['diff', '--cached', '--unified=3', '--no-color'];
     const seen = new Set(files.map((f) => f.path));
-    for (const f of parseUnifiedDiff(gitRun(ws.path, stagedArgs).stdout)) {
+    for (const f of parseUnifiedDiff(await gitText(git, stagedArgs, { cwd: ws.path }))) {
       if (!seen.has(f.path)) { files.push(f); seen.add(f.path); }
     }
   }
 
   const seenPaths = new Set(files.map((f) => f.path));
-  const status = getGitStatus(registry, workspaceId);
+  const status = await getGitStatus(registry, workspaceId);
   for (const item of status.files) {
     if (item.status !== '?') continue;
     if (cleanFilter && item.path !== cleanFilter) continue;
