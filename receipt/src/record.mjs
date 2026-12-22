@@ -5,7 +5,7 @@ import path from 'node:path';
 import { difference } from './weaker.mjs';
 import { refs, treeOf } from './freeze.mjs';
 import { blobs, git, Problem } from './git.mjs';
-import { plain } from './run.mjs';
+import { plain } from './claim.mjs';
 
 export const FORMAT = 'apexcluster-receipt/1';
 

@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import { page } from '../src/page.mjs';
 import { bars } from '../src/paper.mjs';
 import { FORMAT, judge, sealOf } from '../src/record.mjs';
-import { plain } from '../src/run.mjs';
+import { plain } from '../src/claim.mjs';
 import { slip, soFar } from '../src/slip.mjs';
 import { COLUMNS, draw, look, paint, width, wrap } from '../src/terminal.mjs';
 import { en, zh } from '../src/words.mjs';

@@ -1,6 +1,8 @@
 // The receipt in a terminal: 48 columns, like an 80 mm till printer. Plain characters only, so that it lines up
 // in every font and reads in black and white; on a screen that can show it, warm paper and dark ink.
-import { setTimeout as sleep } from 'node:timers/promises';
+import { slip } from './slip.mjs';
+
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 export const COLUMNS = 48;
 const WIDE = /[\u1100-\u115f\u2e80-\u303e\u3041-\u33ff\u3400-\u4dbf\u4e00-\u9fff\ua000-\ua4cf\uac00-\ud7a3\uf900-\ufaff\ufe30-\ufe6f\uff00-\uff60\uffe0-\uffe6\u{1f000}-\u{1faff}\u{20000}-\u{3fffd}]/u;
@@ -82,6 +84,9 @@ export function paint([raw, tone = '', result], style) {
   const fill = ' '.repeat(Math.max(0, COLUMNS - width(text)));
   return `  \x1b[48;2;250;247;238m${ink(INK[''])}   ${text.slice(0, at)}${bold ? '\x1b[1m' : ''}${ink(INK[colour])}${text.slice(at)}\x1b[22m${fill}   \x1b[0m`;
 }
+
+/** The whole receipt as plain text: for the agent that has to read it, and for the clipboard. */
+export const written = (record, w) => slip(record, w).flatMap(draw).map(line => paint(line, 'none')).join('\n');
 
 /** The torn edge above (`up`) or below the paper. */
 export function edge(style, up) {

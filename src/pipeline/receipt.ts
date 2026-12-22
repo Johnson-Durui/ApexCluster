@@ -4,7 +4,7 @@
  */
 import { counts } from '../../receipt/src/counts.mjs';
 import { FORMAT, judge, sealOf } from '../../receipt/src/record.mjs';
-import { plain } from '../../receipt/src/run.mjs';
+import { plain } from '../../receipt/src/claim.mjs';
 import type { ReceiptCheck, ReceiptMark, ReceiptRecord, ReceiptReview, ReceiptTests } from '../receipts/types.js';
 import type { FrozenContract } from './contract.js';
 import { approvedProposal } from './implementation-evidence.js';
