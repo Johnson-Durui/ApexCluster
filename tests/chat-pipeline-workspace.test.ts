@@ -159,6 +159,30 @@ test('Opus candidate is reviewed from a fresh frozen clone and integrated idempo
 });
 
 for (const role of ['sol', 'opus'] as const) {
+  test(`a ${role} milestone may delete and rename files, within its declared paths`, async t => {
+    const f = fixture(t);
+    writeFileSync(path.join(f.project, 'src', 'button.ts'), 'button\n');
+    const paths = ['src/value.ts', 'src/button.ts', 'src/Button.ts'];
+    const author = task(f, 'author', role, 'edit', { kind: 'milestone-author', milestoneId: 'M1', attempt: 1, paths });
+    f.gateway.prepareMilestoneAuthor(author.identity);
+    const rename = { path: 'src/button.ts', expectedHash: sha('button\n') };
+    await assert.rejects(f.gateway.call('file_rename', { ...rename, newPath: 'src/elsewhere.ts' }, author.identity), /越出声明路径：src\/elsewhere\.ts/);
+    await assert.rejects(f.gateway.call('file_delete', { path: 'README.md', expectedHash: sha('fixture\n') }, author.identity), /越出声明路径：README\.md/);
+    await f.gateway.call('file_rename', { ...rename, newPath: 'src/Button.ts' }, author.identity);
+    await f.gateway.call('file_delete', { path: 'src/value.ts', expectedHash: sha('export const value = 1;\n') }, author.identity);
+    await f.gateway.afterInvocation(author.identity, true); finish(author);
+
+    const candidate = f.gateway.freezeMilestoneCandidate(f.chat, author.task);
+    assert.deepEqual(candidate.changes, { modified: [], created: ['src/Button.ts'], deleted: ['src/button.ts', 'src/value.ts'] });
+    const integrator = task(f, 'integrator', 'sol', 'edit', { kind: 'implementation-sol' });
+    const first = f.gateway.integrateMilestone(f.chat, integrator.task, candidate, paths);
+    assert.deepEqual([first.created, first.deleted], [['src/Button.ts'], ['src/button.ts', 'src/value.ts']]);
+    assert.deepEqual(f.registry.listFiles(f.grant.id), ['README.md', 'src/Button.ts']);
+    assert.deepEqual(f.gateway.integrateMilestone(f.chat, integrator.task, candidate, paths), first);
+    writeFileSync(path.join(f.project, 'src', 'value.ts'), 'back again\n');
+    assert.throws(() => f.gateway.integrateMilestone(f.chat, integrator.task, candidate, paths), /漂移：src\/value\.ts/);
+  });
+
   test(`${role} candidate survives a restart after task_updated and before the parent freezes it`, async t => {
     const f = fixture(t);
     const author = task(f, 'author', role, 'edit', { kind: 'milestone-author', milestoneId: 'M1', attempt: 1, paths: ['src/value.ts'] });

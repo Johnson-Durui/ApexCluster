@@ -1,7 +1,7 @@
 import { posix } from 'node:path';
 import { z } from 'zod/v4';
 import { safePlanFeedback } from './plans.js';
-import type { ToolDefinition, ToolReply } from './types.js';
+import { CHAT_LIMITS, type ToolDefinition, type ToolReply } from './types.js';
 import { WorkspaceFileMissingError, WorkspacePathError, WorkspaceRefusedError } from './workspace.js';
 
 /** Tools that only look. A repeated failure stays a repeated failure when one of these worked in between. */
@@ -21,6 +21,9 @@ const PATH_ARGUMENTS: Readonly<Record<string, readonly string[]>> = {
   file_list: ['path'],
   file_read: ['path'],
   file_write: ['path'],
+  file_edit: ['path'],
+  file_delete: ['path'],
+  file_rename: ['path', 'newPath'],
 };
 
 const SYSTEM_PROBLEMS: Readonly<Record<string, string>> = {
@@ -140,6 +143,26 @@ function reason(name: string, args: unknown, error: unknown, tools: readonly Too
     return '工具内部出错，不是参数的问题。换一种做法，或者如实说明这一步没有完成。';
   }
   return presentable(error.message) || '工具没有说明原因。';
+}
+
+/**
+ * One page of a file, short enough to reach the model whole. Longer replies are cut at the end, and the cut would take the
+ * hash and the next offset with it. A page that had to be shortened ends with a complete line where possible.
+ */
+export function pageReply<Page extends { text: string; next: number | null }>(page: Page, offset: number): ToolReply {
+  const { text: full, ...rest } = page;
+  const room = CHAT_LIMITS.toolText - JSON.stringify({ ...rest, truncated: true, next: Number.MAX_SAFE_INTEGER, text: '' }).length;
+  let text = full;
+  for (let length = JSON.stringify(text).length; length > room; length = JSON.stringify(text).length) {
+    text = text.slice(0, Math.floor(text.length * room / length));
+  }
+  if (text.length < full.length) {
+    const lines = text.lastIndexOf('\n') + 1;
+    text = lines > text.length / 2 ? text.slice(0, lines) : text.replace(/[\ud800-\udbff]$/u, '');
+  }
+  const next = text.length < full.length ? offset + text.length : page.next;
+  const data = { ...rest, ...('truncated' in page ? { truncated: next !== null } : {}), next, text };
+  return { text: JSON.stringify(data), data };
 }
 
 /** What the model reads as the result of a call that did not work. */

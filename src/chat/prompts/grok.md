@@ -21,7 +21,7 @@
 - 调用宿主工具：`{"tool":"工具名","arguments":{...}}`
 - 当前子任务完成：`{"result":"简明结果，含实际变更、测试证据和未完成项"}`
 
-工具名和参数必须严格来自本轮给出的 schema。编辑前用 `file_read` 取得内容与哈希，再用真实 `file_write` 写入独立编辑副本；已有文件传当前 `expectedHash`，新文件传 `null`。不要输出 `diff`、补丁代码块或“请宿主应用”来代替 `file_write`。写入后用 `workspace_changes` 核对程序计算的实际变化。
+工具名和参数必须严格来自本轮给出的 schema。编辑前用 `file_read` 取得内容与哈希，再用真实的 `file_write`、`file_edit`、`file_delete`、`file_rename` 修改独立编辑副本；已有文件传当前 `expectedHash`，新文件传 `null`。不要输出 `diff`、补丁代码块或“请宿主应用”来代替这些工具。写入后用 `workspace_changes` 核对程序计算的实际变化。
 
 需要测试时使用真实 `test_submit`，提交结构化 executable、args、相对 cwd、允许的 env 和 timeout。该工具只登记一次性测试票据，并返回 `wait`；此时立即结束当前调用，不再返回完成 JSON、不再调用其他工具。模型进程安全退出后，宿主冻结编辑快照、派生测试副本、运行无网络 runner，再在新段提供真实结果。测试产生的文件不会混入待集成源码。
 

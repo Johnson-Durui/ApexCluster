@@ -255,6 +255,48 @@ test('真实测试通过后 Sol 集成冻结 Grok 编辑，测试污染不进入
   await assert.rejects(() => f.gateway.call('integrate_edit', { taskId: grok.task.id, allowedFiles: ['src/value.ts'] }, solIdentity), /已经集成/);
 });
 
+test('独立副本里新建、修改、删除和改名的文件经测试后一起集成', async (t) => {
+  const f = fixture(t);
+  writeFileSync(path.join(f.project, 'src', 'old.ts'), 'export const old = true;\n');
+  writeFileSync(path.join(f.project, 'notes.md'), 'notes\n');
+  const grok = task(f.chat, 'grok', 'edit', f.grant.id, f.grant.version); const who = identity(f.chat, grok);
+  const hash = async (file: string) => ((await f.gateway.call('file_read', { path: file }, who)).data as { hash: string }).hash;
+  await f.gateway.call('file_write', { path: 'src/ui/Button.tsx', text: 'button\n', expectedHash: null }, who);
+  await f.gateway.call('file_edit', { path: 'src/value.ts', expectedHash: await hash('src/value.ts'), edits: [{ oldText: '= 1', newText: '= 2' }] }, who);
+  await f.gateway.call('file_delete', { path: 'notes.md', expectedHash: await hash('notes.md') }, who);
+  await f.gateway.call('file_rename', { path: 'src/old.ts', newPath: 'src/legacy.ts', expectedHash: await hash('src/old.ts') }, who);
+  await assert.rejects(() => f.gateway.call('file_write', { path: 'build/out.js', text: 'x\n', expectedHash: null }, who), /build 文件夹不参与版本比较.*不会回到项目/);
+  assert.ok(existsSync(path.join(f.project, 'notes.md')) && existsSync(path.join(f.project, 'src', 'old.ts')), '集成之前原工作区不变');
+  assert.deepEqual((await f.gateway.call('workspace_changes', {}, who)).data, { modified: ['src/value.ts'], created: ['src/legacy.ts', 'src/ui/Button.tsx'], deleted: ['notes.md', 'src/old.ts'] });
+  await f.gateway.call('test_submit', { executable: process.execPath, args: [f.target] }, who);
+  await finishInvocation(f.gateway, who, true); complete(grok);
+
+  const sol = task(f.chat, 'sol', 'edit', f.grant.id, f.grant.version, grok.task.id); const integrator = identity(f.chat, sol);
+  const kept = ['src/value.ts', 'src/legacy.ts', 'src/ui/Button.tsx'];
+  await assert.rejects(() => f.gateway.call('integrate_edit', { taskId: grok.task.id, allowedFiles: kept }, integrator), /清单外的变化：notes\.md, src\/old\.ts/);
+  const reply = await f.gateway.call('integrate_edit', { taskId: grok.task.id, allowedFiles: [...kept, 'notes.md', 'src/old.ts'] }, integrator);
+  assert.deepEqual((reply.data as { deleted: string[] }).deleted, ['notes.md', 'src/old.ts']);
+  assert.deepEqual(f.registry.listFiles(f.grant.id), ['src/legacy.ts', 'src/ui/Button.tsx', 'src/value.ts']);
+  assert.equal(readFileSync(path.join(f.project, 'src', 'value.ts'), 'utf8'), 'export const value = 2;\n');
+});
+
+test('只读任务没有任何改动文件的工具；写入忽略目录时说明不会出现在改动清单里', async (t) => {
+  const f = fixture(t);
+  const expectedHash = hashFile(path.join(f.project, 'src', 'value.ts'));
+  const reader = identity(f.chat, task(f.chat, 'sol', 'read', f.grant.id, f.grant.version));
+  for (const [name, args] of [
+    ['file_edit', { edits: [{ oldText: '1', newText: '2' }] }], ['file_delete', {}], ['file_rename', { newPath: 'src/other.ts' }],
+  ] as const) await assert.rejects(() => f.gateway.call(name, { path: 'src/value.ts', expectedHash, ...args }, reader), /没有文件写入权限/);
+
+  const writer = identity(f.chat, task(f.chat, 'sol', 'edit', f.grant.id, f.grant.version));
+  const noted = await f.gateway.call('file_write', { path: 'dist/app.js', text: 'x\n', expectedHash: null }, writer);
+  assert.match((noted.data as { note: string }).note, /dist 文件夹/);
+  assert.equal(readFileSync(path.join(f.project, 'dist', 'app.js'), 'utf8'), 'x\n');
+  assert.deepEqual(Object.values((await f.gateway.call('workspace_changes', {}, writer)).data as object).flat(), []);
+  const plain = await f.gateway.call('file_write', { path: 'src/dist.ts', text: 'x\n', expectedHash: null }, writer);
+  assert.equal((plain.data as { note?: string }).note, undefined);
+});
+
 test('后续调用段的新修改会废止旧冻结快照和测试证据', async (t) => {
   const f = fixture(t); const { grok, who } = await grokEditWithTest(f);
   await finishInvocation(f.gateway, who, true);
