@@ -2,6 +2,8 @@ import { createInterface } from 'node:readline';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { loadConfig } from '../config.js';
+import type { Run } from '../core/types.js';
+import { HttpError } from '../orchestrator/errors.js';
 import { RunStore } from '../orchestrator/store.js';
 import { startWorkbench, stopWorkbench, type WorkbenchRuntime } from './main.js';
 
@@ -18,7 +20,12 @@ export function countActiveWork(dataDir: string): { tasks: number; jobs: number 
   let tasks = 0;
   let jobs = 0;
   for (const id of store.listIds()) {
-    const run = store.load(id);
+    let run: Run | null;
+    try { run = store.load(id); } catch (error) {
+      // 记录损坏的运行在启动时已经跳过，没有任何东西在跑；一时读不到（被占用）的才无法判断。
+      if (error instanceof HttpError) continue;
+      throw error;
+    }
     if (!run) throw new Error(`无法读取运行 ${id}`);
     tasks += run.tasks.filter((t) => t.status === 'queued' || t.status === 'running').length;
     jobs += run.jobs.filter((j) => ['preparing', 'running', 'verifying'].includes(j.status)).length;
@@ -98,7 +105,7 @@ export class DesktopHost {
     // stop request between the idle check and entering shutdown.
     if (!force) {
       const active = countActiveWork(this.dataDir);
-      active.tasks += this.runtime.chats?.list().reduce((count, c) => count + this.runtime.chats!.get(c.id).tasks.filter(t => ['queued', 'running', 'waiting_user', 'waiting_children'].includes(t.status)).length, 0) ?? 0;
+      active.tasks += this.runtime.chats?.list().filter(c => !c.problem).reduce((count, c) => count + this.runtime.chats!.get(c.id).tasks.filter(t => ['queued', 'running', 'waiting_user', 'waiting_children'].includes(t.status)).length, 0) ?? 0;
       if (active.tasks || active.jobs) {
         this.write(protocolLine({ type: 'busy', ...active }));
         return;

@@ -3,37 +3,15 @@
  *   data/runs/<runId>/run.json
  *   data/runs/<runId>/events.jsonl
  *   data/runs/<runId>/tasks/<taskId>/{prompt.md, stdout.jsonl|events.jsonl, stderr.log, final-message.txt, output.json, validation.json, meta.json}
- * 写入采用“临时文件 + 重命名”；Windows 上杀毒软件/索引器可能短暂占用文件，重命名失败会退避重试。
+ * 写法见 core/files.ts：中途断电也只会留下旧文件或新文件。
  */
-import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
+import { appendLine, completeLines, cutBrokenTail, notice, writeFileAtomicSync } from '../core/files.js';
 import type { Run } from '../core/types.js';
+import { conflict } from './errors.js';
 
-function sleepSync(ms: number): void {
-  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
-}
-
-export function writeFileAtomicSync(file: string, data: string): void {
-  const tmp = `${file}.${process.pid}.${Math.random().toString(36).slice(2)}.tmp`;
-  writeFileSync(tmp, data, 'utf8');
-  for (let i = 0; ; i++) {
-    try {
-      renameSync(tmp, file);
-      return;
-    } catch (e) {
-      const code = (e as NodeJS.ErrnoException).code ?? '';
-      if (i >= 10 || !['EPERM', 'EBUSY', 'EACCES'].includes(code)) {
-        try {
-          unlinkSync(tmp);
-        } catch {
-          /* ignore */
-        }
-        throw e;
-      }
-      sleepSync(30 * (i + 1));
-    }
-  }
-}
+export { writeFileAtomicSync } from '../core/files.js';
 
 /** 读取旧版本保存的 run.json 时补齐新字段（加入“文档”步骤之前的运行：不写文档，G3_final 改名为 G4_final） */
 export function migrateRun(run: Run): Run {
@@ -99,6 +77,7 @@ export function summarizeRun(r: Run): RunSummary {
 
 export class RunStore {
   private cache = new Map<string, Run>();
+  private readonly unreadable = new Set<string>();
   constructor(readonly dataDir: string) {
     mkdirSync(this.runsDir(), { recursive: true });
   }
@@ -127,9 +106,28 @@ export class RunStore {
     if (hit) return hit;
     const file = path.join(this.runDir(runId), 'run.json');
     if (!existsSync(file)) return null;
-    const run = migrateRun(JSON.parse(readFileSync(file, 'utf8')) as Run);
+    const text = readFileSync(file, 'utf8');
+    let run: Run;
+    try {
+      run = migrateRun(JSON.parse(text) as Run);
+    } catch (error) {
+      throw conflict(`这次评审的记录损坏，读不出来：${file}（${error instanceof Error ? error.message : String(error)}）`);
+    }
     this.cache.set(runId, run);
     return run;
+  }
+
+  /** 所有读得出来的运行。读不出来的说一次、跳过，文件留在原处；不能因为一个坏文件启动不了。 */
+  loadAll(): Run[] {
+    return this.listIds().flatMap((id) => {
+      try {
+        return this.load(id) ?? [];
+      } catch (error) {
+        if (!this.unreadable.has(id)) notice((error as Error).message);
+        this.unreadable.add(id);
+        return [];
+      }
+    });
   }
 
   listIds(): string[] {
@@ -140,9 +138,7 @@ export class RunStore {
   }
 
   list(): RunSummary[] {
-    return this.listIds()
-      .map((id) => this.load(id))
-      .filter((r): r is Run => !!r)
+    return this.loadAll()
       .map(summarizeRun)
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   }
@@ -169,12 +165,14 @@ export class RunStore {
   appendEventLine(runId: string, line: string): void {
     const dir = this.runDir(runId);
     mkdirSync(dir, { recursive: true });
-    appendFileSync(path.join(dir, 'events.jsonl'), `${line}\n`, 'utf8');
+    appendLine(path.join(dir, 'events.jsonl'), line);
   }
 
   readEventLines(runId: string): string[] {
     const file = path.join(this.runDir(runId), 'events.jsonl');
     if (!existsSync(file)) return [];
-    return readFileSync(file, 'utf8').split('\n').filter(Boolean);
+    const cut = cutBrokenTail(file);
+    if (cut) notice(`评审 ${runId} 的事件记录末尾没有写完，已去掉。没写完的部分另存为 ${cut.savedAs}`);
+    return completeLines(file);
   }
 }

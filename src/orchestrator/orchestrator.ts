@@ -183,8 +183,7 @@ export class Orchestrator {
   }
 
   allMetrics(asOf = this.now()) {
-    const runs = this.deps.store.listIds().map(id => this.deps.store.load(id)).filter((run): run is Run => run !== null);
-    return aggregateMetrics(runs, asOf);
+    return aggregateMetrics(this.deps.store.loadAll(), asOf);
   }
   listRuns() {
     return this.deps.store.list();
@@ -223,8 +222,7 @@ export class Orchestrator {
     for (const c of this.preflightControllers.values()) c.abort();
     let persistenceError: unknown;
     try {
-      for (const id of this.deps.store.listIds()) {
-        const run = this.getRun(id);
+      for (const run of this.deps.store.loadAll()) {
         if (run.terminal || (!run.tasks.some(task => task.status === 'queued' || task.status === 'running') && !run.jobs.some(job => job.status === 'preparing'))) continue;
         for (const task of run.tasks.filter(task => task.status === 'queued')) {
           task.status = 'cancelled';
@@ -255,8 +253,7 @@ export class Orchestrator {
     }
     if (persistenceError) throw persistenceError;
     if (this.unconfirmedProcessReason()) throw new Error(`无法确认全部模型子进程树已结束：${this.unconfirmedProcessReason()}`);
-    for (const id of this.deps.store.listIds()) {
-      const run = this.getRun(id);
+    for (const run of this.deps.store.loadAll()) {
       if (!run.terminal && run.phase === 'validate') {
         this.guardContextCompletion(run, run.jobs.filter(job => job.batch === run.jobBatch));
         this.openGate(run, 'G4_final', { jobIds: run.jobs.filter(job => job.batch === run.jobBatch).map(job => job.id) });
@@ -3224,8 +3221,8 @@ export class Orchestrator {
     this.recovering = true;
     try {
     // 退出未知不会因为服务重启或运行已归档而变成已退出。
-    for (const id of this.deps.store.listIds()) {
-      const run = this.deps.store.load(id);
+    for (const run of this.deps.store.loadAll()) {
+      const id = run.id;
       // 没有任务记录的后续评审从未派发；恢复时只释放这些预留，不退还已创建任务的未知调用。
       let holdsReleased = false;
       if (run) for (const job of run.jobs) for (const round of job.rounds ?? []) {
@@ -3247,9 +3244,8 @@ export class Orchestrator {
         recordUnconfirmedProcess(this.deps.config.dataDir, `${id}:${task.id}`, task.meta.terminationWarning);
       }
     }
-    for (const id of this.deps.store.listIds()) {
-      const run = this.deps.store.load(id);
-      if (!run || run.terminal) continue;
+    for (const run of this.deps.store.loadAll()) {
+      if (run.terminal) continue;
       let changed = false;
       for (const t of run.tasks) {
         if (t.status === 'queued' || t.status === 'running') {

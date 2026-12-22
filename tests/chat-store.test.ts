@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, appendFileSync, readFileSync, statSync, writeFileSync, unlinkSync } from 'node:fs';
+import { mkdtempSync, appendFileSync, readFileSync, readdirSync, statSync, writeFileSync, unlinkSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { ChatStore } from '../src/chat/store.js';
@@ -57,12 +57,18 @@ test('large events create byte-bounded segments and paginate in sequence', () =>
   assert.equal(first.hasMore, true); assert.equal(second.hasMore, false); assert.deepEqual([...first.items, ...second.items].map(e => e.seq), Array.from({ length: 10 }, (_, i) => i + 1));
 });
 
-test('partial event and message tails fail closed on restart', () => {
+test('partial event and message tails are set aside on restart and cost nothing before them', () => {
   for (const kind of ['events', 'messages'] as const) {
     const dir = mkdtempSync(path.join(os.tmpdir(), 'chat-partial-')); const s = new ChatStore(dir); const c = s.create();
     if (kind === 'events') s.appendEvent(c, { type: 'tick', data: 1 }); else s.appendMessage(c, { role: 'user', text: 'one' });
-    const file = path.join(dir, 'chats', c.id, kind, `${kind}-000001.jsonl`); appendFileSync(file, '{"seq":');
-    assert.throws(() => new ChatStore(dir).get(c.id), /不完整/);
+    const folder = path.join(dir, 'chats', c.id, kind); const file = path.join(folder, `${kind}-000001.jsonl`);
+    const before = readFileSync(file, 'utf8'); appendFileSync(file, '{"seq":');
+    const restarted = new ChatStore(dir); const chat = restarted.get(c.id);
+    assert.equal(readFileSync(file, 'utf8'), before);
+    const aside = readdirSync(folder).filter(name => name.includes('.damaged-'));
+    assert.deepEqual(aside.map(name => readFileSync(path.join(folder, name), 'utf8')), ['{"seq":']);
+    if (kind === 'events') assert.equal(restarted.appendEvent(chat, { type: 'tick', data: 2 }).seq, 2);
+    else assert.equal(restarted.appendMessage(chat, { role: 'user', text: 'two' }).seq, 2);
   }
 });
 
