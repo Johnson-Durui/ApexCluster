@@ -10,6 +10,7 @@ import { pipeline } from 'node:stream/promises';
 import { z } from 'zod/v4';
 import type { WorkbenchConfig } from '../config.js';
 import { proposalToMermaid } from '../core/diagram.js';
+import { notices } from '../core/files.js';
 import { DOC_CSP, renderMarkdown, renderStandaloneHtml } from '../core/doc-model.js';
 import { buildDocModel, currentDocs, docFileNames, docSummaries, encodeRfc5987, findDocVersion, prdChecklist, prdTraceability, recordPendingCount } from '../core/docs.js';
 import type { DocVersion, Run } from '../core/types.js';
@@ -125,7 +126,7 @@ export function createApp(deps: AppDeps) {
   };
 
   // ------------------------------------------------------------ 基础
-  on('GET', '/api/health', (_q, res) => send(res, 200, { ok: true, mode: 'local', time: new Date().toISOString() }));
+  on('GET', '/api/health', (_q, res) => send(res, 200, { ok: true, mode: 'local', time: new Date().toISOString(), ...(notices.length ? { notices } : {}) }));
   on('GET', '/api/session', (_q, res) => send(res, 200, { token: deps.token }));
   on('GET', '/api/config', (_q, res) =>
     send(res, 200, {
