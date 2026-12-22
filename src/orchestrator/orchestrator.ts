@@ -58,6 +58,7 @@ import type { DesignRole, DocBasis, DocKind, DocRequest, DocVersion, GateId, Jud
 import { newRunId, newSeed, shortHash } from '../core/util.js';
 import { extractJson, validateOutput, type ValidationContext, type ValidationResult } from '../core/validate.js';
 import { verifyAcceptance, type ToolLogItem } from '../core/verify-mvp.js';
+import { openGit } from '../adapters/git.js';
 import { resolveCommand, runSimple } from '../adapters/process.js';
 import { dispatchBlockReason, recordUnconfirmedProcess } from '../adapters/dispatch-safety.js';
 import { modelReported, type AdapterProgress, type AdapterResult, type ModelAdapter, type ModelTaskSpec, type TaskContext } from '../adapters/types.js';
@@ -2409,11 +2410,11 @@ export class Orchestrator {
       ensureGeneratedWorkspaceExcludes(job.workspaceDir);
       job.gitRepo = true;
     } else {
-      const git = resolveCommand('git');
-      if (!git) {
+      if (!resolveCommand('git')) {
         job.gitRepo = false;
       } else {
-        const env = { ...process.env, GIT_AUTHOR_NAME: 'workbench', GIT_AUTHOR_EMAIL: 'workbench@localhost', GIT_COMMITTER_NAME: 'workbench', GIT_COMMITTER_EMAIL: 'workbench@localhost' };
+        const git = await openGit(job.workspaceDir, { env: { GIT_AUTHOR_NAME: 'workbench', GIT_AUTHOR_EMAIL: 'workbench@localhost', GIT_COMMITTER_NAME: 'workbench', GIT_COMMITTER_EMAIL: 'workbench@localhost' } });
+        const { env } = git;
         const a = await runSimple(git, ['init', '-q'], { cwd: job.workspaceDir, env });
         if (a.exitCode === 0) ensureGeneratedWorkspaceExcludes(job.workspaceDir);
         const b = a.exitCode === 0 ? await runSimple(git, ['add', '-A'], { cwd: job.workspaceDir, env }) : a;

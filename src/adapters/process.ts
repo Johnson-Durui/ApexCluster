@@ -87,7 +87,8 @@ export function resolveCommand(
   const recoveredArgs = configuredCodexBin ? opts.override?.args ?? [] : [];
   const nodePath = opts.nodePath ?? process.execPath;
   const pathVar = env.PATH ?? env.Path ?? '';
-  const dirs = pathVar.split(platform === 'win32' ? ';' : ':').filter(Boolean);
+  // PATH 里的相对路径（例如 .）指的是子进程的工作目录，也就是用户打开的仓库；那里的程序不能冒充命令。
+  const dirs = pathVar.split(platform === 'win32' ? ';' : ':').filter(dir => (platform === 'win32' ? path.win32 : path.posix).isAbsolute(dir));
   if (platform !== 'win32') {
     for (const d of dirs) {
       const p = path.join(d, name);

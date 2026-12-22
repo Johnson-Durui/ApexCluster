@@ -174,10 +174,10 @@ export function createV2Routes(options: V2RoutesOptions) {
     if (wtBase) {
       const workspaceId = wtBase[1]!;
       try {
-        if (method === 'GET') { sendJson(res, 200, listWorktrees(requireRegistry(), workspaceId)); return true; }
+        if (method === 'GET') { sendJson(res, 200, await listWorktrees(requireRegistry(), workspaceId)); return true; }
         if (method === 'POST') {
           const input = worktreeCreateSchema.parse(await readJsonBody(req));
-          sendJson(res, 201, createWorktree(requireRegistry(), workspaceId, input));
+          sendJson(res, 201, await createWorktree(requireRegistry(), workspaceId, input));
           return true;
         }
         throw new HttpError(405, '不支持的方法');
@@ -191,7 +191,7 @@ export function createV2Routes(options: V2RoutesOptions) {
       const body = z.object({ force: z.boolean().optional() }).strict().parse(await readJsonBody(req));
       const force = body.force === true || url.searchParams.get('force') === '1';
       try {
-        sendJson(res, 200, removeWorktree(requireRegistry(), wtItem[1]!, wtItem[2]!, force));
+        sendJson(res, 200, await removeWorktree(requireRegistry(), wtItem[1]!, wtItem[2]!, force));
         return true;
       } catch (err) {
         throw asHttpError(err, 400);
@@ -202,7 +202,7 @@ export function createV2Routes(options: V2RoutesOptions) {
     if (gitStatus) {
       if (method !== 'GET') throw new HttpError(405, '只支持 GET');
       try {
-        sendJson(res, 200, getGitStatus(requireRegistry(), gitStatus[1]!));
+        sendJson(res, 200, await getGitStatus(requireRegistry(), gitStatus[1]!));
         return true;
       } catch (err) {
         throw asHttpError(err, 400);
@@ -212,7 +212,7 @@ export function createV2Routes(options: V2RoutesOptions) {
     if (gitDiff) {
       if (method !== 'GET') throw new HttpError(405, '只支持 GET');
       try {
-        sendJson(res, 200, getGitDiff(requireRegistry(), gitDiff[1]!, url.searchParams.get('path') ?? undefined));
+        sendJson(res, 200, await getGitDiff(requireRegistry(), gitDiff[1]!, url.searchParams.get('path') ?? undefined));
         return true;
       } catch (err) {
         throw asHttpError(err, 400);

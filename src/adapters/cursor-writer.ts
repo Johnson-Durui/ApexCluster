@@ -13,7 +13,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { FailureKind } from '../core/types.js';
 import type { ToolLogItem } from '../core/verify-mvp.js';
-import { resolveCommand, runProcess, type ResolvedCommand, type RunProcessResult } from './process.js';
+import { gitArguments, openGit, type GitCommand } from './git.js';
+import { runProcess, type ResolvedCommand, type RunProcessResult } from './process.js';
 import { emptyMeta, type AdapterProgress, type AdapterResult, type ModelAdapter, type ModelTaskSpec } from './types.js';
 
 const REQUESTED_MODEL = 'grok-4.7-high-fast';
@@ -249,19 +250,18 @@ export class SystemWslCursorWriterBridge implements CursorWriterBridge {
   }
 }
 
-async function gitOutput(cwd: string, args: string[], signal: AbortSignal): Promise<string> {
-  const command = resolveCommand('git');
-  if (!command) throw new Error('找不到 Git，无法核对工作区锚点');
-  const result = await runProcess(command, args, { cwd, env: process.env, stdinText: null, timeoutMs: 20_000, signal, tailBytes: 4_000_000 });
+async function gitOutput(command: GitCommand, cwd: string, args: string[], signal: AbortSignal): Promise<string> {
+  const result = await runProcess(command, gitArguments(args), { cwd, env: command.env, stdinText: null, timeoutMs: 20_000, signal, tailBytes: 4_000_000 });
   if (result.spawnError || result.exitCode !== 0 || result.timedOut || result.cancelled || result.terminationWarning) throw new Error(`Git ${args.join(' ')} 失败：${result.spawnError ?? result.stderrTail.trim()}`);
   return result.stdoutTail.trim();
 }
 
 async function verifyGitAnchor(cwd: string, context: LightReworkContext, signal: AbortSignal): Promise<void> {
-  const status = await gitOutput(cwd, ['status', '--porcelain=v1', '-z', '--untracked-files=all'], signal);
+  const git = await openGit(cwd);
+  const status = await gitOutput(git, cwd, ['status', '--porcelain=v1', '-z', '--untracked-files=all'], signal);
   if (status !== '') throw new Error('Windows 工作区不是 clean 状态，拒绝轻量返工');
-  const head = await gitOutput(cwd, ['rev-parse', 'HEAD'], signal);
-  const tree = await gitOutput(cwd, ['rev-parse', 'HEAD^{tree}'], signal);
+  const head = await gitOutput(git, cwd, ['rev-parse', 'HEAD'], signal);
+  const tree = await gitOutput(git, cwd, ['rev-parse', 'HEAD^{tree}'], signal);
   if (head !== context.workspaceCommit || tree !== context.treeHash) throw new Error('Windows 工作区 HEAD/tree 与轻量返工锚点不一致');
 }
 
