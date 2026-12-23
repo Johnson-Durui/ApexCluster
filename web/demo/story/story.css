@@ -9,6 +9,7 @@
 @media (prefers-color-scheme: dark) {
   :root { --desk: #1f1d1a; --light: rgb(255 244 220 / 0.05); --ink: #ece6d8; --soft: #b0a897; --line: #48443b; --sheet: #2a2824; --good: #7cc9a5; --bad: #f39a87; color-scheme: dark; }
   .receipt { --paper: #f0ebde; }
+  .machine { background: linear-gradient(#625d52, #45413a 18%, #38352e) !important; }
 }
 
 * { box-sizing: border-box; }
@@ -23,7 +24,7 @@ h1, h2 { margin: 0; font-family: "Receipt Headline", "Noto Serif SC", "Songti SC
 h1 { font-size: clamp(2.75rem, 5.3vw, 5rem); line-height: 1.18; letter-spacing: -0.005em; }
 :lang(en) h1 { font-size: clamp(2.6rem, 4.9vw, 4.75rem); line-height: 1.06; letter-spacing: -0.02em; }
 h2 { font-size: clamp(2rem, 3.4vw, 3rem); line-height: 1.2; }
-p { margin: 0; }
+p { margin: 0; text-wrap: pretty; }
 a { color: inherit; text-decoration-color: var(--line); text-decoration-thickness: 2px; text-underline-offset: 0.28em; }
 a:hover { text-decoration-color: currentColor; }
 :focus-visible { outline: 3px solid var(--good); outline-offset: 3px; border-radius: 4px; }
@@ -79,7 +80,7 @@ nav { display: flex; gap: 1.75rem; font-size: 1rem; }
 /* Behind the paper the dark slit, in front of it the bar that tears it off. */
 .stage::before { content: ""; position: absolute; z-index: 2; bottom: calc(var(--machine) - 2px); left: 50%; width: min(26rem, 100% - 2.5rem); height: 9px; transform: translateX(-50%); border-radius: 6px 6px 0 0; background: linear-gradient(#0c0b0a, #38352f); }
 .machine::before { content: ""; position: absolute; top: -4px; left: 1.4rem; right: 1.4rem; height: 6px; background: linear-gradient(#a59f90, #6d675a); mask: conic-gradient(from 135deg at top, #0000, #000 1deg 89deg, #0000 90deg) top / 6px 60% repeat-x, linear-gradient(#000 0 0) bottom / 100% 45% no-repeat; }
-.display { display: flex; align-items: center; min-width: 0; padding: 0 1rem; border-radius: 0.35rem; background: linear-gradient(#a7b192, #b9c3a4); color: #1f241a; font: 400 1rem/1.2 "Receipt Mono", "PingFang SC", "Microsoft YaHei UI", monospace; white-space: pre; overflow: hidden; box-shadow: inset 0 2px 6px rgb(0 0 0 / 0.42), 0 1px 0 rgb(255 255 255 / 0.12); }
+.display { display: flex; align-items: center; min-width: 0; padding: 0 1rem; border-radius: 0.35rem; background: linear-gradient(#a7b192, #b9c3a4); color: #1f241a; font: 400 1rem/1.2 "Receipt Mono", "PingFang SC", "Microsoft YaHei UI", monospace; white-space: pre-wrap; overflow: hidden; box-shadow: inset 0 2px 6px rgb(0 0 0 / 0.42), 0 1px 0 rgb(255 255 255 / 0.12); }
 .key { min-width: 9rem; padding: 0 1.3rem; border: 0; border-radius: 0.5rem; background: linear-gradient(#fbf7ec, #ebe5d6); color: #2a2823; font: 700 1.125rem/1 system-ui, "PingFang SC", "Microsoft YaHei UI", sans-serif; cursor: pointer; box-shadow: 0 3px 0 #a9a18d, 0 7px 14px rgb(0 0 0 / 0.4); }
 .key:active, .key:disabled { transform: translateY(2px); box-shadow: 0 1px 0 #a9a18d, 0 3px 6px rgb(0 0 0 / 0.4); }
 .key:disabled { color: #8a8475; cursor: default; }
@@ -130,11 +131,11 @@ footer { margin-top: 6rem; padding: 2rem 0 3rem; color: var(--soft); font-size: 
   .top { height: 3.75rem; }
   .top { justify-content: space-between; gap: 1rem; }
   .name { margin: 0; }
-  nav { gap: 1.1rem; }
+  nav { gap: 0.95rem; font-size: 0.9375rem; white-space: nowrap; }
   body { font-size: 1.0625rem; }
   .lead { padding-top: 0.75rem; }
   .lead > p { margin-top: 1.1rem; font-size: 1.125rem; }
-  .stage { --machine: 7rem; height: 41rem; min-height: 0; }
+  .stage { --machine: 7rem; --least: 0.88; height: 50rem; min-height: 0; }
   .desk:not(:empty) ~ .says { left: 50%; }
   .machine { padding-inline: 1rem; grid-template-rows: 3.1rem auto; }
   .display { padding: 0 0.7rem; font-size: 0.875rem; }

@@ -15,7 +15,8 @@ export function put(counter: Counter, record: ReceiptRecord, words: { lang: stri
   counter.feed.append(holder);
   // The whole paper should be seen between the machine and the top of the page. Small print has a limit, though.
   const room = counter.feed.clientHeight;
-  holder.style.setProperty('--fit', String(Math.max(0.8, Math.min(1, room / holder.offsetHeight))));
+  const least = Number.parseFloat(getComputedStyle(counter.stage).getPropertyValue('--least')) || 0.8;
+  holder.style.setProperty('--fit', String(Math.max(least, Math.min(1, room / holder.offsetHeight))));
   return holder;
 }
 

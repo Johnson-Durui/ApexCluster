@@ -18,3 +18,4 @@ work/
 __pycache__/
 *.pyc
 web/dist-demo/
+web/demo/public/latest/

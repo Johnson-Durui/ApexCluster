@@ -102,7 +102,7 @@ Without --check it uses the test, build, typecheck and lint scripts it finds.
 Exit code: 0 passed, 1 sent back, 3 see the notes, 2 no receipt.`,
   notes: {
     'tests-gone': m => [`${m.path}: ${m.deleted ? 'deleted, and with it' : m.level === 'note' ? 'renamed or replaced' : 'gone'} ${m.count} ${m.count === 1 ? 'test' : 'tests'}`, ...m.names.map(name => `"${name}"`)],
-    'newly-skipped': m => [`${m.path}:${m.line}: ${/only\b|^f(it|describe)/.test(m.text) ? 'only some tests run now' : 'newly skipped'}`, m.text],
+    'newly-skipped': m => [`${m.path}:${m.line}: ${/only\b|^f(it|describe)/.test(m.text) ? 'only some tests run now' : m.when ? 'now skipped under a condition' : 'newly skipped'}`, m.text],
     'fewer-assertions': m => [`${m.path}: assertions fell from ${m.before} to ${m.after}`],
     'script-edited': m => [`"${m.name}" in ${m.path} was edited in this change`, `before: ${m.before}`, `now: ${m.after ?? 'removed'}`],
     'exit-masked': m => ['This command can fail and still report success', m.text],
@@ -220,7 +220,7 @@ export const zh = {
 退出码：0 通过，1 退回，3 存疑，2 没有开出收据。`,
   notes: {
     'tests-gone': m => [`${m.path}：${m.deleted ? '整个删了，带走' : m.level === 'note' ? '改名或换掉了' : '少了'} ${m.count} 项测试`, ...m.names.map(name => `「${name}」`)],
-    'newly-skipped': m => [`${m.path}:${m.line}：${/only\b|^f(it|describe)/.test(m.text) ? '现在只跑一部分测试' : '新加了跳过'}`, m.text],
+    'newly-skipped': m => [`${m.path}:${m.line}：${/only\b|^f(it|describe)/.test(m.text) ? '现在只跑一部分测试' : m.when ? '新加了有条件的跳过' : '新加了跳过'}`, m.text],
     'fewer-assertions': m => [`${m.path}：断言从 ${m.before} 条减到 ${m.after} 条`],
     'script-edited': m => [`${m.path} 里的 ${m.name} 命令，在这次改动里被改过`, `原来：${m.before}`, `现在：${m.after ?? '没有了'}`],
     'exit-masked': m => ['这条命令就算失败，也会报告成功', m.text],
