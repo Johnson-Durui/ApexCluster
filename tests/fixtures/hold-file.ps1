@@ -18,7 +18,7 @@ try {
   [Console]::Out.WriteLine('READY')
   [Console]::Out.Flush()
 
-  $deadline = [System.DateTime]::UtcNow.AddSeconds(10)
+  $deadline = [System.DateTime]::UtcNow.AddSeconds(30)
   while (-not [System.IO.File]::Exists($ReleaseRequestPath)) {
     if ([System.DateTime]::UtcNow -ge $deadline) {
       throw 'Timed out waiting for the parent process to observe a retryable rename failure.'

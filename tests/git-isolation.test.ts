@@ -247,7 +247,7 @@ test('Git LFS：新工作树用本机已有的内容填充，不联网，也不�
   assert.deepEqual(l.takeFired(), []);
 });
 
-test('仓库里名叫 git.exe 或 powershell.exe 的文件不会被当成命令', { skip: process.platform !== 'win32' }, async () => {
+test('仓库里名叫 git.exe 或 powershell.exe 的文件不会被当成命令', { skip: process.platform !== 'win32', timeout: 120_000 }, async () => {
   const l = lab();
   const repo = repository(path.join(l.root, 'repo'), { 'a.txt': 'one\n' });
   const harmless = path.join(process.env.SystemRoot!, 'System32', 'hostname.exe');
@@ -261,8 +261,8 @@ test('仓库里名叫 git.exe 或 powershell.exe 的文件不会被当成命令'
   const terminals = new TerminalManager(l.registry, repo);
   try {
     const { id: terminal } = terminals.create({ workspaceId: id });
-    terminals.sendInput(terminal, "Write-Output ('really ' + 'powershell')\r\n");
-    const deadline = Date.now() + 60_000;
+    terminals.sendInput(terminal, "[Console]::WriteLine('really ' + 'powershell')\r\n");
+    const deadline = Date.now() + 90_000;
     while (!terminals.snapshot(terminal).output.includes('really powershell')) {
       assert.equal(terminals.snapshot(terminal).status, 'running', terminals.snapshot(terminal).output);
       assert.ok(Date.now() < deadline, '终端没有回应');

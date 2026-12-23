@@ -6,6 +6,10 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+$systemModules = "$env:SystemRoot\System32\WindowsPowerShell\v1.0\Modules"
+$env:PSModulePath = $systemModules
+Import-Module "$systemModules\Microsoft.PowerShell.Management\Microsoft.PowerShell.Management.psd1" -DisableNameChecking
+Import-Module "$systemModules\Microsoft.PowerShell.Utility\Microsoft.PowerShell.Utility.psd1" -DisableNameChecking
 $ProjectRoot = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
 $ComposeFile = Join-Path $ProjectRoot 'compose.yaml'
 $SmokeScript = Join-Path $ProjectRoot 'tests\document-worker_smoke.py'

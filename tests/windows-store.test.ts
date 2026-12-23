@@ -18,7 +18,7 @@ function windowsPowerShell(): string {
 function waitForReady(child: ChildProcessByStdio<null, Readable, Readable>, stdout: { value: string }, stderr: { value: string }): Promise<void> {
   return new Promise((resolve, reject) => {
     let settled = false;
-    const timeout = setTimeout(() => finish(new Error(`等待文件锁 READY 超时；stdout=${stdout.value}; stderr=${stderr.value}`)), 30_000);
+    const timeout = setTimeout(() => finish(new Error(`等待文件锁 READY 超时；stdout=${stdout.value}; stderr=${stderr.value}`)), 60_000);
     const finish = (error?: Error) => {
       if (settled) return;
       settled = true;
@@ -43,7 +43,7 @@ interface ProcessCompletion {
   error?: Error;
 }
 
-function waitForCompletion(child: ChildProcessByStdio<null, Readable, Readable>, timeoutMs = 30_000): Promise<ProcessCompletion> {
+function waitForCompletion(child: ChildProcessByStdio<null, Readable, Readable>, timeoutMs = 60_000): Promise<ProcessCompletion> {
   return new Promise((resolve, reject) => {
     let settled = false;
     const timeout = setTimeout(() => finish(undefined, new Error('等待文件锁进程结束超时')), timeoutMs);
@@ -59,7 +59,7 @@ function waitForCompletion(child: ChildProcessByStdio<null, Readable, Readable>,
   });
 }
 
-test('Windows：目标文件被禁止删除的共享句柄占用时，原子写入会重试并在解锁后成功', { skip: process.platform !== 'win32', timeout: 45_000 }, async (t: TestContext) => {
+test('Windows：目标文件被禁止删除的共享句柄占用时，原子写入会重试并在解锁后成功', { skip: process.platform !== 'win32', timeout: 120_000 }, async (t: TestContext) => {
   const dir = tempDir('dmw-windows-store-');
   const target = path.join(dir, 'run.json');
   const releaseRequest = path.join(dir, 'release-request.txt');

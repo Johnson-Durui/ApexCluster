@@ -10,6 +10,12 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+$savedPSModulePath = $env:PSModulePath
+$systemModules = "$env:SystemRoot\System32\WindowsPowerShell\v1.0\Modules"
+$env:PSModulePath = $systemModules
+Import-Module "$systemModules\Microsoft.PowerShell.Management\Microsoft.PowerShell.Management.psd1" -DisableNameChecking
+Import-Module "$systemModules\Microsoft.PowerShell.Utility\Microsoft.PowerShell.Utility.psd1" -DisableNameChecking
+Import-Module "$systemModules\CimCmdlets\CimCmdlets.psd1" -DisableNameChecking
 
 # Support both POSIX-style `--mode <auto|docker|local>` and PowerShell `-Mode <auto|docker|local>`.
 $ResolvedMode = if ([string]::IsNullOrWhiteSpace($Mode)) { 'auto' } else { $Mode }
@@ -155,6 +161,7 @@ function Start-LocalBot {
   $errLog = Join-Path $PidDir "$BotId.err.log"
   $pidFile = Get-PidFilePath -BotId $BotId
 
+  $env:PSModulePath = $savedPSModulePath
   $proc = Start-Process `
     -FilePath $nodeCmd.Source `
     -ArgumentList @("`"$scriptPath`"") `
@@ -163,6 +170,7 @@ function Start-LocalBot {
     -RedirectStandardOutput $outLog `
     -RedirectStandardError $errLog `
     -PassThru
+  $env:PSModulePath = $systemModules
 
   Set-Content -LiteralPath $pidFile -Value ([string]$proc.Id) -Encoding ASCII
   try {

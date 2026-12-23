@@ -290,7 +290,7 @@ test('V2 port discovery parsers and endpoint shape', async () => {
   }
 });
 
-test('V2 interactive terminal lifecycle, OSC 7501 parsing, SSE streaming, and env scrubbing', async () => {
+test('V2 interactive terminal lifecycle, OSC 7501 parsing, SSE streaming, and env scrubbing', { timeout: 90_000 }, async () => {
   const parsed = parseOsc7501Chunks('hello \x1b]7501;working;running unit tests\x07world\x1b]7501;{"state":"needs-you","message":"confirm deploy"}\x1b\\!');
   assert.equal(parsed.cleanText, 'hello world!');
   assert.equal(parsed.statuses.length, 2);
@@ -315,14 +315,14 @@ test('V2 interactive terminal lifecycle, OSC 7501 parsing, SSE streaming, and en
     // Send echo + check API key is scrubbed
     const marker = `APEX_TERM_OK_${randomUUID().slice(0, 6)}`;
     const cmd = process.platform === 'win32'
-      ? `Write-Output "${marker} KEY=$($env:OPENAI_API_KEY)"\n`
+      ? `[Console]::WriteLine("${marker} KEY=$($env:OPENAI_API_KEY)")\r\n`
       : `echo "${marker} KEY=$OPENAI_API_KEY"\n`;
     const inputRes = await s.request(`/api/terminals/${terminal.id}/input`, 'POST', { data: cmd });
     assert.equal(inputRes.status, 200);
 
-    // Poll snapshot up to 5s for output
+    // Poll snapshot up to 60s for output (Windows PowerShell cold startup on CI runners)
     let output = '';
-    const deadline = Date.now() + 5_000;
+    const deadline = Date.now() + 60_000;
     while (Date.now() < deadline) {
       const snap = await (await s.request(`/api/terminals/${terminal.id}/snapshot`)).json() as { output: string };
       output = snap.output;

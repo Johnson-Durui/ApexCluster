@@ -36,10 +36,10 @@ function windowsPowerShellEnv(): NodeJS.ProcessEnv {
 
 function runBackground(script: string, nodePath: string, cwd: string): Promise<ProcessResult> {
   return new Promise((resolve, reject) => {
-    execFile(
+    const child = execFile(
       windowsPowerShell(),
       backgroundArgs(script, nodePath),
-      { cwd, encoding: 'utf8', env: windowsPowerShellEnv(), timeout: 45_000, windowsHide: true },
+      { cwd, encoding: 'utf8', env: windowsPowerShellEnv(), timeout: 120_000, windowsHide: true },
       (error, stdout, stderr) => {
         if (error && typeof error.code !== 'number') return reject(error);
         resolve({
@@ -49,6 +49,7 @@ function runBackground(script: string, nodePath: string, cwd: string): Promise<P
         });
       },
     );
+    child.stdin?.end();
   });
 }
 
@@ -68,7 +69,7 @@ function backgroundArgs(script: string, nodePath: string): string[] {
   ];
 }
 
-async function waitUntil(check: () => boolean, message: string, timeoutMs = 30_000): Promise<void> {
+async function waitUntil(check: () => boolean, message: string, timeoutMs = 90_000): Promise<void> {
   const deadline = Date.now() + timeoutMs;
   while (!check() && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 25));
   assert.equal(check(), true, message);
@@ -85,12 +86,13 @@ function alive(pid: number): boolean {
 
 function processStartTicks(pid: number): Promise<string> {
   return new Promise((resolve, reject) => {
-    execFile(
+    const child = execFile(
       windowsPowerShell(),
-      ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', `(Get-Process -Id ${pid}).StartTime.ToUniversalTime().Ticks.ToString()`],
-      { encoding: 'utf8', env: windowsPowerShellEnv(), timeout: 30_000, windowsHide: true },
+      ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', `[Diagnostics.Process]::GetProcessById(${pid}).StartTime.ToUniversalTime().Ticks.ToString()`],
+      { encoding: 'utf8', env: windowsPowerShellEnv(), timeout: 60_000, windowsHide: true },
       (error, stdout) => error ? reject(error) : resolve(stdout.trim()),
     );
+    child.stdin?.end();
   });
 }
 
@@ -147,7 +149,7 @@ function createFakeProject(prefix: string, port: number, fakeLoader: string) {
   return { root, project, dataDir, script: path.join(scripts, 'background.ps1') };
 }
 
-test('Windows：后台子进程异常退出会保留数据并写入 stdout、runtime 与 lifecycle', { skip: process.platform !== 'win32', timeout: 60_000 }, async () => {
+test('Windows：后台子进程异常退出会保留数据并写入 stdout、runtime 与 lifecycle', { skip: process.platform !== 'win32', timeout: 180_000 }, async () => {
   const port = await unusedPort();
   const fixture = createFakeProject(
     'dmw-background-退出 中文 空格-',
@@ -183,7 +185,7 @@ test('Windows：后台子进程异常退出会保留数据并写入 stdout、run
   assert.deepEqual(seen.argv, ['src\\server\\main.ts']);
 });
 
-test('Windows：端口已占用时不会执行 tsx 或改写现有任务记录', { skip: process.platform !== 'win32', timeout: 60_000 }, async t => {
+test('Windows：端口已占用时不会执行 tsx 或改写现有任务记录', { skip: process.platform !== 'win32', timeout: 180_000 }, async t => {
   const occupied = createServer();
   await new Promise<void>((resolve, reject) => {
     occupied.once('error', reject);
@@ -216,7 +218,7 @@ test('Windows：端口已占用时不会执行 tsx 或改写现有任务记录',
   assert.match(readFileSync(path.join(logs, 'lifecycle.log'), 'utf8'), new RegExp(`Port ${address.port} is occupied`));
 });
 
-test('Windows：接管健康的本机服务，原进程退出后才启动新服务', { skip: process.platform !== 'win32', timeout: 90_000 }, async t => {
+test('Windows：接管健康的本机服务，原进程退出后才启动新服务', { skip: process.platform !== 'win32', timeout: 240_000 }, async t => {
   const port = await unusedPort();
   const fixture = createFakeProject(
     'dmw-background-接管 中文 空格-',

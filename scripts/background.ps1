@@ -7,6 +7,11 @@ param(
 
 # Windows PowerShell 5.1 compatible. No passwords or model calls are involved.
 $ErrorActionPreference = 'Stop'
+$savedPSModulePath = $env:PSModulePath
+$systemModules = "$env:SystemRoot\System32\WindowsPowerShell\v1.0\Modules"
+$env:PSModulePath = $systemModules
+Import-Module "$systemModules\Microsoft.PowerShell.Management\Microsoft.PowerShell.Management.psd1" -DisableNameChecking
+Import-Module "$systemModules\Microsoft.PowerShell.Utility\Microsoft.PowerShell.Utility.psd1" -DisableNameChecking
 $projectDir = Split-Path -Parent $PSScriptRoot
 $hashAlgorithm = [System.Security.Cryptography.SHA256]::Create()
 try {
@@ -43,6 +48,7 @@ function Assert-Idle {
 }
 
 if ($Action -eq 'Status') {
+    Import-Module "$systemModules\ScheduledTasks\ScheduledTasks.psd1" -DisableNameChecking
     $task = Get-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue
     [pscustomobject]@{
         TaskName = $taskName
@@ -56,6 +62,7 @@ if ($Action -eq 'Status') {
 
 if ($Action -in @('Stop', 'Uninstall')) {
     Assert-Idle
+    Import-Module "$systemModules\ScheduledTasks\ScheduledTasks.psd1" -DisableNameChecking
     $task = Get-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue
     if ($task) {
         Disable-ScheduledTask -TaskName $taskName | Out-Null
@@ -64,6 +71,7 @@ if ($Action -in @('Stop', 'Uninstall')) {
         if (Test-Path -LiteralPath $runtimeFile) {
             $runtime = Get-Content -Raw -LiteralPath $runtimeFile -Encoding UTF8 | ConvertFrom-Json
             if ($runtime.ServerStartedAtTicks) {
+                Import-Module "$systemModules\NetTCPIP\NetTCPIP.psd1" -DisableNameChecking
                 $listener = Get-NetTCPConnection -LocalAddress '127.0.0.1' -LocalPort $port -State Listen -ErrorAction SilentlyContinue
                 $candidate = Get-Process -Id $runtime.ServerPid -ErrorAction SilentlyContinue
                 if ($listener -and $candidate -and $listener.OwningProcess -eq $runtime.ServerPid -and
@@ -95,6 +103,7 @@ foreach ($required in @('node_modules\tsx\dist\loader.mjs', 'web\dist\index.html
 New-Item -ItemType Directory -Force -Path $logDir | Out-Null
 
 if ($Action -eq 'Install') {
+    Import-Module "$systemModules\ScheduledTasks\ScheduledTasks.psd1" -DisableNameChecking
     $powershellPath = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
     $identity = [Security.Principal.WindowsIdentity]::GetCurrent().Name
     $arguments = '-NoLogo -NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File "' +
@@ -116,6 +125,7 @@ if ($Action -eq 'Install') {
     }
     $adoption = $null
     if ($AdoptExistingPid) {
+        Import-Module "$systemModules\NetTCPIP\NetTCPIP.psd1" -DisableNameChecking
         $listener = Get-NetTCPConnection -LocalAddress '127.0.0.1' -LocalPort $port -State Listen -ErrorAction Stop
         if ($listener.OwningProcess -ne $AdoptExistingPid) { throw 'The adoption PID does not own the configured port.' }
         $candidate = Get-Process -Id $AdoptExistingPid -ErrorAction Stop
@@ -158,6 +168,7 @@ try {
         if (!$adoption -or !$adoption.ServerStartedAtTicks) {
             throw ('Port ' + $port + ' is occupied. Existing service was left untouched; explicit adoption is required.')
         }
+        Import-Module "$systemModules\NetTCPIP\NetTCPIP.psd1" -DisableNameChecking
         $listener = Get-NetTCPConnection -LocalAddress '127.0.0.1' -LocalPort $port -State Listen -ErrorAction Stop
         if ($listener.OwningProcess -ne $adoption.ServerPid) {
             throw ('Port ' + $port + ' is occupied by a different process. Adoption refused.')
@@ -183,6 +194,7 @@ try {
     $stamp = (Get-Date -Format 'yyyyMMdd-HHmmss') + '-' + $PID
     $stdout = Join-Path $logDir ($stamp + '.stdout.log')
     $stderr = Join-Path $logDir ($stamp + '.stderr.log')
+    $env:PSModulePath = $savedPSModulePath
     $server = Start-Process -FilePath $NodePath -ArgumentList @('--import', './node_modules/tsx/dist/loader.mjs', 'src\server\main.ts') `
         -WorkingDirectory $projectDir -WindowStyle Hidden -RedirectStandardOutput $stdout -RedirectStandardError $stderr -PassThru
     $null = $server.Handle

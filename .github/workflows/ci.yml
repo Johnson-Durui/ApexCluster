@@ -67,7 +67,7 @@ jobs:
             { echo '```'; node receipt/receipt.mjs show --lang en --no-animation; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
           fi
           if [ "$code" != 0 ] && [ "$code" != 3 ]; then
-            grep -n -A 35 "^not ok " .receipt/*.log || true
+            grep -a -n -A 35 "^not ok " .receipt/*.log || true
           fi
           if [ "$code" = 3 ]; then echo "::warning::The checks passed. Look at the notes on the receipt."; exit 0; fi
           exit "$code"
