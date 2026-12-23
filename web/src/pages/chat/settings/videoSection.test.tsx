@@ -275,7 +275,7 @@ describe('VideoSettingsSection rendering', () => {
     );
     expect(httpHtml).toContain('http://127.0.0.1:18792/v1/videos/generations');
     expect(httpHtml).toContain('veo-3.1-lite');
-    expect(httpHtml).toContain('allowPaidCalls');
+    expect(httpHtml).toContain('允许调用远程的收费服务');
 
     const cliHtml = renderToStaticMarkup(
       <VideoSettingsSection
@@ -290,6 +290,6 @@ describe('VideoSettingsSection rendering', () => {
       />,
     );
     expect(cliHtml).toContain('flow.py');
-    expect(cliHtml).not.toContain('allowPaidCalls');
+    expect(cliHtml).not.toContain('允许调用远程的收费服务');
   });
 });

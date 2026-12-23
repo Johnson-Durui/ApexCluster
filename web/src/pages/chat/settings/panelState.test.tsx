@@ -120,7 +120,7 @@ describe('settings rows keep their key while their ID or tool name is typed in',
   });
 });
 
-describe('重载状态 tells the rest of the app', () => {
+describe('重新读取 tells the rest of the app', () => {
   it('announces workbench:capabilities-changed after a successful reload, and stays quiet when the read fails', async () => {
     const target = new EventTarget();
     let heard = 0;

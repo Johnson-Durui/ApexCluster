@@ -155,16 +155,16 @@ describe('BotsDeploySection', () => {
     expect(html).toContain('GrokBot');
     expect(html).toContain('Muse');
     expect(html).toContain('运行中');
-    expect(html).toContain('未部署');
+    expect(html).toContain('没有启动');
     expect(html).toContain('XAI_API_KEY');
-    expect(html).toContain('密钥已就绪');
+    expect(html).toContain('密钥找到了');
     expect(html).toContain('META_MODEL_API_KEY');
-    expect(html).toContain('未检测到密钥');
+    expect(html).toContain('没有找到密钥');
     expect(html).toContain('grok-4.7');
     expect(html).toContain('muse-spark-1.3');
     expect(html).toContain('https://api.x.ai/v1');
     expect(html).toContain('https://api.meta.ai/v1');
-    expect(html).toContain('一键部署');
+    expect(html).toContain('启动');
     expect(html).toContain('停止');
     expect(html).toContain('发送测试');
   });
@@ -179,7 +179,7 @@ describe('BotsDeploySection', () => {
     const html = renderToStaticMarkup(
       <BotsDeploySection settings={baseSettings()} onChange={vi.fn()} initialBots={[unhealthyRunning, botSnapshots[1]!]} disableLiveFetch />,
     );
-    expect(html).toContain('运行中（异常）');
+    expect(html).toContain('在运行，但不正常');
     expect(html).toContain('health probe timed out');
     // The GrokBot stop button must NOT be disabled while running=true & healthy=false, whereas stopped Muse stop button IS disabled.
     const stopButtons = [...html.matchAll(/<button[^>]*class="button compact danger"[^>]*>停止<\/button>/g)].map(match => match[0]);
@@ -270,7 +270,7 @@ describe('BuiltinSkillsBrowser & settingsDraft persistence', () => {
         disableLiveFetch
       />,
     );
-    expect(html).toContain('内置开源 Skill 目录（6 项）');
+    expect(html).toContain('自带的技能（6 项）');
     expect(html).toContain('设计视觉');
     expect(html).toContain('学术科研');
     expect(html).toContain('分工');

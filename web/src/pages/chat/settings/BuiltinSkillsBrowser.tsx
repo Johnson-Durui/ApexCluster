@@ -178,11 +178,11 @@ export function BuiltinSkillsBrowser({
     }
   }
 
-  return <div className="builtin-skills-browser" aria-label="内置开源 Skill 目录">
+  return <div className="builtin-skills-browser" aria-label="自带的技能">
     <div className="builtin-skills-head">
       <div>
-        <h3>内置开源 Skill 目录（{skills.length} 项）</h3>
-        <p className="settings-help">精选 MIT / Apache-2.0 协议开源 Skill，已自动接入 `skill_list` / `skill_read`；当前启用 {enabledCount} / {skills.length} 项。</p>
+        <h3>自带的技能（{skills.length} 项）</h3>
+        <p className="settings-help">都是 MIT 或 Apache-2.0 许可的开源技能。现在启用 {enabledCount} / {skills.length} 项。</p>
       </div>
       <label className="settings-switch">
         <input
@@ -236,7 +236,7 @@ export function BuiltinSkillsBrowser({
       </label>
     </div>
 
-    {loading ? <p className="muted settings-empty" role="status">正在读取内置开源 Skill 目录…</p> : null}
+    {loading ? <p className="muted settings-empty" role="status">正在读取自带的技能…</p> : null}
     {loadError ? <p className="chat-error" role="alert">{loadError}</p> : null}
 
     {!loading && !loadError && filtered.length === 0 ? (
