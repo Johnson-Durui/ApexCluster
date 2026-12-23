@@ -596,7 +596,7 @@ export class ChatRuntime {
     return { result, turn: recorded.turn, chat: recorded.chat, message: recorded.message, assistantMessage: recorded.assistantMessage };
   }
   async configureServices(input: unknown) {
-    if (this.jobs.size || this.list().some(item => !terminalTask(item.status as AgentTask['status']))) throw new HttpError(409, '请先结束或取消正在执行/等待的任务，再修改能力配置');
+    if (this.jobs.size || this.list().some(item => !item.gate && item.status !== 'idle' && !terminalTask(item.status as AgentTask['status']))) throw new HttpError(409, '请先结束或取消正在执行/等待的任务，再修改能力配置');
     if (!this.options.capabilities?.configure) throw new HttpError(503, '扩展配置不可用');
     return this.options.capabilities.configure(input);
   }

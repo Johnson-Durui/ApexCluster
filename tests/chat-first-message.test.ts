@@ -7,8 +7,9 @@ import { bootstrapChats } from '../src/chat/bootstrap.js';
 import { fillSeats } from '../src/chat/default-team.js';
 import { loadRoster, resolveSeat } from '../src/chat/roster.js';
 import type { ChatTeamConfiguration } from '../src/chat/team.js';
-import { ChatStore } from '../src/chat/store.js';
-import type { ChatRecord } from '../src/chat/types.js';
+import { newPipelineState } from '../src/pipeline/state.js';
+import { ChatStore, type ChatSummary } from '../src/chat/store.js';
+import type { AgentTask, ChatRecord } from '../src/chat/types.js';
 import { loadModelRegistry, modelSpecHash } from '../src/providers/registry.js';
 import { ScriptedProvider } from '../src/providers/scripted.js';
 import { providerSdkVersions } from '../src/providers/verification.js';
@@ -104,16 +105,33 @@ test('a team that a scene picks by itself is used only when everybody in it can 
   await assert.rejects(call('/api/chats', { team: { ...builder, leadModel: 'claude-opus-5-5' } }), /503/, 'somebody who names a model gets it or is told');
 });
 
-test('until its first message is accepted the team of a chat can be chosen again', async t => {
+test('until its first message is accepted a chat is not finished, and its team can be chosen again', async t => {
   const fx = bench(t, () => say('好的。'), { offline: allBut('openai') });
   const call = await serve(t, fx);
+  const inList = async (id: string) => (await call<ChatSummary[]>('/api/chats')).find(chat => chat.id === id)!;
   const chat = await call<ChatRecord>('/api/chats', { title: '第一次', workspaceId: fx.workspaceId });
   const send = () => call(`/api/chats/${chat.id}/messages`, { text: '你好', clientMessageId: 'first', confirmCost: true });
   await assert.rejects(send(), /503/);
+  assert.equal((await inList(chat.id)).status, 'idle');
   const again = await call<ChatRecord>(`/api/chats/${chat.id}/setup`, { title: '第二次', team: builder });
   assert.deepEqual([again.title, again.workspaceId, again.team?.lead.model], ['第二次', undefined, 'gpt-6.2-sol']);
   await send();
   await fx.runtime.idle();
+  assert.equal((await inList(chat.id)).status, 'completed');
   await assert.rejects(call(`/api/chats/${chat.id}/setup`, { team: builder }), /409.*已经开始/);
   assert.equal(new ChatStore(fx.base).get(chat.id).team?.lead.model, 'gpt-6.2-sol');
+});
+
+test('the list says who has to act and how a finished turn was checked', t => {
+  const store = new ChatStore(tempDir('dmw-chat-list-'));
+  const chat = store.create({ pipeline: { ...newPipelineState({ preset: 'single-provider' }), stage: 'gate-a' } });
+  const at = new Date().toISOString();
+  chat.turns.push({ id: 'turn', rootTaskId: 'root', status: 'completed', createdAt: at });
+  chat.tasks.push({ id: 'root', turnId: 'turn', role: 'claude', status: 'completed', acceptance: { state: 'unchecked', reason: '没有交给别人检查' } } as AgentTask);
+  store.save(chat);
+  const entry = () => (({ status, gate, acceptance }) => ({ status, gate, acceptance }))(store.list()[0]!);
+  assert.deepEqual(entry(), { status: 'waiting_user', gate: 'A', acceptance: { state: 'unchecked', reason: '没有交给别人检查' } });
+  chat.pipeline!.stage = 'completed';
+  store.save(chat);
+  assert.deepEqual(entry(), { status: 'completed', gate: undefined, acceptance: { state: 'unchecked', reason: '没有交给别人检查' } });
 });
