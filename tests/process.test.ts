@@ -4,6 +4,7 @@ import { mkdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { killTree, parseCmdShim, resolveCommand, runProcess, scrubEnv } from '../src/adapters/process.js';
+import { notices } from '../src/core/files.js';
 import { tempDir } from './helpers.js';
 
 const FAKE = path.join(path.dirname(fileURLToPath(import.meta.url)), 'fixtures', 'fake-cli');
@@ -112,6 +113,45 @@ test('Windows taskkill 确定失败时终止直接子进程并明确警告无法
   assert.equal(r.timedOut, true);
   assert.match(r.terminationWarning ?? '', /无法确认整个子进程树.*孙进程可能仍在运行/);
   assert.ok(Date.now() - started < 5_000, 'taskkill 失败后应回退到直接子进程句柄，不能挂住调用');
+});
+
+test('日志写不进时只丢日志：程序照常跑完，并留下一句说明', async () => {
+  const gone = path.join(tempDir(), 'gone');
+  const r = await runProcess(node('echo-stdin.mjs'), [], { cwd: process.cwd(), env: process.env, stdinText: '内容', timeoutMs: 20_000,
+    stdoutLogPath: path.join(gone, 'stdout.jsonl'), stderrLogPath: path.join(gone, 'stderr.log') });
+  assert.equal(r.exitCode, 0);
+  assert.equal(r.spawnError, null);
+  assert.equal(r.stdoutTail, 'GOT:内容\n');
+  assert.ok(notices.some((text) => text.startsWith('日志没有写成') && text.includes('stdout.jsonl')));
+});
+
+test('处理输出时出错：只停掉这一个程序并写明原因，不影响服务', async () => {
+  const box: { pids: { parent: number; child: number } | null } = { pids: null };
+  const r = await runProcess(node('spawn-child.mjs'), [], {
+    cwd: process.cwd(),
+    env: process.env,
+    stdinText: null,
+    timeoutMs: 30_000,
+    onStdoutLine: (l) => {
+      box.pids = JSON.parse(l);
+      throw new Error('没料到的一行');
+    },
+  });
+  assert.match(r.spawnError ?? '', /处理这个程序的输出时出错，已停止它：没料到的一行/);
+  assert.deepEqual([r.timedOut, r.cancelled], [false, false]);
+  await new Promise((res) => setTimeout(res, 300));
+  assert.equal(alive(box.pids!.parent), false);
+  assert.equal(alive(box.pids!.child), false);
+
+  const early = await runProcess(node('spawn-child.mjs'), [], { cwd: process.cwd(), env: process.env, stdinText: null, timeoutMs: 30_000,
+    onStarted: () => { throw new Error('记不下来'); } });
+  assert.match(early.spawnError ?? '', /记不下来/);
+  assert.equal(early.timedOut, false);
+});
+
+test('结束进程的命令连启动都不行时如实回答，不抛出', async () => {
+  // 名字里有空字符时 spawn 当场抛出，和内存不足时一样。
+  assert.equal(await killTree(process.pid, 'win32', 100, 'taskkill\0'), false);
 });
 
 test('找不到可执行文件时返回 spawnError 而不是抛异常', async () => {

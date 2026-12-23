@@ -13,6 +13,7 @@ import crossSpawn from 'cross-spawn';
 import { createWriteStream, existsSync, readFileSync, readdirSync, statSync, type WriteStream } from 'node:fs';
 import path from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
+import { notice } from '../core/files.js';
 import type { CommandOverride } from './types.js';
 
 export interface ResolvedCommand {
@@ -163,9 +164,12 @@ export async function killTree(
 ): Promise<boolean> {
   if (platform === 'win32') {
     return new Promise<boolean>((resolve) => {
-      const p = nodeSpawn(taskkillCommand, ['/PID', String(pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' });
-      p.once('error', () => resolve(false));
-      p.once('close', (code) => resolve(code === 0));
+      // 内存不足时 spawn 会直接抛出。调用方大多不等结果，所以这里只回答“没有确认”，从不失败。
+      try {
+        const p = nodeSpawn(taskkillCommand, ['/PID', String(pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' });
+        p.once('error', () => resolve(false));
+        p.once('close', (code) => resolve(code === 0));
+      } catch { resolve(false); }
     });
   }
   const alive = () => {
@@ -222,6 +226,7 @@ export interface RunProcessResult {
   signal: string | null;
   timedOut: boolean;
   cancelled: boolean;
+  /** 没能启动，或者工作台处理它的输出时出错（那时它已经被停掉）。 */
   spawnError: string | null;
   stdoutTail: string;
   stderrTail: string;
@@ -266,6 +271,12 @@ function appendTail(tail: string, add: string, max: number): string {
   return t.length > max ? t.slice(t.length - max) : t;
 }
 
+/** 没人接的 'error' 会结束整个服务。日志写不进（磁盘满、目录没了）只丢日志，任务照常进行。 */
+function openLog(file: string | undefined): WriteStream | null {
+  if (!file) return null;
+  return createWriteStream(file, { flags: 'a' }).on('error', (error) => notice(`日志没有写成：${error.message}`));
+}
+
 export function runProcess(cmd: ResolvedCommand, args: string[], opts: RunProcessOptions): Promise<RunProcessResult> {
   const platform = opts.platform ?? process.platform;
   const tailMax = opts.tailBytes ?? 1_000_000;
@@ -276,15 +287,14 @@ export function runProcess(cmd: ResolvedCommand, args: string[], opts: RunProces
     let timedOut = false;
     let cancelled = false;
     let settled = false;
-    let outLog: WriteStream | null = null;
-    let errLog: WriteStream | null = null;
-    if (opts.stdoutLogPath) outLog = createWriteStream(opts.stdoutLogPath, { flags: 'a' });
-    if (opts.stderrLogPath) errLog = createWriteStream(opts.stderrLogPath, { flags: 'a' });
+    const outLog = openLog(opts.stdoutLogPath);
+    const errLog = openLog(opts.stderrLogPath);
     let timer: NodeJS.Timeout | undefined;
     let child: ReturnType<typeof nodeSpawn> | null = null;
     let spawnedPid: number | null = null;
     let killPromise: Promise<void> | null = null;
     let terminationWarning: string | undefined;
+    let callbackError: string | null = null;
 
     const kill = () => {
       const proc = child;
@@ -308,6 +318,16 @@ export function runProcess(cmd: ResolvedCommand, args: string[], opts: RunProces
       cancelled = true;
       kill();
     };
+    // 回调在子进程的事件里运行，从那里抛出会结束整个服务。只停掉这一个调用，原因写进它的结果。
+    const guarded = <T>(callback?: (value: T) => void) => (value: T) => {
+      if (callbackError !== null) return;
+      try {
+        callback?.(value);
+      } catch (error) {
+        callbackError = `工作台处理这个程序的输出时出错，已停止它：${error instanceof Error ? error.message : String(error)}`;
+        if (child?.exitCode === null && child.signalCode === null) kill();
+      }
+    };
     const finish = (r: Omit<RunProcessResult, 'durationMs' | 'stdoutTail' | 'stderrTail' | 'timedOut' | 'cancelled'>) => {
       if (settled) return;
       settled = true;
@@ -317,7 +337,7 @@ export function runProcess(cmd: ResolvedCommand, args: string[], opts: RunProces
       const termination = killPromise ?? Promise.resolve();
       void termination
         .then(() => Promise.all([close(outLog), close(errLog)]))
-        .then(() => resolve({ ...r, stdoutTail, stderrTail, timedOut, cancelled, durationMs: Date.now() - started, ...(terminationWarning ? { terminationWarning } : {}) }));
+        .then(() => resolve({ ...r, spawnError: r.spawnError ?? callbackError, stdoutTail, stderrTail, timedOut, cancelled, durationMs: Date.now() - started, ...(terminationWarning ? { terminationWarning } : {}) }));
     };
 
     const spawnFn = cmd.via === 'cmd-fallback' ? crossSpawn : nodeSpawn;
@@ -340,7 +360,7 @@ export function runProcess(cmd: ResolvedCommand, args: string[], opts: RunProces
     proc.once('spawn', () => {
       if (proc.pid === undefined) return;
       spawnedPid = proc.pid;
-      opts.onStarted?.(proc.pid);
+      guarded(opts.onStarted)(proc.pid);
     });
 
     timer = setTimeout(() => {
@@ -352,8 +372,8 @@ export function runProcess(cmd: ResolvedCommand, args: string[], opts: RunProces
       else opts.signal.addEventListener('abort', onAbort, { once: true });
     }
 
-    const outSplit = new LineSplitter(opts.onStdoutLine);
-    const errSplit = new LineSplitter(opts.onStderrLine);
+    const outSplit = new LineSplitter(guarded(opts.onStdoutLine));
+    const errSplit = new LineSplitter(guarded(opts.onStderrLine));
     proc.stdout?.on('data', (c: Buffer) => {
       outLog?.write(c);
       stdoutTail = appendTail(stdoutTail, outSplit.push(c), tailMax);

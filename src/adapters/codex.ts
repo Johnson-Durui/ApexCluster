@@ -97,7 +97,7 @@ export function handleCodexLine(line: string, st: CodexStreamState): AdapterProg
   const at = new Date().toISOString();
   let ev: { type?: string; thread_id?: string; usage?: Record<string, number>; error?: { message?: string }; message?: string; item?: CodexItem };
   try {
-    ev = JSON.parse(line);
+    ev = JSON.parse(line) ?? {};
   } catch {
     return line.trim() ? { at, kind: 'info', text: line.slice(0, 200) } : null;
   }
