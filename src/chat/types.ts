@@ -99,6 +99,17 @@ export interface ExecutionReviewAttempt {
   review?: { outcome: ExecutionReviewOutcome; stepVerdicts: { stepId: string; outcome: ExecutionReviewOutcome }[];
     reportArtifactId: string; reportHash: string; submittedAt: string };
 }
+/** What is missing before a check by another seat says something about the present state of the work. */
+export type CheckGap = 'none' | 'outdated' | 'unfinished' | 'insufficient' | 'unread';
+/**
+ * Who confirmed the final state of a finished turn. The program writes this, never a model.
+ * accepted: another seat checked the final version, and its tests passed there. reviewed: checked, but not tested.
+ * unchecked: done, and nobody but the author says so.
+ */
+export type TurnAcceptance =
+  | { state: 'accepted'; by: ChatRole }
+  | { state: 'reviewed'; by: ChatRole; reason: string }
+  | { state: 'unchecked'; reason: string };
 export interface AgentTask {
   id: string; turnId: string; parentTaskId?: string; role: ChatRole; goal: string;
   phase?: PhaseId;
@@ -129,6 +140,10 @@ export interface AgentTask {
   executionPolicyVersion?: 1;
   executionReviewRequired?: true;
   executionReviewAttempts?: ExecutionReviewAttempt[];
+  /** On completed v1 roots outside the pipeline that changed or produced something. */
+  acceptance?: TurnAcceptance;
+  /** Gaps in the check that this root was told about. */
+  checkReminders?: CheckGap[];
   /** Only set by root Claude's explicit execution_review delegation. */
   executionReviewOfTaskId?: string;
   profileId?: 'general' | 'document' | 'spreadsheet' | 'presentation' | 'research' | 'image' | 'video';

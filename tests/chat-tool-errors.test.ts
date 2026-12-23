@@ -134,7 +134,7 @@ test('a revoked project ends the task instead of being answered', async t => {
   const fx = bench(t, () => {
     if (++requests === 2) parts.registry!.revoke(parts.workspaceId!);
     return use(['file_read', { path: requests === 1 ? 'README.md' : 'src/index.ts' }]);
-  }, value => Object.assign(parts, value));
+  }, { setup: value => Object.assign(parts, value) });
   const { lead } = await ask(fx);
   assert.equal(lead.status, 'failed');
   assert.equal(requests, 2);

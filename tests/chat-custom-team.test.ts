@@ -915,7 +915,7 @@ test('custom reviewer team completion & review errors reference custom reviewer 
   });
   const s = await setupHttp({ api, production: true });
   try {
-    // 1. Gateway completionIssues wording when source was modified without custom reviewer snapshot
+    // 1. A small change without a check ends as what it is; the strict gate of the pipeline still names the custom reviewer
     const grant = s.wsRegistry.grantFromNativeSelection(project, s.wsRegistry.issueNativeSelectionRequest());
     const wsChat = s.runtime.create({
       workspaceId: grant.id,
@@ -928,9 +928,11 @@ test('custom reviewer team completion & review errors reference custom reviewer 
     });
     s.runtime.send(wsChat.id, { text: '验证工作区自定义 reviewer 报错文案', clientMessageId: 'rev-ws-1', confirmCost: true });
     await s.runtime.idle();
-    assert.equal(wsChat.tasks[0]?.status, 'failed');
-    assert.match(wsChat.tasks[0]?.error ?? '', /claude-opus-5-5/);
-    assert.doesNotMatch(wsChat.tasks[0]?.error ?? '', /Astra|Sol/);
+    assert.equal(wsChat.tasks[0]?.status, 'completed', wsChat.tasks[0]?.error);
+    assert.deepEqual(wsChat.tasks[0]?.acceptance, { state: 'unchecked', reason: '没有交给别人检查' });
+    const strict = s.gateway.completionIssues(wsChat, wsChat.tasks[0]!).join('；');
+    assert.match(strict, /claude-opus-5-5/);
+    assert.doesNotMatch(strict, /Astra|Sol/);
 
     // 2. Execution review unadopted reviewer wording + submitExecutionReview 403 wording
     mode = 'unadopted-review';

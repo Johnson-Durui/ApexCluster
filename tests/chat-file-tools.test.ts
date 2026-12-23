@@ -213,7 +213,7 @@ test('a builder creates, edits, renames and deletes files, and the review shows 
       ['file_delete', { path: 'README.md', expectedHash: hash(2) }],
       ['file_rename', { path: 'src/old.ts', newPath: 'src/legacy/old.ts', expectedHash: hash(3) }]);
     return say('做完了');
-  }, ({ project }) => writeFileSync(path.join(project, 'src', 'old.ts'), 'export {};\n'));
+  }, { setup: ({ project }) => writeFileSync(path.join(project, 'src', 'old.ts'), 'export {};\n') });
   const { chat, lead } = await ask(fx, builder);
 
   assert.equal(lead.status, 'completed', lead.error);
@@ -221,7 +221,7 @@ test('a builder creates, edits, renames and deletes files, and the review shows 
   assert.equal(fx.read('src/components/Button.tsx'), 'export const Button = () => null;\n');
   assert.equal(fx.read('src/index.ts'), 'export const answer = 42;\n');
   assert.equal(fx.read('src/legacy/old.ts'), 'export {};\n');
-  assert.deepEqual(readdirSync(fx.project).sort(), ['.env', 'src']);
+  assert.deepEqual(readdirSync(fx.project).sort(), ['.env', 'agent-outputs', 'src']);
 
   const diff = chat.artifacts.find(artifact => artifact.kind === 'diff');
   assert.ok(diff, 'the changes are attached for review');
@@ -242,7 +242,7 @@ test('a long file arrives page by page with its hash, and can then be edited', a
     return use(next === null
       ? ['file_edit', { path: 'src/long.ts', expectedHash: pages[0]!.hash, edits: [{ oldText: 'const line399 =', newText: 'export const last =' }] }]
       : ['file_read', { path: 'src/long.ts', offset: next }]);
-  }, ({ project }) => writeFileSync(path.join(project, 'src', 'long.ts'), long));
+  }, { setup: ({ project }) => writeFileSync(path.join(project, 'src', 'long.ts'), long) });
   const { lead } = await ask(fx, builder);
 
   assert.equal(lead.status, 'completed', lead.error);
