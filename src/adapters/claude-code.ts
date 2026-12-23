@@ -149,7 +149,7 @@ export function handleClaudeLine(line: string, st: ClaudeStreamState): AdapterPr
   const at = new Date().toISOString();
   let ev: Record<string, unknown>;
   try {
-    ev = JSON.parse(line) as Record<string, unknown>;
+    ev = (JSON.parse(line) ?? {}) as Record<string, unknown>;
   } catch {
     return line.trim() ? { at, kind: 'info', text: line.slice(0, 200) } : null;
   }

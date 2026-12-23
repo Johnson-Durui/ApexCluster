@@ -95,6 +95,7 @@ function asideName(file: string): string {
 export const notices: string[] = [];
 
 export function notice(text: string): void {
+  if (notices.includes(text)) return;
   if (notices.length < 50) notices.push(text);
   console.warn(text);
 }
