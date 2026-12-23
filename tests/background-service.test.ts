@@ -166,6 +166,7 @@ test('Windows：后台子进程异常退出会保留数据并写入 stdout、run
   assert.deepEqual(snapshotFiles(fixture.dataDir), before, '包装器不得恢复或改写现有任务记录');
 
   const logs = path.join(fixture.project, 'work', 'background-service');
+  assert.equal(existsSync(path.join(logs, 'runtime.json')), true, `missing runtime.json; code=${result.code}\nstdout=${result.stdout}\nstderr=${result.stderr}\nlifecycle=${existsSync(path.join(logs, 'lifecycle.log')) ? readFileSync(path.join(logs, 'lifecycle.log'), 'utf8') : '<none>'}`);
   const runtime = readJson<{ WrapperPid: number; ServerPid: number; Stdout: string; Stderr: string }>(path.join(logs, 'runtime.json'));
   assert.ok(Number.isInteger(runtime.WrapperPid));
   assert.ok(Number.isInteger(runtime.ServerPid));
@@ -211,6 +212,7 @@ test('Windows：端口已占用时不会执行 tsx 或改写现有任务记录',
   assert.deepEqual(snapshotFiles(fixture.dataDir), before);
   const logs = path.join(fixture.project, 'work', 'background-service');
   assert.equal(existsSync(path.join(logs, 'runtime.json')), false, '未启动服务时不得生成 runtime');
+  assert.equal(existsSync(path.join(logs, 'lifecycle.log')), true, `missing lifecycle.log; code=${result.code}\nstdout=${result.stdout}\nstderr=${result.stderr}`);
   assert.match(readFileSync(path.join(logs, 'lifecycle.log'), 'utf8'), new RegExp(`Port ${address.port} is occupied`));
 });
 
@@ -257,6 +259,7 @@ test('Windows：接管健康的本机服务，原进程退出后才启动新服�
   assert.equal(existsSync(path.join(fixture.project, 'FAKE_TSX_EXECUTED')), false);
   assert.deepEqual(snapshotFiles(fixture.dataDir), before);
   const logs = path.join(fixture.project, 'work', 'background-service');
+  assert.equal(existsSync(path.join(logs, 'lifecycle.log')), true, `missing lifecycle.log; code=${beforeAdoption.code}\nstdout=${beforeAdoption.stdout}\nstderr=${beforeAdoption.stderr}`);
   assert.match(readFileSync(path.join(logs, 'lifecycle.log'), 'utf8'), /explicit adoption is required/);
 
   const ticks = await processStartTicks(health.pid!);
