@@ -1,0 +1,43 @@
+name: Release
+
+# Attaches to a published release the receipt of exactly that code, and the tool that made it.
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+
+jobs:
+  receipt:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: write # to attach files to the release
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - name: Run the checks and print the receipt
+        run: |
+          node receipt/receipt.mjs --lang en --no-animation --timeout 40m \
+            --setup "npm ci --no-audit --no-fund" \
+            --setup "npm ci --prefix web --no-audit --no-fund" \
+            --check "npm run typecheck" \
+            --check "npm test" \
+            --check "npm test --prefix receipt" \
+            --check "npm --prefix web test" \
+            --check "npm run build:web"
+          npm pack ./receipt --pack-destination .receipt
+      - name: Attach them
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: gh release upload "$TAG" .receipt/receipt.html .receipt/receipt.json .receipt/apexcluster-receipt-*.tgz --clobber
