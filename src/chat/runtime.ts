@@ -30,8 +30,8 @@ import type { ExtensionConfig } from './extensions/config.js';
 import { builtinSkillCategorySchema, getDefaultBuiltinSkillsDir, getRecommendedBuiltinSkills, listBuiltinSkills, readBuiltinSkillContent, type BuiltinSkillCategory, type BuiltinSkillEntry, type BuiltinSkillFrontmatter } from './extensions/builtin-skills.js';
 import { parseSceneRoutingConfig, resolveSceneRoute, sceneRoutingConfigFromEnv, type EffortLevel, type SceneRouteResult, type SceneRoutingConfig } from './scene-router.js';
 import { FabelOrchestrationError, fabelOrchestratorConfigFromEnv, fabelOrchestratorConfigSchema, orchestrateWithFabel, type FabelOrchestrationResult, type FabelOrchestratorConfig, type FabelWorkflowPlan } from './fabel-orchestrator.js';
-import { resolveSmallModelGuardConfig, selectSmallModelSpec, type DuplicateCandidate, type IncomingTurnInspection, type SmallModelGuardConfig, type SubtaskCandidate } from './small-model-config.js';
-import { evaluateSubtaskDuplicate, inspectIncomingTurn, SmallModelGuard } from './small-model-guard.js';
+import { resolveSmallModelGuardConfig, selectSmallModelSpec, type IncomingTurnInspection, type SmallModelGuardConfig, type SubtaskCandidate, type TrivialTopicDecision } from './small-model-config.js';
+import { evaluateSubtaskDuplicate, evaluateTrivialTopic } from './small-model-guard.js';
 import { BotClientError, BotDeployManager, defaultBotsConfig, sendBotDirectMessage, type BotChatMessage, type BotDeployOverrides, type BotDirectMessageResult, type BotId, type BotsConfig, type BotStatusSnapshot } from './bots/index.js';
 import { collectSchema, createFanoutGroup, dispositionSchema, fanoutGoals, fanoutSubmitSchema, mechanicalCollect, selectChildTasks, selectForDisposition, workerReportSchema, workerSubmitSchema, type FanoutGroup } from './fanout.js';
 import { execDefinitions, execJobInput, type ExecTools } from '../exec/tools.js';
@@ -89,7 +89,6 @@ export interface ChatRuntimeOptions {
   executionPolicyVersion?: 1;
   projectOutputs?: ProjectOutputStore;
   bots?: BotDeployManager;
-  smallModelGuard?: SmallModelGuard;
   /** Optional provider resolver for Fabel orchestration and small-model guard (tests inject ScriptedProvider). */
   resolveModelProvider?: (model: ModelSpec) => ModelProvider | undefined;
   builtinSkillsDir?: string;
@@ -125,7 +124,6 @@ export interface ChatSendAsyncResult {
   message: ChatMessage;
   assistantMessage?: ChatMessage;
   turn?: ChatTurn;
-  guard?: IncomingTurnInspection;
   botResult?: BotDirectMessageResult;
 }
 export interface ChatRoutePreviewInput {
@@ -306,6 +304,8 @@ export class ChatRuntime {
   private readonly unreadable = new Map<string, string>();
   private readonly active = new Map<string, Active>();
   private readonly finishing = new Set<Promise<void>>();
+  /** Opening messages that a small model is reading. Their lead waits for it. */
+  private readonly looks = new Map<string, AbortController>();
   private readonly jobs = new Map<string, Active>();
   private readonly listeners = new Map<string, Set<(event: ChatEvent) => void>>();
   private stopping = false;
@@ -403,15 +403,10 @@ export class ChatRuntime {
       ? fabelOrchestratorConfigSchema.parse({ ...configured, sceneRouting: configured.sceneRouting ?? sceneRouting })
       : fabelOrchestratorConfigFromEnv();
   }
+  /** Undefined unless it is switched on, in the settings or for this one message. */
   private resolvedSmallModelGuardConfig(explicitToggle?: boolean): SmallModelGuardConfig | undefined {
-    if (explicitToggle === false) return undefined;
-    const injected = this.options.smallModelGuard?.config;
-    const fromSettings = this.extensionSettings().smallModelGuard;
-    if (!injected && !fromSettings) {
-      return explicitToggle === true ? resolveSmallModelGuardConfig({ enabled: true }) : undefined;
-    }
-    const merged = resolveSmallModelGuardConfig(fromSettings, injected);
-    return explicitToggle === true ? { ...merged, enabled: true } : merged;
+    const config = resolveSmallModelGuardConfig(this.extensionSettings().smallModelGuard);
+    return explicitToggle ?? config.enabled ? config : undefined;
   }
   private resolveLiveProvider(model: ModelSpec): ModelProvider | undefined {
     if (this.options.resolveModelProvider) return this.options.resolveModelProvider(model);
@@ -428,26 +423,6 @@ export class ChatRuntime {
   }
   private builtinSkillsDirectory(): string {
     return this.options.builtinSkillsDir ?? getDefaultBuiltinSkillsDir();
-  }
-  private turnCandidatesForChat(chat: ChatRecord): DuplicateCandidate[] {
-    const firstUserByTurn = new Map<string, string>();
-    for (const message of this.store.messages(chat.id, { limit: 50 }).items) {
-      if (message.role === 'user' && message.turnId && !firstUserByTurn.has(message.turnId)) {
-        firstUserByTurn.set(message.turnId, message.text);
-      }
-    }
-    return chat.turns
-      .filter(turn => !turn.directBot && turn.guardOutcome !== 'cancel_duplicate' && turn.guardOutcome !== 'direct_answer')
-      .map(turn => {
-        const root = chat.tasks.find(item => item.id === turn.rootTaskId);
-        const createdAt = Date.parse(turn.createdAt);
-        return {
-          id: turn.id,
-          text: firstUserByTurn.get(turn.id) ?? root?.goal ?? '',
-          status: turn.status,
-          ...(Number.isFinite(createdAt) ? { createdAt } : {}),
-        };
-      });
   }
   builtinSkillsCatalog(): BuiltinSkillsCatalogResponse {
     const cfg = this.extensionSettings().builtinSkills ?? { enabled: true, disabledIds: [] };
@@ -483,16 +458,13 @@ export class ChatRuntime {
   async previewRoute(input: ChatRoutePreviewInput): Promise<ChatRoutePreviewResult> {
     const registry = this.modelRegistry();
     const scene = resolveSceneRoute(input.prompt, registry, this.resolvedSceneRoutingConfig());
-    const candidates = input.chatId ? this.turnCandidatesForChat(this.get(input.chatId)) : [];
-    const guardCfg = this.resolvedSmallModelGuardConfig() ?? resolveSmallModelGuardConfig({ enabled: true });
-    const guard = await inspectIncomingTurn({
-      text: input.prompt,
-      candidates,
-      hasAttachments: input.hasAttachments,
-      explicitTeamOrBot: input.explicitTeamOrBot,
-      sceneHint: scene.scene,
-      config: { ...guardCfg, useLlmWhenAvailable: false },
+    const config = input.chatId && this.get(input.chatId).turns.length ? undefined : this.resolvedSmallModelGuardConfig();
+    const decision = config && await evaluateTrivialTopic({
+      text: input.prompt, hasAttachments: input.hasAttachments, explicitTeamOrBot: input.explicitTeamOrBot,
+      sceneHint: scene.scene, config: { ...config, useLlmWhenAvailable: false },
     });
+    const guard: IncomingTurnInspection = decision?.action === 'direct_answer' ? { outcome: 'direct_answer', decision }
+      : { outcome: 'proceed', reason: decision?.reason ?? 'The small model does not look at this message' };
     const recommendedSkillDetails = getRecommendedBuiltinSkills(scene.scene, scene.matched ? scene.subtype : undefined, this.builtinSkillsDirectory());
     const recommendedSkills = [...new Set([
       ...(scene.matched ? scene.recommendedSkills : []),
@@ -992,52 +964,8 @@ export class ChatRuntime {
       return { ...recorded, botResult };
     }
     if (Boolean(chat.apiRoster) !== Boolean(this.options.api)) throw new HttpError(409, '请切换到该聊天创建时使用的驱动模式再继续');
-    const guardCfg = !input.bypassSmallModelGuard && !chat.pipeline ? this.resolvedSmallModelGuardConfig(input.smallModelGuard) : undefined;
-    if (guardCfg?.enabled) {
-      const registry = this.modelRegistry();
-      const sceneHint = chat.sceneProfile?.scene ?? (input.autoSceneRoute || this.resolvedSceneRoutingConfig().enabled
-        ? resolveSceneRoute(text, registry, this.resolvedSceneRoutingConfig()).scene : undefined);
-      const modelSpec = selectSmallModelSpec(registry, guardCfg.model);
-      const provider = modelSpec ? this.resolveLiveProvider(modelSpec) : undefined;
-      const candidates = this.turnCandidatesForChat(chat);
-      const inspect = this.options.smallModelGuard
-        ? this.options.smallModelGuard.inspectIncomingTurn({
-            text, candidates, hasAttachments: attachmentIds.length > 0,
-            explicitTeamOrBot: Boolean(chat.team || chat.pipeline || input.fabelOrchestrate),
-            sceneHint, config: guardCfg, ...(provider ? { provider } : {}), ...(modelSpec ? { modelSpec } : {}),
-          })
-        : inspectIncomingTurn({
-            text, candidates, hasAttachments: attachmentIds.length > 0,
-            explicitTeamOrBot: Boolean(chat.team || chat.pipeline || input.fabelOrchestrate),
-            sceneHint, config: guardCfg, ...(provider ? { provider } : {}), ...(modelSpec ? { modelSpec } : {}),
-          });
-      const inspection = await inspect;
-      if (inspection.outcome === 'cancel_duplicate') {
-        const d = inspection.decision;
-        const guardModel = d.modelUsed ?? modelSpec?.id ?? guardCfg.model;
-        const explanation = `小模型（${guardModel}）已自动取消重复/相似问题（相似度 ${(d.similarity * 100).toFixed(0)}%）：${d.reason}${d.matchedId ? `（匹配轮次 ${d.matchedId}）` : ''}。如需强制重新执行，请选择“忽略去重并发送”。`;
-        const recorded = this.recordSyntheticTurn(chat, {
-          displayText: text, clientMessageId, attachmentIds,
-          taskRole: this.rootRole(chat), taskStatus: 'cancelled', assistantText: explanation,
-          errorCode: 'DUPLICATE_CANCELLED', error: d.reason,
-          turnMeta: { guardOutcome: 'cancel_duplicate', guardReason: d.reason, ...(d.matchedId ? { guardMatchedId: d.matchedId } : {}), guardModel },
-        });
-        this.emit(chat, 'guard_decision', { outcome: 'cancel_duplicate', ...d, guardModel }, undefined);
-        return { ...recorded, guard: inspection };
-      }
-      if (inspection.outcome === 'direct_answer') {
-        const d = inspection.decision;
-        const guardModel = d.modelUsed ?? modelSpec?.id ?? guardCfg.model;
-        const recorded = this.recordSyntheticTurn(chat, {
-          displayText: text, clientMessageId, attachmentIds,
-          taskRole: this.rootRole(chat), taskStatus: 'completed', assistantText: d.answer ?? '',
-          turnMeta: { guardOutcome: 'direct_answer', guardReason: d.reason, guardModel },
-        });
-        this.emit(chat, 'guard_decision', { outcome: 'direct_answer', ...d, guardModel }, undefined);
-        return { ...recorded, guard: inspection };
-      }
-    }
-    if (chat.turns.length === 0 && !chat.team && !chat.pipeline) {
+    const opensChat = chat.turns.length === 0;
+    if (opensChat && !chat.team && !chat.pipeline) {
       if (input.fabelOrchestrate && !chat.fabelPlan) {
         const orchestrated = await this.orchestrateFabel({ prompt: text, chatId: chat.id, applyToChat: true });
         if (this.options.api) {
@@ -1061,7 +989,41 @@ export class ChatRuntime {
     }
     const sent = this.send(id, { text, clientMessageId, confirmCost: input.confirmCost, attachmentIds });
     const latestTurn = sent.message.turnId ? sent.chat.turns.find(t => t.id === sent.message.turnId) : undefined;
+    if (opensChat && latestTurn) this.lookFirst(chat, latestTurn, text, input);
     return { ...sent, ...(latestTurn ? { turn: latestTurn } : {}) };
+  }
+  /**
+   * Opt-in: a small model may answer a greeting or a one-line question, so that no team starts for it. It looks only at the
+   * message that opens a chat, which is stored and shown by then; in a conversation even "yes" or a repeat means something.
+   * A second message or the stop button ends the look, and without an answer of its own the lead starts as usual.
+   */
+  private lookFirst(chat: ChatRecord, turn: ChatTurn, text: string, input: ChatSendAsyncInput) {
+    const config = input.bypassSmallModelGuard || chat.pipeline ? undefined : this.resolvedSmallModelGuardConfig(input.smallModelGuard);
+    const root = chat.tasks.find(task => task.id === turn.rootTaskId);
+    if (!config || root?.status !== 'queued') return;
+    const registry = this.modelRegistry(); const routing = this.resolvedSceneRoutingConfig();
+    const modelSpec = selectSmallModelSpec(registry, config.model);
+    const provider = modelSpec ? this.resolveLiveProvider(modelSpec) : undefined;
+    const sceneHint = chat.sceneProfile?.scene ?? (input.autoSceneRoute || routing.enabled ? resolveSceneRoute(text, registry, routing).scene : undefined);
+    const controller = new AbortController(); this.looks.set(root.id, controller);
+    const look = evaluateTrivialTopic({
+      text, hasAttachments: Boolean(input.attachmentIds?.length), explicitTeamOrBot: Boolean(chat.team || input.fabelOrchestrate),
+      sceneHint, config, ...(provider ? { provider } : {}), ...(modelSpec ? { modelSpec } : {}), signal: controller.signal,
+    }).then(decision => {
+      if (controller.signal.aborted || root.status !== 'queued') return;
+      const answers = decision.action === 'direct_answer';
+      if (answers || decision.modelUsed) this.emit(chat, 'guard_decision', { outcome: answers ? 'direct_answer' : 'proceed', ...decision }, root);
+      if (answers) this.answerFirst(chat, turn, root, decision);
+    }).catch(() => undefined).finally(() => { this.looks.delete(root.id); this.finishing.delete(look); this.schedule(); });
+    this.finishing.add(look);
+  }
+  private answerFirst(chat: ChatRecord, turn: ChatTurn, root: AgentTask, decision: TrivialTopicDecision) {
+    const message = this.store.appendMessage(chat, { role: 'assistant', text: decision.answer ?? '', turnId: turn.id, taskId: root.id });
+    turn.guardOutcome = 'direct_answer';
+    turn.guardReason = decision.modelUsed ? '小模型直接回答，没有启动团队' : '程序按固定的话直接回复，没有调用模型';
+    if (decision.modelUsed) turn.guardModel = decision.modelUsed;
+    root.result = message.text; root.status = 'completed';
+    this.emit(chat, 'message', message, root); this.update(chat, root);
   }
   private acceptMessage(chat: ChatRecord, message: ChatMessage) {
     if (message.role !== 'user' || !message.turnId) throw new HttpError(409, '消息缺少可恢复的轮次身份');
@@ -1095,6 +1057,7 @@ export class ChatRuntime {
     if (chat.title === '新聊天') chat.title = message.text.trim().slice(0,40);
     try { this.store.save(chat); } catch (error) { Object.assign(chat,before); throw error; } // Binding, turn and root task commit together, before dispatch.
     if (existing && !terminalTask(root.status)) {
+      this.looks.get(root.id)?.abort();
       for (const active of this.active.values()) if (active.chat.id === chat.id && active.task.id === root.id) this.release(active,'rotate');
       if (root.status === 'waiting_user') { const ticket = chat.tickets.find(ticket => ticket.taskId === root!.id && ticket.type === 'user' && !ticket.budget && ticket.status === 'pending'); if (ticket) this.resolveTicket(chat,ticket,message.text,message.id); }
       this.emit(chat,'steering',{messageId:message.id},root);
@@ -1805,7 +1768,7 @@ export class ChatRuntime {
     for (const grok of [true, false]) {
       const max = grok ? CHAT_LIMITS.grokConcurrency : CHAT_LIMITS.agentConcurrency;
       let free = max - [...this.active.values()].filter(a => (taskSeat(a.chat, a.task)?.kind === 'worker') === grok).length;
-      const queued = [...this.chats.values()].filter(c => !c.blockedReason && Boolean(c.apiRoster) === Boolean(this.options.api)).flatMap(chat => chat.tasks.filter(t => t.status === 'queued' && (taskSeat(chat, t)?.kind === 'worker') === grok && ![...(chat.apiRoster ? this.jobs : this.active).values()].some(a => a.task.id === t.id)).map(task => ({ chat, task })));
+      const queued = [...this.chats.values()].filter(c => !c.blockedReason && Boolean(c.apiRoster) === Boolean(this.options.api)).flatMap(chat => chat.tasks.filter(t => t.status === 'queued' && !this.looks.has(t.id) && (taskSeat(chat, t)?.kind === 'worker') === grok && ![...(chat.apiRoster ? this.jobs : this.active).values()].some(a => a.task.id === t.id)).map(task => ({ chat, task })));
       while (free-- > 0 && queued.length) {
         let index = grok ? queued.findIndex(q => q.task.parentTaskId !== this.lastGrokParent) : 0; if (index < 0) index = 0;
         const item = queued.splice(index, 1)[0]!;
@@ -1831,7 +1794,7 @@ export class ChatRuntime {
     }
     const queues = [...this.chats.values()]
       .filter(chat => chat.apiRoster && !chat.blockedReason && !this.pendingBudget(chat))
-      .flatMap(chat => chat.tasks.filter(task => task.status === 'queued' && !busy.has(task.id))
+      .flatMap(chat => chat.tasks.filter(task => task.status === 'queued' && !busy.has(task.id) && !this.looks.has(task.id))
         .map(task => ({ chat, task, ...this.taskCapacity(chat, task), key: task.parentTaskId ?? task.id })));
     for (;;) {
       let candidate: (typeof queues)[number] | undefined;
@@ -2735,7 +2698,7 @@ export class ChatRuntime {
     defaultRole?: string,
   ): Promise<{ allowed: T[]; cancelled: Array<{ taskId: string; role: string; status: 'cancelled'; cancelled_duplicate: true; matchedTaskId?: string; similarity: number; reason: string }> }> {
     const guardCfg = this.resolvedSmallModelGuardConfig();
-    if (!guardCfg?.enabled || !guardCfg.dedupEnabled || !guardCfg.dedupCheckSubtasks) {
+    if (!guardCfg?.dedupEnabled || !guardCfg.dedupCheckSubtasks) {
       return { allowed: [...items], cancelled: [] };
     }
     const registry = this.modelRegistry();
@@ -2754,15 +2717,10 @@ export class ChatRuntime {
     const cancelled: Array<{ taskId: string; role: string; status: 'cancelled'; cancelled_duplicate: true; matchedTaskId?: string; similarity: number; reason: string }> = [];
     for (const item of items) {
       const role = item.role ?? defaultRole ?? 'worker';
-      const decision = await (this.options.smallModelGuard
-        ? this.options.smallModelGuard.evaluateSubtaskDuplicate({
-            goal: item.goal, role, mode: item.mode, existingSubtasks,
-            config: guardCfg, ...(provider ? { provider } : {}), ...(modelSpec ? { modelSpec } : {}), signal,
-          })
-        : evaluateSubtaskDuplicate({
-            goal: item.goal, role, mode: item.mode, existingSubtasks,
-            config: guardCfg, ...(provider ? { provider } : {}), ...(modelSpec ? { modelSpec } : {}), signal,
-          }));
+      const decision = await evaluateSubtaskDuplicate({
+        goal: item.goal, role, mode: item.mode, existingSubtasks,
+        config: guardCfg, ...(provider ? { provider } : {}), ...(modelSpec ? { modelSpec } : {}), signal,
+      });
       if (decision.isDuplicate && decision.action === 'cancel') {
         const duplicateTask = this.newTask(chat, role, item.goal, parent.turnId, parent, item.mode, parent.phase);
         duplicateTask.status = 'cancelled';
@@ -3370,7 +3328,7 @@ export class ChatRuntime {
   }
   cancel(id: string): ChatRecord {
     const chat = this.get(id);
-    for (const task of chat.tasks) if (!terminalTask(task.status)) { task.status = 'cancelled'; this.update(chat, task); }
+    for (const task of chat.tasks) if (!terminalTask(task.status)) { this.looks.get(task.id)?.abort(); task.status = 'cancelled'; this.update(chat, task); }
     for (const ticket of chat.tickets) if (ticket.status === 'pending') { ticket.status = 'cancelled'; this.emit(chat, 'ticket_updated', ticket, chat.tasks.find(t => t.id === ticket.taskId)); }
     for (const active of this.jobs.values()) if (active.chat.id === id) { this.release(active, 'cancel'); active.controller.abort(); active.toolController.abort(); }
     for (const cleanup of this.stopExecJobs(chat)) {

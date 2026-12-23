@@ -40,7 +40,7 @@ function toolDone(callId: string, name: string, args: unknown): ProviderEvent[] 
 }
 
 async function createV2Server(options: {
-  onTurn?: (model: ModelSpec, turn: ScriptedTurn) => ProviderEvent[];
+  onTurn?: (model: ModelSpec, turn: ScriptedTurn) => ProviderEvent[] | Promise<ProviderEvent[]>;
   withCapabilities?: boolean;
 } = {}) {
   const root = tempDir('dmw-chat-v2-');
@@ -421,126 +421,131 @@ test('GrokBot and Muse one-click deploy and direct chat work via bot API and @gr
   }
 });
 
-test('small-model guard handles trivial fast-path, duplicate question auto-cancel, bypass flag, and subtask deduplication', async () => {
-  let rootRuns = 0;
-  let delegateRuns = 0;
-  let subtaskPhase = 0;
-  const s = await createV2Server({
-    onTurn: (model, turn) => {
-      if (turn.init.cacheKey === 'small-guard-trivial') {
-        const promptText = turn.input.text ?? '';
-        const trivial = promptText.trim() === '你好' || /^User message:\s*你好\s*$/m.test(promptText);
-        return textDone(JSON.stringify(trivial
-          ? { isTrivial: true, category: 'greeting', answer: '你好！小模型已直接回复，无需启动重型多 Agent。', reason: 'simple greeting' }
-          : { isTrivial: false, category: 'substantive', answer: null, reason: 'requires multi-agent workflow' }));
-      }
-      if (turn.init.cacheKey === 'small-guard-dedup-question') {
-        const parsed = JSON.parse(turn.input.text ?? '{}') as { incoming?: string; candidates?: Array<{ id: string; text: string }> };
-        const matched = (parsed.candidates ?? []).find(c => c.text.includes('两阶段提交') && (parsed.incoming ?? '').includes('两阶段提交'));
-        return textDone(JSON.stringify(matched
-          ? { duplicate: true, matchedId: matched.id, similarity: 0.94, reason: '与已有问题语义重复' }
-          : { duplicate: false, matchedId: null, similarity: 0.12, reason: '主题不重复' }));
-      }
-      if (turn.init.cacheKey === 'small-guard-dedup-subtask') {
-        const parsed = JSON.parse(turn.input.text ?? '{}') as { incoming?: string; candidates?: Array<{ id: string; text: string }> };
-        const matched = (parsed.candidates ?? []).find(c => c.text.includes('Raft') && (parsed.incoming ?? '').includes('Raft'));
-        return textDone(JSON.stringify(matched
-          ? { duplicate: true, matchedId: matched.id, similarity: 0.95, reason: '重复的子任务调研目标' }
-          : { duplicate: false, matchedId: null, similarity: 0.1, reason: '不同子任务' }));
-      }
-      if (turn.init.system.includes('你是名册席位 `claude`')) {
-        if (turn.input.text?.includes('触发重复子任务') && subtaskPhase === 0) {
-          subtaskPhase = 1;
-          return toolDone('sub-1', 'agent_submit', { role: 'astra', goal: '调研 Raft 共识算法的日志复制机制', mode: 'read' });
-        }
-        if (subtaskPhase === 1) {
-          subtaskPhase = 2;
-          return toolDone('sub-2', 'agent_submit', { role: 'astra', goal: '请调研一下 Raft 共识算法的日志复制机制', mode: 'read' });
-        }
-        if (subtaskPhase === 2) {
-          subtaskPhase = 3;
-          return toolDone('sub-3', 'task_collect', { wait: true });
-        }
-        if (subtaskPhase === 3) {
-          subtaskPhase = 4;
-          return textDone('子任务去重验证完成');
-        }
-        rootRuns++;
-        return textDone(`heavy-answer-${rootRuns}:${model.id}`);
-      }
-      delegateRuns++;
-      return textDone(`delegate-answer-${delegateRuns}`);
-    },
-  });
-  try {
-    const chat = await (await s.request('/api/chats', 'POST', { title: '小模型守卫测试' })).json() as ChatRecord;
+type V2Server = Awaited<ReturnType<typeof createV2Server>>;
+const isGuardCall = (turn: ScriptedTurn) => turn.init.cacheKey.startsWith('small-guard');
+const lookedAt = (answer: string | null) => textDone(JSON.stringify({ isTrivial: answer !== null, category: answer === null ? null : 'greeting', answer, reason: 'test' }));
 
-    // 1. Trivial topic fast-path
-    const trivialRes = await s.request(`/api/chats/${chat.id}/messages`, 'POST', {
-      text: '你好',
-      clientMessageId: 'guard-trivial-1',
-      confirmCost: true,
-    });
-    assert.equal(trivialRes.status, 202);
-    const trivialBody = await trivialRes.json() as { turn: ChatTurn; assistantMessage: { text: string } };
-    assert.equal(trivialBody.turn.guardOutcome, 'direct_answer');
-    assert.equal(trivialBody.turn.status, 'completed');
-    assert.match(trivialBody.assistantMessage.text, /小模型已直接回复/);
-    assert.equal(rootRuns, 0);
+/** A small model that answers when the test lets it, and breaks off like a real connection when it is no longer wanted. */
+function slowly(waiting: ((events: ProviderEvent[]) => void)[]) {
+  return (_model: ModelSpec, turn: ScriptedTurn) => isGuardCall(turn) ? new Promise<ProviderEvent[]>((resolve, reject) => {
+    waiting.push(resolve); turn.signal.addEventListener('abort', () => reject(turn.signal.reason));
+  }) : textDone('lead');
+}
 
-    // 2. First substantive question executes heavy multi-agent root
-    const q1Res = await s.request(`/api/chats/${chat.id}/messages`, 'POST', {
-      text: '请深入分析分布式数据库两阶段提交和三阶段提交协议的故障恢复差异',
-      clientMessageId: 'guard-q1',
-      confirmCost: true,
-    });
-    assert.equal(q1Res.status, 202);
-    await s.runtime.idle();
-    assert.equal(rootRuns, 1);
-    const q1TurnId = s.runtime.get(chat.id).turns.at(-1)?.id;
-
-    // 3. Duplicate/similar question is auto-cancelled without invoking root
-    const q2Res = await s.request(`/api/chats/${chat.id}/messages`, 'POST', {
-      text: '请深入分析一下分布式数据库两阶段提交和三阶段提交协议的故障恢复差异？',
-      clientMessageId: 'guard-q2',
-      confirmCost: true,
-    });
-    assert.equal(q2Res.status, 202);
-    const q2Body = await q2Res.json() as { turn: ChatTurn; assistantMessage: { text: string } };
-    assert.equal(q2Body.turn.guardOutcome, 'cancel_duplicate');
-    assert.equal(q2Body.turn.status, 'cancelled');
-    assert.equal(q2Body.turn.guardMatchedId, q1TurnId);
-    assert.match(q2Body.assistantMessage.text, /自动取消重复/);
-    assert.equal(rootRuns, 1);
-
-    // 4. bypassSmallModelGuard=true forces execution
-    const q3Res = await s.request(`/api/chats/${chat.id}/messages`, 'POST', {
-      text: '请深入分析分布式数据库两阶段提交和三阶段提交协议的故障恢复差异',
-      clientMessageId: 'guard-q3',
-      confirmCost: true,
-      bypassSmallModelGuard: true,
-    });
-    assert.equal(q3Res.status, 202);
-    await s.runtime.idle();
-    assert.equal(rootRuns, 2);
-
-    // 5. Subtask deduplication inside multi-agent delegation
-    const subChat = await (await s.request('/api/chats', 'POST', { title: '子任务去重' })).json() as ChatRecord;
-    const subRes = await s.request(`/api/chats/${subChat.id}/messages`, 'POST', {
-      text: '触发重复子任务：验证委派期间的相同子任务自动取消机制',
-      clientMessageId: 'guard-sub-1',
-      confirmCost: true,
-    });
-    assert.equal(subRes.status, 202);
-    await s.runtime.idle();
-    const afterSub = s.runtime.get(subChat.id);
-    const cancelledSub = afterSub.tasks.find(item => item.parentTaskId && item.errorCode === 'DUPLICATE_CANCELLED');
-    assert.ok(cancelledSub, 'duplicate delegated subtask must be auto-cancelled');
-    assert.equal(cancelledSub.status, 'cancelled');
-    assert.equal(delegateRuns, 1, 'only the first unique delegated subtask should execute');
-  } finally {
-    await s.close();
+async function newChat(s: V2Server, guard?: Record<string, unknown>) {
+  if (guard) {
+    const settings = await (await s.request('/api/chat-settings')).json() as Record<string, unknown> & { smallModelGuard: object };
+    assert.equal((await s.request('/api/chat-settings', 'PUT', { ...settings, smallModelGuard: { ...settings.smallModelGuard, ...guard } })).status, 200);
   }
+  const { id } = await (await s.request('/api/chats', 'POST', {})).json() as ChatRecord;
+  return {
+    say: async (text: string) => {
+      let timer!: NodeJS.Timeout;
+      const response = await Promise.race([s.request(`/api/chats/${id}/messages`, 'POST', { text, clientMessageId: randomUUID(), confirmCost: true }),
+        new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error(`"${text}" is held back`)), 5_000); })]).finally(() => clearTimeout(timer));
+      assert.equal(response.status, 202);
+      return await response.json() as { turn: ChatTurn };
+    },
+    read: async () => {
+      const { chat, messages } = await (await s.request(`/api/chats/${id}`)).json() as { chat: ChatRecord; messages: { role: string; text: string }[] };
+      return { chat, said: messages.map(message => `${message.role}: ${message.text}`) };
+    },
+    cancel: () => s.request(`/api/chats/${id}/cancel`, 'POST', {}),
+  };
+}
+
+test('nothing is read, answered or cancelled by a small model unless somebody switches it on', async () => {
+  let answers = 0;
+  const s = await createV2Server({ onTurn: () => textDone(`lead ${++answers}`) });
+  try {
+    const chat = await newChat(s);
+    const texts = ['你好', 'yes', '1', '好的', '继续', '继续', '今天星期几'];
+    for (const text of texts) { await chat.say(text); await s.runtime.idle(); }
+    const now = await chat.read();
+    assert.deepEqual(now.said, texts.flatMap((text, index) => [`user: ${text}`, `assistant: lead ${index + 1}`]));
+    assert.ok(now.chat.turns.every(turn => turn.status === 'completed' && !turn.guardOutcome));
+    assert.equal(s.calls.length, texts.length, 'one call for one message');
+  } finally { await s.close(); }
+});
+
+test('switched on, it answers a greeting that opens a chat, after the message is stored and shown', async () => {
+  const waiting: ((events: ProviderEvent[]) => void)[] = [];
+  const s = await createV2Server({ onTurn: slowly(waiting) });
+  try {
+    const chat = await newChat(s, { enabled: true });
+    const sent = await chat.say('你好');
+    assert.equal(sent.turn.status, 'queued');
+    assert.deepEqual((await chat.read()).said, ['user: 你好'], 'the message is there while the small model still reads it');
+    waiting[0]!(lookedAt('你好！要做什么？')); await s.runtime.idle();
+    const greeted = await chat.read();
+    assert.deepEqual(greeted.said, ['user: 你好', 'assistant: 你好！要做什么？']);
+    assert.deepEqual([greeted.chat.turns[0]!.status, greeted.chat.turns[0]!.guardOutcome, greeted.chat.turns[0]!.guardModel], ['completed', 'direct_answer', 'gpt-6-luna']);
+    assert.equal(s.calls.length, 1, 'no lead was started for a greeting');
+
+    for (const text of ['好的', '好的', '你好']) { await chat.say(text); await s.runtime.idle(); }
+    const later = await chat.read();
+    assert.deepEqual(later.said.slice(2), ['user: 好的', 'assistant: lead', 'user: 好的', 'assistant: lead', 'user: 你好', 'assistant: lead'], 'it never steps into a conversation');
+    assert.equal(s.calls.length, 4);
+  } finally { await s.close(); }
+});
+
+test('the small model gives way to the lead, to a second message and to the stop button', async () => {
+  const waiting: ((events: ProviderEvent[]) => void)[] = [];
+  const s = await createV2Server({ onTurn: slowly(waiting) });
+  try {
+    const work = await newChat(s, { enabled: true });
+    await work.say('帮我看看今天做什么好'); waiting.shift()!(lookedAt(null)); await s.runtime.idle();
+    assert.deepEqual((await work.read()).said.at(-1), 'assistant: lead');
+
+    const quick = await newChat(s);
+    await quick.say('在吗'); await quick.say('把标题改短一点'); await s.runtime.idle(2_000);
+    const both = await quick.read();
+    assert.equal(both.chat.turns.length, 1);
+    assert.deepEqual(both.said, ['user: 在吗', 'user: 把标题改短一点', 'assistant: lead'], 'the lead gets both, the late answer is dropped');
+
+    const stopped = await newChat(s);
+    await stopped.say('你好'); await stopped.cancel(); await s.runtime.idle(2_000);
+    const after = await stopped.read();
+    assert.deepEqual(after.said, ['user: 你好']);
+    assert.equal(after.chat.turns[0]!.status, 'cancelled');
+  } finally { await s.close(); }
+});
+
+test('a fixed sentence of the program is not passed off as the answer of a model', async () => {
+  const s = await createV2Server({ onTurn: () => textDone('lead') });
+  try {
+    const chat = await newChat(s, { enabled: true, useLlmWhenAvailable: false });
+    const preview = async (prompt: string, chatId?: string) => (await (await s.request('/api/chat-route/preview', 'POST', { prompt, ...(chatId ? { chatId } : {}) })).json() as { guard: { outcome: string } }).guard.outcome;
+    assert.equal(await preview('你好'), 'direct_answer');
+    await chat.say('你好'); await s.runtime.idle();
+    const { chat: record } = await chat.read();
+    assert.equal(record.turns[0]!.guardOutcome, 'direct_answer');
+    assert.equal(record.turns[0]!.guardModel, undefined);
+    assert.match(record.turns[0]!.guardReason ?? '', /没有调用模型/);
+    assert.equal(s.calls.length, 0);
+    assert.equal(await preview('你好', record.id), 'proceed', 'the preview promises only what will happen');
+  } finally { await s.close(); }
+});
+
+test('switched on, a subtask is not started twice while the first one is still running', async () => {
+  let phase = 0; let delegates = 0; let finish!: () => void;
+  const running = new Promise<void>(resolve => { finish = resolve; });
+  const s = await createV2Server({ onTurn: async (_model, turn) => {
+    if (isGuardCall(turn)) return textDone(JSON.stringify({ duplicate: true, matchedId: (JSON.parse(turn.input.text!) as { candidates: { id: string }[] }).candidates[0]!.id, similarity: 0.95, reason: '同一个目标' }));
+    if (!turn.init.system.includes('你是名册席位 `claude`')) { delegates++; await running; return textDone('查到了'); }
+    const research = (goal: string) => toolDone(`call-${phase}`, 'agent_submit', { role: 'astra', goal, mode: 'read' });
+    if (phase < 2) return research(['调研 Raft 的日志复制', '请调研一下 Raft 的日志复制机制'][phase++]!);
+    if (phase++ === 2) { finish(); return toolDone('collect', 'task_collect', { wait: true }); }
+    if (phase === 4) return research('调研 Raft 的日志复制');
+    return textDone('好了');
+  } });
+  try {
+    const chat = await newChat(s, { enabled: true, trivialFastPathEnabled: false });
+    await chat.say('查一下 Raft'); await s.runtime.idle();
+    const subtasks = (await chat.read()).chat.tasks.filter(task => task.parentTaskId);
+    assert.deepEqual(subtasks.map(task => task.errorCode ?? task.status), ['completed', 'DUPLICATE_CANCELLED', 'completed'], 'once the first has finished, asking again is a decision');
+    assert.equal(delegates, 2);
+  } finally { await s.close(); }
 });
 
 test('built-in skills catalog, ExtensionHost bootstrap auto-exposure, and GET/PUT /api/chat-settings persist all new blocks', async () => {
