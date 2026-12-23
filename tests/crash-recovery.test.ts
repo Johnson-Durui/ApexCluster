@@ -10,6 +10,7 @@ import { syncBuiltinESMExports } from 'node:module';
 import path from 'node:path';
 import test from 'node:test';
 import { pathToFileURL } from 'node:url';
+import { emptyExtensionConfig, ExtensionHost } from '../src/chat/extensions/index.js';
 import { ChatRuntime } from '../src/chat/runtime.js';
 import { ChatStore } from '../src/chat/store.js';
 import type { ChatDriver, ChatRole } from '../src/chat/types.js';
@@ -19,6 +20,7 @@ import { createApp } from '../src/server/app.js';
 import { Orchestrator } from '../src/orchestrator/orchestrator.js';
 import { EventBus } from '../src/orchestrator/events.js';
 import { RunStore } from '../src/orchestrator/store.js';
+import { ReceiptDesk } from '../src/receipts/desk.js';
 import { makeHarness, runInput, tempDir } from './helpers.js';
 
 const apiRoster = { version: 1, roster: {}, modelHashes: {}, registryHash: 'test' } as never;
@@ -290,4 +292,28 @@ test('a lock that a crash left behind does not block a project', () => {
     leave(pid, minutes); f.integrate(registry); assert.equal(existsSync(lock), false);
   }
   assert.deepEqual(f.now(), f.after);
+});
+
+test('cut settings of the extensions cost the settings, not the chats', async () => {
+  const root = tempDir('crash-settings-'); const configFile = path.join(root, 'extensions.json');
+  const start = () => new ExtensionHost({ configFile, readFile: () => { throw new Error('unused'); }, listFiles: () => [], env: {} });
+  await start().configure({ version: 1, mcp: [{ id: 'exa', transport: 'http', url: 'http://127.0.0.1:18782/mcp', toolAllowlist: ['search'], toolAccess: { search: 'read' } }] });
+  assert.equal(start().settings().mcp.length, 1);
+  cut(configFile, 5);
+  assert.deepEqual(start().settings(), emptyExtensionConfig());
+  assert.match(notices.at(-1)!, /扩展服务的设置读不出来/); assert.equal(aside(root).length, 1);
+});
+
+test('a receipt keeps its place in the pile when writing down what went wrong stops halfway', async t => {
+  const root = tempDir('crash-receipt-'); const workspace = { id: 'room', path: path.join(root, 'removed') };
+  const desk = new ReceiptDesk(path.join(root, 'receipts')); const { id } = desk.start(workspace, { checks: ['npm test'], lang: 'zh' });
+  const write = fs.writeFileSync; let stopped = 0;
+  t.mock.method(fs, 'writeFileSync', (target: fs.PathOrFileDescriptor, data: string, ...rest: []) => {
+    if (!String(data).includes('"problem"')) return write(target, data, ...rest);
+    stopped++; write(target, String(data).slice(0, 10)); throw Object.assign(new Error('ENOSPC: no space left on device'), { code: 'ENOSPC' });
+  });
+  syncBuiltinESMExports(); t.after(() => { t.mock.restoreAll(); syncBuiltinESMExports(); });
+  while (desk.read(workspace, id).entry.state === 'running') await new Promise(resolve => setTimeout(resolve, 10));
+  assert.equal(stopped, 1);
+  assert.deepEqual(desk.read(workspace, id).entry.checks, ['npm test']);
 });

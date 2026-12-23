@@ -7,10 +7,11 @@
  */
 import crypto from 'node:crypto';
 import {
-  existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, renameSync, unlinkSync, writeFileSync,
+  existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, unlinkSync, writeFileSync,
 } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { writeFileAtomicSync } from '../core/files.js';
 import type { FailureKind } from '../core/types.js';
 import type { ToolLogItem } from '../core/verify-mvp.js';
 import { gitArguments, openGit, type GitCommand } from './git.js';
@@ -515,17 +516,7 @@ function strictSnapshot(snapshot: CursorWriterSnapshot, staged: StagedFile[]): M
 class ImportUncertainError extends Error {}
 
 function writeJournal(journalPath: string, state: string, entries: object[]): void {
-  writeFileSync(journalPath, `${JSON.stringify({ version: 1, state, entries })}\n`, { flag: 'w' });
-}
-
-function atomicReplace(target: string, data: Buffer): void {
-  const temp = `${target}.cursor-writer-${crypto.randomUUID()}.tmp`;
-  try {
-    writeFileSync(temp, data, { flag: 'wx' });
-    renameSync(temp, target);
-  } finally {
-    if (existsSync(temp)) unlinkSync(temp);
-  }
+  writeFileAtomicSync(journalPath, `${JSON.stringify({ version: 1, state, entries })}\n`);
 }
 
 function importChanges(cwd: string, originals: Map<string, Buffer>, actual: Map<string, Buffer>, targets: Map<string, string>, journalPath: string): ToolLogItem[] {
@@ -541,7 +532,7 @@ function importChanges(cwd: string, originals: Map<string, Buffer>, actual: Map<
       const current = readFileSync(target);
       const expected = originals.get(rel)!;
       if (!current.equals(expected)) throw new Error(`导入前 Windows 文件已漂移：${rel}`);
-      atomicReplace(target, data);
+      writeFileAtomicSync(target, data);
       applied.push({ rel, target, backup: expected, imported: data });
       records[index]!.applied = true;
       writeJournal(journalPath, 'importing', records);
@@ -554,7 +545,7 @@ function importChanges(cwd: string, originals: Map<string, Buffer>, actual: Map<
       try {
         if (canonicalTarget(cwd, item.rel) !== item.target) throw new Error('canonical target changed');
         if (!readFileSync(item.target).equals(item.imported)) throw new Error('concurrent user change detected');
-        atomicReplace(item.target, item.backup);
+        writeFileAtomicSync(item.target, item.backup);
         if (!readFileSync(item.target).equals(item.backup)) throw new Error('hash mismatch');
       }
       catch (rollback) { rollbackErrors.push(`${item.rel}: ${(rollback as Error).message}`); }

@@ -1,6 +1,6 @@
-import { randomUUID } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
+import { writeFileAtomicSync } from '../core/files.js';
 
 export interface SharedMemorySnapshot {
   scope: string;
@@ -23,18 +23,6 @@ function normalizeScope(workspaceId?: string): string {
 
 function memoryDir(dataRoot: string, scope: string): string {
   return path.join(path.resolve(dataRoot), 'memory', scope);
-}
-
-function atomicWrite(file: string, content: string): void {
-  mkdirSync(path.dirname(file), { recursive: true });
-  const tmp = `${file}.${process.pid}.${randomUUID()}.tmp`;
-  writeFileSync(tmp, content, 'utf8');
-  try {
-    renameSync(tmp, file);
-  } catch (err) {
-    try { unlinkSync(tmp); } catch { /* ignore */ }
-    throw err;
-  }
 }
 
 export function readSharedMemory(dataRoot: string, workspaceId?: string): SharedMemorySnapshot {
@@ -66,9 +54,9 @@ export function writeSharedMemory(
   const scope = normalizeScope(input.workspaceId);
   const dir = memoryDir(dataRoot, scope);
   const updatedAt = new Date().toISOString();
-  atomicWrite(path.join(dir, 'SOUL.md'), input.soul);
-  atomicWrite(path.join(dir, 'MEMORY.md'), input.memory);
-  atomicWrite(path.join(dir, 'meta.json'), `${JSON.stringify({ scope, updatedAt }, null, 2)}\n`);
+  writeFileAtomicSync(path.join(dir, 'SOUL.md'), input.soul);
+  writeFileAtomicSync(path.join(dir, 'MEMORY.md'), input.memory);
+  writeFileAtomicSync(path.join(dir, 'meta.json'), `${JSON.stringify({ scope, updatedAt }, null, 2)}\n`);
   return { saved: true, updatedAt, scope };
 }
 
