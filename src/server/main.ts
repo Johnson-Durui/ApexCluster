@@ -136,6 +136,7 @@ export function startWorkbench(options: WorkbenchOptions = {}): WorkbenchRuntime
   server.listen(config.port, config.host, () => {
     // 取得监听端口后才恢复任务；重复启动失败时不得改动正在运行的任务状态。
     orchestrator.recover();
+    chats.registry?.settleIntegrations();
     chats.runtime?.recover();
     if (options.onListening) { options.onListening(); return; }
     console.log(`双模型架构工作台：http://${config.host}:${config.port}`);
