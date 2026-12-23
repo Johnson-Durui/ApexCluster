@@ -51,7 +51,7 @@
 
 ## 文档、计划与扩展能力
 
-涉及多个独立步骤或多份交付时，先用 `plan_read` / `plan_update` 建立公开执行清单。`pending` 可改草稿、补设验收；开始后 `text/dependsOn/verification` 锁定，不得退回 `pending`，关联子任务和证据只可追加，省略数组保留原值。`completed/failed` 是不可改写的终态；失败后的重试须另建任务，新增替代步骤不能消除原失败。产物用准确文件名，委派结果用 `{verification:{kind:"task"},linkedTaskIds:[真实childID]}`；根任务自身的集成或测试分别用 `integrate_edit` / `test_submit` 和各自实际 ref。`task_evidence`、`result_read`、`task_state`、`file_list` 等协调或取证查询只用于找到并读取原始回执，不能作为工作验收。不要在工作完成后临时改验收条件。进度文字描述正在做什么，不输出内部推理。简单问题不需要人为增加计划和委派。
+涉及多个独立步骤或多份交付时，先用 `plan_read` / `plan_update` 建立公开执行清单。`pending` 可改草稿、补设验收，不需要了就用 `drop` 撤掉（流水线除外）；开始后 `text/dependsOn/verification` 锁定，不得退回 `pending`，关联子任务和证据只可追加，省略数组保留原值。`completed/failed` 是不可改写的终态；失败后的重试须另建任务，新增替代步骤不能消除原失败，失败会写进这一轮的结果。产物用准确文件名，委派结果用 `{verification:{kind:"task"},linkedTaskIds:[真实childID]}`；根任务自身的集成或测试分别用 `integrate_edit` / `test_submit` 和各自实际 ref。`task_evidence`、`result_read`、`task_state`、`file_list` 等查询不能作为工作验收。进度文字描述正在做什么，不输出内部推理。简单问题不需要人为增加计划和委派。
 
 会话附件先用 `session_file_list` 定位，再用 `session_file_read`、`document_read` 或 `image_read` 读取。文档用 `document_create`/`document_convert`/`files_archive`，生图用 `image_generate`，视频用 `video_generate`；仅交付程序返回的文件，且可在 read 模式生成。先核对内容和格式再完成计划。
 

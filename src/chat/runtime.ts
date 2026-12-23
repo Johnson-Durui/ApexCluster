@@ -278,7 +278,7 @@ const definitions: ToolDefinition[] = [
   { name: 'plan_read', description: '读取当前任务的公开计划、revision和证据。计划是执行清单，不是隐式思维过程。', inputSchema: objectSchema({}, []) },
   { name: 'execution_read', description: '恢复长任务契约、当前哈希、完整viewRef和评审状态。section:steps/evidence按offset/next分页恢复工作定义或证据元数据，换段后无需猜ID；这些元数据不代替result_read完整viewRef及实际证据，不能验收工作。', inputSchema: objectSchema({ section: { type: 'string', enum: ['overview','steps','evidence'] }, offset: { type: 'integer', minimum: 0 }, limit: { type: 'integer', minimum: 1, maximum: 20 } }, []) },
   { name: 'execution_submit_review', description: '仅指定Astra独立评审者提交当前契约的逐步骤评审。先完整读取execution_read的viewRef与证据，发布自己kind:report的真实报告。outcome为passed/failed/insufficient，stepVerdicts精确覆盖全部工作步骤；评审在工作计划之外。', inputSchema: objectSchema({ contractHash: str, evidenceHash: str, outcome: { type: 'string', enum: ['passed','failed','insufficient'] }, stepVerdicts: { type: 'array', maxItems: 32, items: objectSchema({ stepId: str, outcome: { type: 'string', enum: ['passed','failed','insufficient'] } }, ['stepId','outcome']) }, reportArtifactId: str }, ['contractHash','evidenceHash','outcome','stepVerdicts','reportArtifactId']) },
-  { name: 'plan_update', description: '按revision逐步骤更新公开计划。pending可改草稿和补设验收；开始后text/dependsOn/verification锁定，不能退回pending；关联子任务和证据只可追加，省略数组保留原值。completed/failed为不可改写的终态，失败重试须另建任务。verification只能是artifact+准确name、真实工作tool+toolName或task+真实linkedTaskIds；task_evidence、result_read、task_state、file_list等协调/取证查询不能验收工作。完成时引用各自真实证据，例如child用task+linkedTaskIds，根集成/测试用integrate_edit或test_submit及其实际ref；不得重复用一条证据完成不同步骤。', inputSchema: objectSchema({ revision: { type: 'integer', minimum: 0 }, steps: { type: 'array', maxItems: 32, items: objectSchema({ id: str, text: str, status: { type: 'string', enum: ['pending','in_progress','completed','failed'] }, dependsOn: { type: 'array', items: str }, linkedTaskIds: { type: 'array', items: str }, evidenceRefs: { type: 'array', items: str }, verification: objectSchema({ kind: { type: 'string', enum: ['artifact','tool','task'] }, name: str, toolName: str }, ['kind']) }, ['id','text','status']) } }, ['revision','steps']) },
+  { name: 'plan_update', description: '按revision逐步骤更新公开计划。pending可改草稿和补设验收；开始后text/dependsOn/verification锁定，不能退回pending；关联子任务和证据只可追加，省略数组保留原值。completed/failed为不可改写的终态，失败重试须另建任务，失败的步骤会写进这一轮的结果。没开始又不需要的步骤放进drop撤掉（流水线除外）。verification只能是artifact+准确name、真实工作tool+toolName或task+真实linkedTaskIds；task_evidence、result_read、task_state、file_list等协调/取证查询不能验收工作。完成时引用各自真实证据，例如child用task+linkedTaskIds，根集成/测试用integrate_edit或test_submit及其实际ref；不得重复用一条证据完成不同步骤。', inputSchema: objectSchema({ revision: { type: 'integer', minimum: 0 }, steps: { type: 'array', maxItems: 32, items: objectSchema({ id: str, text: str, status: { type: 'string', enum: ['pending','in_progress','completed','failed'] }, dependsOn: { type: 'array', items: str }, linkedTaskIds: { type: 'array', items: str }, evidenceRefs: { type: 'array', items: str }, verification: objectSchema({ kind: { type: 'string', enum: ['artifact','tool','task'] }, name: str, toolName: str }, ['kind']) }, ['id','text','status']) }, drop: { type: 'array', maxItems: 32, items: str } }, ['revision','steps']) },
   { name: 'session_file_list', description: '列出本聊天已发送附件和生成文件，返回不可变ID/名称/哈希。与授权项目文件分开。', inputSchema: objectSchema({ offset: { type: 'integer', minimum: 0 } }, []) },
   { name: 'session_file_read', description: '按fileId分页读取文本附件。Office/PDF用document_read，图片用image_read；路径文字不代表图像已传入。', inputSchema: objectSchema({ fileId: str, offset: { type: 'integer', minimum: 0 } }, ['fileId']) },
   { name: 'session_file_write', description: '在本聊天输出目录生成新的文本文件；不覆盖原项目。程序保存字节与哈希并发布下载。', inputSchema: objectSchema({ name: str, text: str }, ['name','text']) },
@@ -2060,7 +2060,7 @@ export class ChatRuntime {
     this.observePipelinePlan(chat, task);
     const facts = this.checkFacts(chat, task);
     const reviewIssues = facts ? failedCheck(facts) : [...(this.options.workspace?.completionIssues?.(chat, task) ?? []), ...this.executionIssues(chat, task)];
-    const issues = [...sourceCoverageIssues(chat, task, this.store), ...planCompletionIssues(chat, task), ...reviewIssues, ...this.projectOutputIssues(chat, task), ...clusterReadIssues(chat, task, task.clusterId ? this.resultReadBaseline(chat, task).authority : ''), ...this.implementationCompletionIssues(chat, task)];
+    const issues = [...sourceCoverageIssues(chat, task, this.store), ...planCompletionIssues(chat, task, Boolean(facts)), ...reviewIssues, ...this.projectOutputIssues(chat, task), ...clusterReadIssues(chat, task, task.clusterId ? this.resultReadBaseline(chat, task).authority : ''), ...this.implementationCompletionIssues(chat, task)];
     if (this.pendingExec(chat, task.id)) issues.push('请先查询或停止尚未收口的后台作业');
     if (issues.length) {
       task.noProgressSegments++; task.status = task.noProgressSegments >= CHAT_LIMITS.noProgress ? 'failed' : 'queued'; task.error = issues.join('；');
@@ -2386,7 +2386,8 @@ export class ChatRuntime {
     latchExecutionReview(chat, task);
     const standing = checkStanding(chat, task, this.store, this.files, candidate => this.resultReadBaseline(chat, candidate).authority);
     const changed = Boolean(chat.sourceRevisions?.[task.turnId]);
-    return { product: hasProduct(chat, task), standing, seats: this.checkers(chat, task),
+    const failedSteps = (chat.todos ?? []).filter(step => step.taskId === task.id && step.status === 'failed').map(step => step.text);
+    return { product: hasProduct(chat, task), standing, failedSteps, seats: this.checkers(chat, task),
       ...(changed && standing.kind === 'passed' ? { runs: this.options.workspace?.checkerRuns?.(chat, standing.checker) ?? { tests: 'none' as const, drifted: [] } } : {}) };
   }
   private checkers(chat: ChatRecord, task: AgentTask): CheckFacts['seats'] {
@@ -2889,10 +2890,9 @@ export class ChatRuntime {
       }
       const attempt = root.executionReviewAttempts?.at(-1);
       const report = attempt?.review ? chat.artifacts.find(artifact => artifact.id === attempt.review!.reportArtifactId) : undefined;
-      const workStepIds = (chat.todos ?? []).filter(step => step.taskId === root.id).map(step => step.id);
       return json({ policyVersion: 1, rootTaskId: root.id, reviewRequired: root.executionReviewRequired === true,
         contractHash: view.contractHash, evidenceHash: view.evidenceHash, viewRef: view.viewRef, viewHash: view.viewHash,
-        workStepIds, workStepCount: workStepIds.length,
+        workStepIds: view.stepIds, workStepCount: view.stepIds.length,
         attempt: attempt ? { taskId: attempt.taskId, contractHash: attempt.contractHash, evidenceHash: attempt.evidenceHash,
           status: chat.tasks.find(child => child.id === attempt.taskId)?.status, outcome: attempt.review?.outcome,
           ...(report ? { reportArtifactId: report.id, reportRef: report.relativePath, reportHash: report.hash } : {}) } : null,
@@ -3259,12 +3259,13 @@ export class ChatRuntime {
       }
       if (this.pending(chat, task).length || this.children(chat, task).some(t => !terminalTask(t.status) || !t.disposition || (t.status === 'interrupted' && !t.interruptionSafe))) throw new HttpError(409, '子任务、待回答问题或采用声明尚未收口');
       this.observePipelinePlan(chat, task);
-      const sourceIssues = sourceCoverageIssues(chat, task, this.store); const planIssues = planCompletionIssues(chat, task); const facts = this.checkFacts(chat, task);
+      const facts = this.checkFacts(chat, task);
+      const sourceIssues = sourceCoverageIssues(chat, task, this.store); const planIssues = planCompletionIssues(chat, task, Boolean(facts));
       const workspaceIssues = facts ? [] : this.options.workspace?.completionIssues?.(chat, task) ?? [];
       workspaceIssues.push(...this.implementationCompletionIssues(chat, task));
       const issues = [...sourceIssues, ...planIssues, ...workspaceIssues];
       if (issues.length) {
-        if (planIssues.length && !sourceIssues.length && !workspaceIssues.length) throw new PlanCompletionError(planCompletionDetails(chat, task));
+        if (planIssues.length && !sourceIssues.length && !workspaceIssues.length) throw new PlanCompletionError(planCompletionDetails(chat, task, Boolean(facts)));
         throw new HttpError(409, issues.join('；'));
       }
       const outputIssues = this.projectOutputIssues(chat, task);

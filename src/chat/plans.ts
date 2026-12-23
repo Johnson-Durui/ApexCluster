@@ -12,7 +12,8 @@ const step = z.object({
   evidenceRefs: z.array(z.string()).max(32).optional(),
   verification: z.object({ kind: z.enum(['artifact','tool','task']), name: z.string().min(1).max(160).optional(), toolName: z.string().min(1).max(100).optional() }).strict().optional(),
 }).strict();
-export const planInput = z.object({ revision: z.number().int().min(0), steps: z.array(step).min(1).max(32) }).strict();
+export const planInput = z.object({ revision: z.number().int().min(0), steps: z.array(step).max(32).default([]), drop: z.array(z.string()).max(32).default([]) }).strict()
+  .refine(input => input.steps.length + input.drop.length > 0, '没有要更新的步骤');
 
 export type PlanUpdateErrorDetails = { stepId: string; invalidTool: string; storedStatus: PlanStep['status'] | 'new'; requestedStatus: PlanStep['status']; verificationLocked: boolean };
 export class PlanUpdateError extends HttpError {
@@ -78,7 +79,7 @@ export function safePlanFeedback(error: unknown, toolName: string): SafePlanFeed
     if (!details || typeof details !== 'object' || !Array.isArray(details.steps) || !details.steps.length || details.steps.length > 32
       || details.steps.some(item => !item || typeof item !== 'object' || !validStepId(item.stepId) || !validStatus(item.status))) return null;
     const clean: PlanCompletionDetails = { steps: details.steps.map(item => ({ stepId: item.stepId, status: item.status })) };
-    return { status: 409, code: error.code, details: clean, text: `PLAN_INCOMPLETE steps=${clean.steps.map(item => `${item.stepId}(${item.status})`).join('、')}：当前任务计划尚未闭合；继续完成真实工作。只有当前任务目标确实无法完成时，才先保存可用报告或证据再调用task_fail；独立评审得出不通过结论仍可正常提交真实评审报告。` };
+    return { status: 409, code: error.code, details: clean, text: `PLAN_INCOMPLETE steps=${clean.steps.map(item => `${item.stepId}(${item.status})`).join('、')}：当前任务计划尚未闭合；继续完成真实工作。没开始又不需要的步骤可用plan_update的drop撤掉（流水线除外）。只有当前任务目标确实无法完成时，才先保存可用报告或证据再调用task_fail；独立评审得出不通过结论仍可正常提交真实评审报告。` };
   }
   return null;
 }
@@ -167,6 +168,13 @@ export function updatePlan(chat: ChatRecord, task: AgentTask, raw: unknown) {
     }
     merged.set(item.id, { ...item, ...(verification ? { verification } : {}), taskId: task.id, updatedAt: now });
   }
+  for (const id of input.drop) {
+    const previous = own.find(item => item.id === id);
+    if (chat.pipeline) throw new HttpError(409, '流水线里的步骤不能撤掉');
+    if (!previous) throw new HttpError(400, `没有步骤 ${id}，撤不掉`);
+    if (previous.status !== 'pending') throw new HttpError(409, `步骤 ${id} 已经开始，不能撤掉。做完它；做不成就标成 failed`);
+    merged.delete(id);
+  }
   if (merged.size > 32) throw new HttpError(413, '每个任务最多32个计划步骤');
   const visiting = new Set<string>(), visited = new Set<string>();
   const visit = (id: string) => {
@@ -190,11 +198,12 @@ export function updatePlan(chat: ChatRecord, task: AgentTask, raw: unknown) {
   chat.todos = [...rest, ...merged.values()]; chat.planRevision = input.revision + 1;
   return { revision: chat.planRevision, todos: chat.todos };
 }
-export function planCompletionIssues(chat: ChatRecord, task: AgentTask): string[] {
-  return planCompletionDetails(chat, task).steps.map(step => `计划步骤未通过：${step.stepId}(${step.status})`);
+export function planCompletionIssues(chat: ChatRecord, task: AgentTask, failuresAllowed = false): string[] {
+  return planCompletionDetails(chat, task, failuresAllowed).steps.map(step => `计划步骤未通过：${step.stepId}(${step.status})`);
 }
-export function planCompletionDetails(chat: ChatRecord, task: AgentTask): PlanCompletionDetails {
-  const own = (chat.todos ?? []).filter(step => step.taskId === task.id);
+/** With `failuresAllowed` a failed step does not keep the task open: it stays in the plan, and the end of the turn names it. */
+export function planCompletionDetails(chat: ChatRecord, task: AgentTask, failuresAllowed = false): PlanCompletionDetails {
+  const own = (chat.todos ?? []).filter(step => step.taskId === task.id && !(failuresAllowed && step.status === 'failed'));
   return { steps: own.filter(step => step.status !== 'completed' || step.linkedTaskIds.some(id => chat.tasks.find(child => child.id === id)?.status !== 'completed')).map(step => ({ stepId: step.id, status: step.status })) };
 }
 export function settlePlans(chat: ChatRecord, task: AgentTask) {
