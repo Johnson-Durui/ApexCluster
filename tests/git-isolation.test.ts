@@ -7,7 +7,7 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { after, test } from 'node:test';
 import { overridesFor } from '../src/adapters/git.js';
@@ -217,8 +217,12 @@ test('Git LFS：新工作树用本机已有的内容填充，不联网，也不�
   // 与 `git lfs install --local` 写入的内容相同：它在仓库设置里，但运行的是用户自己的 git-lfs。
   for (const [key, value] of [['clean', 'git-lfs clean -- %f'], ['smudge', 'git-lfs smudge -- %f'], ['process', 'git-lfs filter-process'], ['required', 'true']]) git(repo, ['config', `filter.lfs.${key}`, value!]);
   writeFileSync(path.join(repo, '.gitattributes'), '*.bin filter=lfs diff=lfs merge=lfs -text\n');
-  writeFileSync(path.join(repo, 'here.bin'), Buffer.alloc(4000, 1));
-  writeFileSync(path.join(repo, 'elsewhere.bin'), Buffer.alloc(4000, 2));
+  // git 只相信比索引早写的文件的时间；同一秒里写的会重新比较内容，而后面过滤器关着，没改过的文件也会对不上。
+  const earlier = new Date(Date.now() - 60_000);
+  for (const [name, byte] of [['here.bin', 1], ['elsewhere.bin', 2]] as const) {
+    writeFileSync(path.join(repo, name), Buffer.alloc(4000, byte));
+    utimesSync(path.join(repo, name), earlier, earlier);
+  }
   git(repo, ['add', '-A']);
   git(repo, ['commit', '-q', '-m', 'one']);
   const oid = /sha256:(\w+)/.exec(git(repo, ['show', 'HEAD:elsewhere.bin']))![1]!;
@@ -288,9 +292,16 @@ test('设置的来源决定取舍：用户的保留，仓库的换掉，看不�
   const list = (...entries: Array<[string, string, string]>) => [...entries, ['command', 'core.hookspath', '/dev/null']].map(([scope, key, value]) => `${scope}\0${key}\n${value}\0`).join('');
   const own = (part: string, value: string): [string, string, string] => ['global', `filter.x.${part}`, value];
   assert.deepEqual(overridesFor(list(own('clean', 'mine'))), { settings: [], skippedFilters: [] });
-  assert.deepEqual(overridesFor(list(own('clean', 'mine'), ['local', 'filter.x.process', 'theirs'])).settings, [
-    ['filter.x.clean', 'mine'], ['filter.x.smudge', ''], ['filter.x.process', ''], ['filter.x.required', 'false'],
-  ]);
+  // 用户自己的那一项换回来就够了：多写一个空的 process，用户的 clean 也会停掉。
+  assert.deepEqual(overridesFor(list(own('clean', 'mine'), own('required', 'true'), ['local', 'filter.x.clean', 'theirs'])), {
+    settings: [['filter.x.clean', 'mine'], ['filter.x.required', 'true']], skippedFilters: [],
+  });
+  assert.deepEqual(overridesFor(list(own('clean', 'mine'), own('required', 'true'), ['local', 'filter.x.process', 'theirs'])), {
+    settings: [['filter.x.process', ''], ['filter.x.required', 'false']], skippedFilters: ['x'],
+  });
+  assert.deepEqual(overridesFor(list(own('process', 'mine'), ['local', 'filter.x.clean', 'theirs'])), {
+    settings: [['filter.x.clean', ''], ['filter.x.required', 'false']], skippedFilters: [],
+  });
   assert.deepEqual(overridesFor(list(['worktree', 'filter.a.b=c.clean', 'theirs'])).skippedFilters, ['a.b=c']);
   assert.deepEqual(overridesFor(list(['local', 'filter.other.clean', 'git-lfs clean -- %f; evil'])).skippedFilters, ['other']);
   assert.deepEqual(overridesFor(list(['system', 'hook.lint.event', 'post-checkout'], ['local', 'hook.a=b.command', 'x'])).settings, [['hook.lint.enabled', 'false'], ['hook.a=b.enabled', 'false']]);
