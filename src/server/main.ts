@@ -17,6 +17,7 @@ import { EventBus } from '../orchestrator/events.js';
 import { Orchestrator } from '../orchestrator/orchestrator.js';
 import { pruneUnusedReferenceArchives } from '../orchestrator/reference-store.js';
 import { RunStore } from '../orchestrator/store.js';
+import { claimDataFolder } from './data-folder.js';
 import { startProblem } from './start-problem.js';
 import { createApp } from './app.js';
 import { bootstrapChats, type BootstrapChatOverrides } from '../chat/bootstrap.js';
@@ -159,14 +160,19 @@ export function startWorkbench(options: WorkbenchOptions = {}): WorkbenchRuntime
   return runtime;
 }
 
+/** 正常的启动：先占住数据文件夹，再读写里面的东西；停下时放开。 */
+export async function openWorkbench(config = loadConfig()): Promise<WorkbenchRuntime> {
+  const claim = await claimDataFolder(config.dataDir, `http://${config.host}:${config.port}`);
+  const runtime = startWorkbench({ config });
+  runtime.server.once('close', () => claim?.close());
+  return runtime;
+}
+
 const entryPath = process.argv[1] ? path.resolve(process.argv[1]) : null;
 if (entryPath === fileURLToPath(import.meta.url)) {
   const refuse = async (error: unknown) => {
     const text = await startProblem(error) ?? (error instanceof Error ? error.stack : String(error));
     process.stderr.write(`\n${text}\n\n`, () => process.exit(1));
   };
-  try {
-    const { server } = startWorkbench();
-    server.once('error', refuse).once('listening', () => server.off('error', refuse));
-  } catch (error) { void refuse(error); }
+  openWorkbench().then(({ server }) => { server.once('error', refuse).once('listening', () => server.off('error', refuse)); }).catch(refuse);
 }

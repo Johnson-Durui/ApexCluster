@@ -6,7 +6,7 @@ import type { Run } from '../core/types.js';
 import { HttpError } from '../orchestrator/errors.js';
 import { RunStore } from '../orchestrator/store.js';
 import { startProblem } from './start-problem.js';
-import { startWorkbench, stopWorkbench, type WorkbenchRuntime } from './main.js';
+import { openWorkbench, startWorkbench, stopWorkbench, type WorkbenchRuntime } from './main.js';
 
 export type DesktopReply =
   | { type: 'ready'; url: string; pid: number }
@@ -132,7 +132,7 @@ export class DesktopHost {
 export async function runDesktopHost(): Promise<void> {
   let host: DesktopHost;
   try {
-    host = new DesktopHost();
+    host = new DesktopHost({ runtime: await openWorkbench() });
     await new Promise<void>((resolve, reject) => {
       if (host.server.listening) return resolve();
       const onListening = () => { cleanup(); resolve(); };
