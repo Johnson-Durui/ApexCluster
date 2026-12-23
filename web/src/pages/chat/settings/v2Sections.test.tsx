@@ -212,7 +212,8 @@ describe('RoutingGuardSection', () => {
     expect(html).toContain('claude-science');
     expect(html).toContain('分工计划');
     expect(html).toContain('claude-fable-5-2');
-    expect(html).toContain('小模型先看第一条消息');
+    expect(html).toContain('小模型先看一眼');
+    expect(html).toContain('会多调用一次便宜的小模型');
     expect(html).toContain('gpt-6-luna');
     expect(html).toContain('claude-haiku-5-5');
     // No question is taken away any more, so there is nothing to switch.

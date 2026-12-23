@@ -31,6 +31,8 @@ Add a fake local protocol server or scripted fixture. Ordinary tests must not co
 
 Seats live in roster JSON. Define a stable ID, kind, prompt file, strengths, phase bindings, and explicit capabilities. Then update prompt assembly and tests for every permitted and forbidden action.
 
+The shipped roster is filled in for each computer by `src/chat/default-team.ts`: a seat whose model cannot be used gets the usable model closest in price, and every replacement is listed for the page. A new seat needs no fallback of its own. A roster set through `rosterFile` is never changed.
+
 Do not grant permissions because a particular model is present. Permissions belong to the seat and phase. Implementation authors and reviewers must resolve to different provider families. Only the root lead can ask the user or deliver; only Sol can write or integrate the main workspace.
 
 ## Add a tool
@@ -69,7 +71,7 @@ Built-in skills follow the `agentskills.io` `SKILL.md` convention under `src/cha
 3. Register the skill in `src/chat/skills/catalog.json` (`id`, `name`, `title`, `titleZh`, `category`, `scenes`, `tags`, `sourceRepo`, `sourceUrl`, `license`, `description`, `enabledByDefault`) and record third-party copyright, source URL, and license/modification notices (MIT or Apache-2.0) in `src/chat/skills/ATTRIBUTION.md`. Never include personal email addresses or local paths.
 4. Validate with `npx tsx --test tests/chat-builtin-skills.test.ts tests/chat-extensions.test.ts`.
 
-## Add or customize a scene routing profile or Fabel workflow strategy
+## Add a scene or change how a team plan is made
 
 - Scene classification and virtual profile alias resolution live in `src/chat/scene-router.ts` (`classifyChatScene`, `resolveModelAlias`, `resolveSceneRoute`), paired with prompt files under `src/chat/prompts/scene-*.md` and roster presets under `config/presets/roster.*.json`.
 - Keep virtual product names (such as `claudedesign`, `astra6.2max`, `claude-science`, `fabel`) mapped at the routing layer to exact registered model IDs rather than introducing bare aliases into `config/models.registry.json`.
@@ -81,10 +83,15 @@ Built-in skills follow the `agentskills.io` `SKILL.md` convention under `src/cha
 - Register defaults, SSRF endpoint validation, and deploy lifecycle hooks in `src/chat/bots/{config,deployer,client}.ts`. Spawn subprocesses exclusively with structured `argv` (`shell: false`), bound startup readiness waits, and guarantee clean process termination in `dispose()`.
 - Never scrape browser cookies or embed secrets in container args; read API keys strictly from named environment variables and verify offline end-to-end tests in `tests/chat-bot-deploy.test.ts`.
 
-## Customize small-model guard policies
+## Change what the small model may decide
 
-- Guard defaults and schemas live in `src/chat/small-model-config.ts`; classification, similarity scoring, subtask dedup, and non-interception guardrails live in `src/chat/small-model-guard.ts`.
-- Keep heavy/high-value tasks (attachments, code/debugging, design/academic prompts, explicit teams or direct bots, and `execution_review` subtasks) strictly exempted from trivial interception, always provide deterministic offline fallback behavior, and test with `ScriptedProvider` in `tests/chat-small-model-guard.test.ts`.
+- Settings and defaults live in `src/chat/small-model-config.ts`, the decisions in `src/chat/small-model-guard.ts`. It is off by default and stays so: it calls a model that nobody asked for by name.
+- It may answer the first message of a chat when no work is asked for, and it may keep a subtask from being started while the same one is still running. It never cancels a message of the person, and a finished subtask never stops a new one.
+- Attachments, code, design and research prompts, a chosen team or bot, and checks by a reviewer (`execution_review`) never go to it. Keep a rule-based answer for the case that no small model can be used, and test with `ScriptedProvider` in `tests/chat-small-model-guard.test.ts`.
+
+## Change what counts as checked
+
+`src/chat/acceptance.ts` decides from recorded facts how a finished turn is marked: accepted, reviewed or unchecked, each of the last two with a reason. The prose of a model is never an input. Add a new fact to `CheckFacts` and a case to `tests/chat-turn-end.test.ts`, and give the page its English words in `web/src/pages/chat/acceptance.ts`.
 
 ## Verification checklist
 

@@ -231,11 +231,11 @@ export function RoutingGuardSection({ settings, onChange }: RoutingGuardSectionP
         </div>
       </div>
 
-      <div className="settings-item routing-group" aria-label="小模型先看第一条消息">
+      <div className="settings-item routing-group" aria-label="小模型先看一眼">
         <div className="routing-group-head">
           <div>
-            <h3>小模型先看第一条消息</h3>
-            <p className="settings-help">默认关闭，所有消息都交给主 Agent。打开后，新对话的第一条消息多调用一次便宜的小模型：只是打招呼或一句话能答的，由它直接回答，不启动团队。你的消息不会被取消。</p>
+            <h3>小模型先看一眼</h3>
+            <p className="settings-help">默认关闭，所有消息都交给主 Agent。打开后，新对话的第一条短消息会多调用一次便宜的小模型：只是打招呼或一句话能答的，由它直接回答，不启动团队。派子任务时也先问它是不是和正在做的重复。你的消息不会被取消。</p>
           </div>
           <label className="settings-switch">
             <input
