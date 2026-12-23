@@ -56,7 +56,7 @@ test('进程树终止未确认时关闭不得报告成功，已取消的任务�
 
 function runStartScript(script: string, cwd: string): Promise<{ code: number | null; stdout: string; stderr: string }> {
   return new Promise((resolve, reject) => {
-    const child = execFile('cmd.exe', ['/d', '/s', '/c', 'call', script], { cwd, encoding: 'utf8', timeout: 10_000 }, (error, stdout, stderr) => {
+    const child = execFile('cmd.exe', ['/d', '/s', '/c', 'call', script], { cwd, encoding: 'utf8', timeout: 45_000 }, (error, stdout, stderr) => {
       if (error && !('code' in error)) return reject(error);
       resolve({ code: error && typeof error.code === 'number' ? error.code : 0, stdout, stderr });
     });

@@ -168,7 +168,7 @@ try {
         }
         $null = $adopted.Handle
         $health = $null
-        try { $health = Invoke-RestMethod -Uri "http://127.0.0.1:$port/api/health" -TimeoutSec 3 } catch { }
+        try { $health = Invoke-RestMethod -Uri "http://127.0.0.1:$port/api/health" -UseBasicParsing -TimeoutSec 5 } catch { }
         if (!$health -or $health.ok -ne $true -or $health.mode -ne 'local') {
             throw ('Port ' + $port + ' is occupied by another service. It was left untouched.')
         }
