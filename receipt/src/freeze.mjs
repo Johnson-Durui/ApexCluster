@@ -3,6 +3,7 @@
 import { appendFileSync, copyFileSync, existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { git, idleFilters, lines, list, Problem } from './git.mjs';
+import { patiently } from './patience.mjs';
 
 /** Open the repository around a folder: where it is, where it keeps its index and objects, what it stands on. */
 export function open(folder) {
@@ -153,7 +154,7 @@ export function makeRepository(frozen, parts, target, work) {
   const write = (name, text) => {
     const file = path.join(target, '.git', name);
     mkdirSync(path.dirname(file), { recursive: true });
-    writeFileSync(file, text);
+    patiently(() => writeFileSync(file, text));
   };
   const settings = lines(git(['config', '--get-regexp', '^core\\.(autocrlf|eol|symlinks|filemode|ignorecase|longpaths|precomposeunicode)$'], { cwd: repo.top, ok: [0, 1] }));
   const long = repo.format === 'sha256';
@@ -161,7 +162,7 @@ export function makeRepository(frozen, parts, target, work) {
   write('objects/info/alternates', [path.join(work, 'objects'), repo.objects].map(item => `${item.replaceAll('\\', '/')}\n`).join(''));
   write('packed-refs', refs(repo).map(ref => `${ref.id} ${ref.name}\n`).join(''));
   if (existsSync(repo.shallow)) copyFileSync(repo.shallow, path.join(target, '.git', 'shallow'));
-  copyFileSync(parts[0].index, path.join(target, '.git', 'index'));
+  patiently(() => copyFileSync(parts[0].index, path.join(target, '.git', 'index')));
   mkdirSync(path.join(target, '.git', 'refs'), { recursive: true });
   write('HEAD', 'ref: refs/heads/frozen\n');
   const who = { GIT_AUTHOR_NAME: 'receipt', GIT_AUTHOR_EMAIL: 'receipt@localhost', GIT_COMMITTER_NAME: 'receipt', GIT_COMMITTER_EMAIL: 'receipt@localhost' };

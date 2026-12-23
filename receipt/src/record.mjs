@@ -5,6 +5,7 @@ import path from 'node:path';
 import { difference } from './weaker.mjs';
 import { refs, treeOf } from './freeze.mjs';
 import { blobs, git, Problem } from './git.mjs';
+import { patiently } from './patience.mjs';
 import { covered, readIn } from './seal.mjs';
 
 export { FORMAT } from './seal.mjs';
@@ -67,13 +68,8 @@ export function drawer(folder) {
 export function put(file, text) {
   const draft = `${file}.${process.pid}.tmp`;
   writeFileSync(draft, text);
-  for (let attempt = 1; ; attempt++) {
-    try { renameSync(draft, file); return; }
-    catch (error) {
-      if (attempt === 20) { rmSync(draft, { force: true }); throw error; }
-      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50); // a virus scanner or a browser may hold it for a moment
-    }
-  }
+  try { patiently(() => renameSync(draft, file)); }
+  catch (error) { rmSync(draft, { force: true }); throw error; }
 }
 
 /** Read a receipt back: the JSON file, or the page. */

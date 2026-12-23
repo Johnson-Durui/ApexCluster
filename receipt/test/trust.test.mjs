@@ -69,7 +69,8 @@ test('hooks, filters, the file watcher, diff programs and signatures from the re
   // What was left out is said: these files are on the paper as they lie in the folder.
   const { marks, code } = repo.receipt();
   assert.deepEqual(marks.filter(mark => mark.kind === 'filter-not-run'), [{ level: 'note', kind: 'filter-not-run', filters: ['e=vil', 'inner', 'process'], paths: ['a.f', 'b.p', 'lib/lib.x'] }]);
-  assert.match(made.out, /filter-not-run|e=vil/);
+  assert.match(made.out, /was not run for:\s+a\.f,\s+b\.p,\s+lib\/lib\.x/);
+  assert.doesNotMatch(made.out, /filter-not-run/);
   assert.deepEqual(code.changed.map(item => item.path).sort(), ['a.f', 'b.p', 'c.txt']);
 });
 

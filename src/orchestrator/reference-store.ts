@@ -79,7 +79,7 @@ export async function saveReferenceArchiveStream(
       files: fileDigests,
     };
     await writeFile(path.join(temporary, 'integrity.json'), `${JSON.stringify(integrity, null, 2)}\n`, { flag: 'wx' });
-    try { await rename(temporary, finalDir); }
+    try { await renamePatiently(temporary, finalDir); }
     catch (error) {
       if (!['EEXIST', 'ENOTEMPTY', 'EPERM'].includes((error as NodeJS.ErrnoException).code ?? '') || !lstatIfExists(finalDir)) throw error;
       const loaded = await loadReferenceArchiveAsync(dataDir, id);
@@ -93,6 +93,17 @@ export async function saveReferenceArchiveStream(
     const absoluteTemporary = path.resolve(temporary);
     if (path.dirname(absoluteTemporary) === absoluteRoot && path.basename(absoluteTemporary).startsWith('.partial-')) {
       await rm(absoluteTemporary, { recursive: true, force: true }).catch(() => undefined);
+    }
+  }
+}
+
+/** Windows 上杀毒软件和索引器会短暂占用刚写好的文件，这时改名会失败；目标已经存在则是另一回事，不等。 */
+async function renamePatiently(from: string, to: string): Promise<void> {
+  for (let attempt = 0; ; attempt++) {
+    try { return await rename(from, to); }
+    catch (error) {
+      if (attempt >= 10 || lstatIfExists(to) || !['EPERM', 'EBUSY', 'EACCES'].includes((error as NodeJS.ErrnoException).code ?? '')) throw error;
+      await new Promise(resolve => setTimeout(resolve, 30 * (attempt + 1)));
     }
   }
 }
