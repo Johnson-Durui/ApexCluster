@@ -93,6 +93,8 @@ function ChatSession({ route, handoff }: { route: Route; handoff: { current: str
   const startDemo = useRef<() => Promise<void>>(async () => undefined);
   const fresh = route.fresh;
   const chat = fresh ? null : state.chat?.id === route.chatId ? state.chat : null;
+  // Without an accepted message a chat is still a draft: the composer offers project, team and pipeline as for a new one.
+  const started = chat?.turns.length ? chat : null;
   const defaultPreset =
     grants.globalCapabilities?.apiConfiguration?.presets.find(item => item.available)?.id ??
     grants.globalCapabilities?.apiConfiguration?.presets.find(item => item.architectureAvailable)?.id;
@@ -255,7 +257,7 @@ function ChatSession({ route, handoff }: { route: Route; handoff: { current: str
   const streams = visibleStreams(state);
   const welcome = !loading && !loadError && !state.messages.length && !streams.length;
   const pendingGate = chat?.pipeline?.stage === 'gate-a' ? 'A' : chat?.pipeline?.stage === 'gate-b' ? 'B' : null;
-  const effectiveWorkspaceId = chat?.workspaceId ?? (grants.selected || undefined);
+  const effectiveWorkspaceId = started?.workspaceId ?? (grants.selected || undefined);
   const bound = grants.workspaces.find(item => item.id === effectiveWorkspaceId);
   // Written by the program when a run ends (publishRunReceipt); a model can not publish a file of this name.
   const runReceipt = chat?.artifacts.findLast(item => item.name === 'RECEIPT.json' && item.provenance === 'workspace');
@@ -352,7 +354,7 @@ function ChatSession({ route, handoff }: { route: Route; handoff: { current: str
       <i aria-hidden="true">●</i>此计算机
     </span>
   ) : null;
-  const previewPipeline = !chat && send.mode === 'pipeline';
+  const previewPipeline = !started && send.mode === 'pipeline';
   const previewRail = previewPipeline && welcome;
   const mapRail = (onGateNode: () => void) =>
     chat?.pipeline ? (

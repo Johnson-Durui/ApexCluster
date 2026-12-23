@@ -779,6 +779,8 @@ export function stopMinimaxVideo(): Promise<MinimaxVideoActionResponse> {
 export const chatApi = {
   list: async (signal?: AbortSignal) => [...await api.get<ChatSummary[]>('/api/chats', signal), ...listFixedDemos()].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)),
   create: createChat,
+  /** Chooses project, team and pipeline again, as long as no message of this chat was accepted. */
+  setUp: (id: string, body: CreateChatPayload) => api.post<ChatRecord>(`/api/chats/${id}/setup`, body),
   decideGate: (id: string, gate: PipelineGateId, decision: PipelineGateAction) => api.post<ChatRecord>(`/api/chats/${id}/gates/${gate}`, decision),
   get: (id: string, signal?: AbortSignal) => isFixedDemoId(id) ? getFixedDemoSnapshot(id) : api.get<ChatSnapshot>(`/api/chats/${id}`, signal),
   capabilities: (signal?: AbortSignal) => api.get<ChatCapabilities>('/api/chat-capabilities', signal),
