@@ -23,14 +23,19 @@ function pathKey(id: string): string {
  * product drift fails loudly instead of leaking text into the demo.
  */
 const REPLACEMENTS: ReadonlyArray<{ file: string; from: string; to: string }> = [
-  { file: 'src/pages/chat/Welcome.tsx', from: '演示一个完整项目 · 会议室预约工具 · 4 分钟 →', to: '播放完整演示 · 会议室预约工具 · 约 3 分钟 →' },
+  { file: 'src/pages/chat/Welcome.tsx', from: '看一遍完整的过程 · 会议室预约工具 · 4 分钟', to: '看一遍完整的过程 · 会议室预约工具 · 约 3 分钟' },
+  { file: 'src/pages/chat/Welcome.tsx', from: 'Watch one job from start to finish · a room booking tool · 4 minutes', to: 'Watch one job from start to finish · a room booking tool · about 3 minutes' },
+  { file: 'src/pages/chat/Welcome.tsx', from: '`已接上：${list(vendors, locale)}`', to: '`这个示例里有 ${list(vendors, locale)}。回答是事先写好的，不调用模型。`' },
+  { file: 'src/pages/chat/Welcome.tsx', from: '`Connected: ${list(vendors, locale)}`', to: '`In this example: ${list(vendors, locale)}. The answers were written in advance, no model is called.`' },
   { file: 'src/pages/chat/ChatPage.tsx', from: 'RoomDesk 会议室预约工具 · 交付成品', to: '交付成品' },
   { file: 'src/pages/chat/thread/FixedDemoBar.tsx', from: '会议室预约工具演示 · 预设流程 · 不调用模型', to: '项目演示 · 预设流程 · 不调用模型' },
   // Honesty (README.md "Hard rules"), added at integration: the composer's cost confirmation would otherwise say
   // that sending calls a model and spends quota, next to the pill that says no model is called. The checkbox and its
   // gating stay; only the wording says what happens in the installed product and what happens here.
-  { file: 'src/pages/chat/composer/Composer.tsx', from: '我了解，发送会调用模型并消耗额度', to: '我了解：正式版发送会消耗模型额度，在线演示不会' },
+  { file: 'src/pages/chat/composer/Composer.tsx', from: '我了解，发送会调用模型并消耗额度', to: '我了解：正式版会消耗额度，在线演示不会' },
   { file: 'src/pages/chat/composer/Composer.tsx', from: '已确认本会话会消耗模型额度', to: '已确认 · 在线演示不调用模型，不消耗额度' },
+  { file: 'src/pages/chat/composer/Composer.tsx', from: 'I understand that sending calls a model and uses up my quota', to: 'I understand: the real thing uses up quota, this example does not' },
+  { file: 'src/pages/chat/composer/Composer.tsx', from: 'You agreed that this chat uses up your quota', to: 'Confirmed · this online example calls no model' },
 ];
 
 /** Product module (resolved path) → demo replacement. */

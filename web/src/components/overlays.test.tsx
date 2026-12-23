@@ -41,12 +41,13 @@ describe('shared overlays and primitives', () => {
 
   it('gives every route a shell title until the page fills the slot', () => {
     const text = (route: string) => renderToStaticMarkup(<>{routeFallback(route).title}</>).replace(/<[^>]+>/g, '');
-    expect(text('/history')).toBe('任务历史· 评审运行队列');
-    expect(text('/new')).toBe('任务历史/新建评审');
-    expect(text('/environment')).toBe('环境与连接');
-    expect(text('/?new=1')).toBe('聊天/新聊天');
-    expect(text('/runs/r-1')).toBe('任务历史/任务详情');
+    expect(text('/history')).toBe('评审');
+    expect(text('/new')).toBe('评审/新建评审');
+    expect(text('/environment')).toBe('设置');
+    expect(text('/?new=1')).toBe('新聊天');
+    expect(text('/runs/r-1')).toBe('评审/评审详情');
     expect(text('/nope')).toBe('页面不存在');
+    expect(renderToStaticMarkup(<>{routeFallback('/new', 'en').title}</>)).toContain('<span class="crumb-current" aria-current="page">New review</span>');
     expect(renderToStaticMarkup(<>{routeFallback('/history').title}</>)).not.toContain('<h1');
   });
 

@@ -4,6 +4,7 @@
 import { useEffect, useRef } from 'react';
 import { seatHandlers } from '../../../components/seatFocus';
 import { Icon, Status, STATUS_WORD, type StatusKind } from '../../../components/ui';
+import { useI18n } from '../../../lib/i18n';
 import type { Observatory } from '../observatoryModel';
 import { seatLabel, seatStyle } from './seats';
 
@@ -28,6 +29,7 @@ export function turnSeats(model: Observatory): Role[] {
 }
 
 export function SeatStrip({ model, mapCollapsed, onExpandMap }: { model: Observatory | null; mapCollapsed: boolean; onExpandMap(): void }) {
+  const { t } = useI18n();
   const strip = useRef<HTMLDivElement>(null);
   const seats = model ? turnSeats(model) : [];
   const many = seats.length > 6;
@@ -45,16 +47,16 @@ export function SeatStrip({ model, mapCollapsed, onExpandMap }: { model: Observa
     return () => observer.disconnect();
   }, [seats.length]);
 
-  return <div className={`seat-strip${many ? ' is-many' : ''}`} role="group" aria-label="本轮席位" ref={strip}>
-    <small>本轮席位</small>
-    {seats.length ? <div className="seat-chips">{seats.map(role => {
+  if (!seats.length) return null;
+  return <div className={`seat-strip${many ? ' is-many' : ''}`} role="group" aria-label={t('谁在做', 'Who works on it')} ref={strip}>
+    <div className="seat-chips">{seats.map(role => {
       const kind = seatKind(role);
       return <button key={role.id} type="button" className={`seat-chip btn-reset${kind === 'run' ? ' is-run' : ''}`} aria-pressed="false" style={seatStyle(role.id)} {...seatHandlers(role.id)}>
         <span className="seat-dot" aria-hidden="true" /><span className="chip-name">{role.label || seatLabel(role.id)}</span>
         <Status kind={kind} hideWord={many}>{seatWord(kind)}</Status>
         <span className="chip-line" aria-hidden="true" />
       </button>;
-    })}</div> : <span className="strip-empty">发送后显示参与席位与派发进度</span>}
-    {mapCollapsed ? <button type="button" className="btn ghost sm strip-expand" onClick={onExpandMap}><Icon name="panel-right" size={14} />展开任务地图</button> : null}
+    })}</div>
+    {mapCollapsed ? <button type="button" className="btn ghost sm strip-expand" onClick={onExpandMap}><Icon name="panel-right" size={14} />{t('看过程', 'Progress')}</button> : null}
   </div>;
 }

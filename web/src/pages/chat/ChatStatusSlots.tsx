@@ -1,14 +1,13 @@
-// Shell slots filled by the chat page (BUILD-SPEC-B §3.3, §3.4): the copyable id chip in the title, and the status-bar
-// connection, page and usage cells. Counts are tasks of the current turn; 用时 ticks in a leaf only while active.
+// What the chat page adds to the shell: the id to copy in the title, and in the status bar the connection, how far the
+// current turn is and what it has used. Every cell appears only when there is something in it.
 import { useEffect, useRef, useState } from 'react';
 import { StatusCell, StatusCells, StatusConnection, StatusUsage } from '../../components/shell/ShellSlots';
 import { CONN_WORDS, type ConnState } from '../../components/shell/TopBar';
 import type { ChatRecord } from '../../lib/chat-api';
+import { useI18n } from '../../lib/i18n';
 import type { Observatory } from './observatoryModel';
 import { pipelineSummary } from './ObservatoryPanels';
 import { Elapsed } from './thread/Elapsed';
-
-const pad = (value: number) => String(value).padStart(2, '0');
 
 export function IdChip({ id }: { id: string }) {
   const [copied, setCopied] = useState(false);
@@ -38,7 +37,7 @@ export function turnCounts(model: Observatory) {
   };
 }
 
-export function ChatStatusSlots({ chat, model, fresh, fixedDemo, connection, active }: {
+export function ChatStatusSlots({ chat, model, fixedDemo, connection, active }: {
   chat: ChatRecord | null;
   model: Observatory;
   fresh: boolean;
@@ -46,24 +45,22 @@ export function ChatStatusSlots({ chat, model, fresh, fixedDemo, connection, act
   connection: ConnState | null;
   active: boolean;
 }) {
+  const { t } = useI18n();
   const counts = turnCounts(model);
   const usage = chat?.apiUsage;
   const turn = chat?.turns.find(item => item.id === model.turnId);
   const waitsOnYou = Boolean(model.pipeline.gate && model.pipeline.gateMode === 'user') || model.waitingForUser;
-  const ready = model.roles.filter(role => role.available).length;
+  const progress = [counts.running ? t(`${counts.running} 件在做`, `${counts.running} in progress`) : '', counts.waiting ? t(`${counts.waiting} 件等你`, `${counts.waiting} waiting for you`) : '', counts.all ? t(`做完 ${counts.completed}/${counts.all}`, `${counts.completed} of ${counts.all} done`) : ''].filter(Boolean).join(' · ');
   const words = connection ? CONN_WORDS[connection] : null;
   return <>
     {words ? <StatusConnection><span className={`sb-reach is-${connection}`}><i aria-hidden="true">{words.glyph}</i>{words.word}</span></StatusConnection> : null}
-    <StatusCells>
-      {chat ? <StatusCell tone={counts.waiting > 0 ? 'gate' : undefined}>席位 {pad(counts.seats)} · 任务 运行 {pad(counts.running)} · 等你 {pad(counts.waiting)} · 完成 {pad(counts.completed)}/{pad(counts.all)}</StatusCell>
-        : fresh ? <StatusCell>席位 {pad(ready)} 就绪 · 运行 00 · 等你 00</StatusCell> : null}
-    </StatusCells>
+    {progress ? <StatusCells><StatusCell tone={counts.waiting > 0 ? 'gate' : undefined}>{progress}</StatusCell></StatusCells> : null}
     <StatusUsage>
-      {fixedDemo ? <StatusCell>预设演示 · 不计费</StatusCell> : <>
-        <StatusCell wide>Token {usage ? usage.tokens.toLocaleString('zh-CN') : '—'}</StatusCell>
-        <StatusCell><span className="sb-usage-label">费用估算 </span>{usage ? `$${usage.usd.toFixed(4)}` : '—'}</StatusCell>
-        {usage?.unpriced ? <StatusCell wide>未计价 {usage.unpriced}</StatusCell> : null}
-        <StatusCell>{turn ? <Elapsed since={turn.createdAt} until={turn.completedAt ?? (active || waitsOnYou ? undefined : chat?.updatedAt)} active={active} prefix={waitsOnYou && !active ? '已用 ' : '用时 '} suffix={waitsOnYou && !active ? ' · 等你' : ''} /> : '用时 —'}</StatusCell>
+      {fixedDemo ? <StatusCell>{t('预设的演示 · 不花钱', 'Prepared example · costs nothing')}</StatusCell> : <>
+        {usage?.tokens ? <StatusCell wide>{usage.tokens.toLocaleString('zh-CN')} token</StatusCell> : null}
+        {usage?.usd ? <StatusCell>{t('约', 'about')} ${usage.usd.toFixed(usage.usd < 0.1 ? 4 : 2)}</StatusCell> : null}
+        {usage?.unpriced ? <StatusCell wide>{t(`${usage.unpriced} 次没有价格`, `${usage.unpriced} calls without a price`)}</StatusCell> : null}
+        {turn ? <StatusCell><Elapsed since={turn.createdAt} until={turn.completedAt ?? (active || waitsOnYou ? undefined : chat?.updatedAt)} active={active} suffix={waitsOnYou && !active ? t(' · 等你', ' · waiting for you') : ''} /></StatusCell> : null}
       </>}
     </StatusUsage>
   </>;

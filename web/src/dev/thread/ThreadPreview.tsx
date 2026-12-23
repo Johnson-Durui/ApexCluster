@@ -8,11 +8,13 @@ import ChatMap from '../../pages/chat/ChatMap';
 import { ChatStatusSlots, IdChip } from '../../pages/chat/ChatStatusSlots';
 import ChatWorkspace from '../../pages/chat/ChatWorkspace';
 import { activeTask, isLiveOrigin, pendingUserTicket } from '../../pages/chat/chatModel';
-import { CollabPopover } from '../../pages/chat/composer/CollabPopover';
 import { Composer } from '../../pages/chat/composer/Composer';
 import { ProjectControl } from '../../pages/chat/composer/ProjectControl';
+import type { SmartRouteTarget } from '../../pages/chat/composer/SmartRouteControls';
+import { DEFAULT_TEAM_DRAFT } from '../../pages/chat/composer/teamConfig';
+import { WhoWorks } from '../../pages/chat/composer/WhoWorks';
 import { buildObservatory } from '../../pages/chat/observatoryModel';
-import { GateCard, PipelineComposerControls, PipelineRail } from '../../pages/chat/PipelineStatus';
+import { GateCard, PipelineRail } from '../../pages/chat/PipelineStatus';
 import { FixedDemoBar } from '../../pages/chat/thread/FixedDemoBar';
 import { seatColor } from '../../pages/chat/thread/seats';
 import { Thread, threadItemCount } from '../../pages/chat/thread/Thread';
@@ -37,6 +39,8 @@ function PreviewSession({ name }: { name: ThreadState }) {
   const { state, chat } = fixture;
   const [input, setInput] = useState('');
   const [mode, setMode] = useState<'normal' | 'pipeline'>('normal');
+  const [target, setTarget] = useState<SmartRouteTarget>('auto');
+  const [team, setTeam] = useState(DEFAULT_TEAM_DRAFT);
   const [costConfirmed, setCostConfirmed] = useState(name !== 'welcome');
   const [inspectorOpen, setInspectorOpen] = useState(false);
   const [tab, setTab] = useState<InspectorTab>(DEFAULT_INSPECTOR_TAB);
@@ -84,10 +88,9 @@ function PreviewSession({ name }: { name: ThreadState }) {
           pending={[]} maxFiles={10} onFiles={noop} onRetryUpload={noop} onRemoveUpload={noop} error="" costConfirmed={costConfirmed}
           onCostConfirm={setCostConfirmed} onCostRevoke={() => setCostConfirmed(false)} steeringAck={false}
           pipeline={{ mode, workspace: false, preset: true }}
-          runMode={!chat && !fixture.loading ? <PipelineComposerControls mode={mode} preset="flagship" auto={false} disabled={false} workspaceGranted={false} onMode={setMode} onPreset={noop} onAuto={noop}
-            configuration={{ mode: 'api', keyReadiness: [], modelChecks: [], presets: [{ id: 'flagship', rootSeat: 'claude', seats: [], available: true }] }} /> : null}
           project={<ProjectControl chat={chat} workspaces={[]} selected="" busy={false} sending={false} onSelect={noop} onChoose={noop} onRevoke={noop} />}
-          collab={<CollabPopover capabilities={capabilities} model={model} demo={fixture.demo} />} />} />}
+          who={<WhoWorks fresh={!chat} fixedDemo={fixture.demo} chat={chat} capabilities={capabilities} model={model} target={target} onTarget={setTarget} mode={mode} onMode={setMode} preset="flagship" onPreset={noop} auto={false} onAuto={noop}
+            configuration={{ mode: 'api', keyReadiness: [], modelChecks: [], presets: [{ id: 'flagship', rootSeat: 'claude', seats: [], available: true }] }} workspaceGranted={false} teamDraft={team} onTeamDraft={setTeam} disabled={false} />} />} />}
       map={context => <ChatMap model={model} chat={chat} variant={context.variant} demo={fixture.demo} animateChanges={isLiveOrigin(state.origin)} canFlow={state.connection === 'live'}
         welcome={welcome && !chat ? { ready: capabilities.filter(item => item.available).length, unavailable: [], previewPipeline: mode === 'pipeline' } : undefined}
         rail={rail} dock={context.dock} dockOpen={context.dockOpen} onDockFit={context.onDockFit} onToggleMax={context.onToggleMax} onCollapse={context.onCollapse} onGateNode={context.onGateNode} />}

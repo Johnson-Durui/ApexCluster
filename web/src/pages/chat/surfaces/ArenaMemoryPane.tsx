@@ -33,7 +33,7 @@ function labAccent(idOrProvider: string): string {
   if (key.includes('xai') || key.includes('grok')) return 'var(--lab-xai, var(--s-grok))';
   if (key.includes('deepseek')) return 'var(--lab-deepseek, var(--s-deepseek))';
   if (key.includes('meta') || key.includes('muse')) return 'var(--lab-meta, var(--s-mini))';
-  return 'var(--ai-accent, var(--ink))';
+  return 'var(--accent, var(--ink))';
 }
 
 function modelCountOf(models: string[] | number | undefined): number {
@@ -364,7 +364,7 @@ export function ArenaMemoryPane({
               {t('当前任务路由与席位对比', 'Active Routing Rationale & Seat Comparison')}
             </h3>
             {chat?.sceneProfile || chat?.fabelPlan ? (
-              <div className="arena-lab-card" style={{ '--lab-accent': 'var(--ai-accent, #8b5cf6)' } as CSSProperties}>
+              <div className="arena-lab-card" style={{ '--lab-accent': 'var(--accent, #8b5cf6)' } as CSSProperties}>
                 <div className="arena-lab-head">
                   <b>
                     {chat.sceneProfile?.displayName ?? t('Fabel 多智能体编排', 'Fabel Multi-Agent Orchestration')}

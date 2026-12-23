@@ -156,20 +156,27 @@
 .gate-card[aria-busy=true] .gate-actions .btn{cursor:progress}
 @container thread (max-width:520px){.gate-facts{grid-template-columns:1fr}.gate-facts>div{border-left:0;border-top:1px solid var(--line)}.gate-facts>div:first-child{border-top:0}}
 
-/* ---------- welcome ---------- */
-.welcome{display:grid;align-content:center;justify-items:start;gap:18px;min-height:100%;padding:8vh 0 24px}
-.welcome-kicker{margin:0;color:var(--muted);font-size:12px}
-.welcome h2{margin:0;font-size:var(--fs-welcome);line-height:1.35;font-weight:600;letter-spacing:.01em}
-.welcome-lede{margin:0;max-width:520px;color:var(--ink-2);font-size:var(--fs-body);line-height:1.75}
-.welcome-starts{display:flex;flex-wrap:wrap;gap:8px}
-.welcome-starts .btn{min-height:34px}
-.welcome-demo{display:flex;flex-wrap:wrap;align-items:baseline;gap:10px;margin:0}
-.welcome-demo-link{color:var(--ink-2);font-size:var(--fs-ui);text-decoration:underline;text-underline-offset:3px}
-.welcome-demo-link:hover{color:var(--ink)}
-.welcome-demo small{color:var(--muted);font-size:12px}
+/* ---------- the first screen ---------- */
+@font-face{font-family:"Receipt Headline";font-weight:900;font-display:swap;src:url("../../styles/headline.woff2") format("woff2")}
+.welcome{display:grid;align-content:center;justify-items:start;gap:14px;min-height:100%;padding:6vh 0 24px}
+.welcome h2{margin:0 0 10px;font:900 clamp(28px,5.2cqw,40px)/1.32 "Receipt Headline","Noto Serif SC","Songti SC",Georgia,serif;letter-spacing:0;text-wrap:balance}
+:lang(en) .welcome h2{line-height:1.18;letter-spacing:-.015em}
+.welcome-who{margin:0;max-width:34em;text-wrap:pretty;color:var(--ink-2);font-size:15px;line-height:1.7}
+.welcome-who :is(a,button){color:var(--ink);font-size:inherit;text-decoration:underline;text-decoration-color:var(--line-3);text-underline-offset:3px}
+.welcome-who :is(a,button):hover{text-decoration-color:currentColor}
+.welcome .btn.lg{min-height:42px;margin-top:8px;padding:0 18px;font-size:15px}
+.welcome-examples{width:100%;max-width:30em;margin:12px 0 0;padding:0;border-bottom:1px solid var(--line-2);list-style:none}
+.welcome-examples button{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;min-height:46px;padding:0 4px;border-top:1px solid var(--line-2);color:var(--ink);font-size:15px;text-align:left}
+.welcome-examples button .icon{color:var(--faint);transition:transform var(--t-hover)}
+.welcome-examples button:hover .icon{color:var(--ink);transform:translateX(3px)}
+.welcome-examples button:hover{border-top-color:var(--line-2)}
+.welcome-demo{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 10px;margin:10px 0 0}
+.welcome-demo-link{color:var(--ink-2);font-size:14px;text-decoration:underline;text-decoration-color:var(--line-3);text-underline-offset:3px}
+.welcome-demo-link:hover{color:var(--ink);text-decoration-color:currentColor}
+.welcome-demo small{color:var(--muted);font-size:13px}
 .welcome.is-leaving{animation:welcome-out 160ms var(--ease-out) forwards}
 @keyframes welcome-out{to{opacity:0;transform:translateY(-6px)}}
-@media (max-height:820px){.welcome{padding-top:3vh;gap:14px}.welcome h2{font-size:22px}.chat-messages{padding-top:16px}}
+@media (max-height:820px){.welcome{padding-top:2vh;gap:10px}.chat-messages{padding-top:16px}}
 
 /* ---------- foot: follow pill + composer ---------- */
 .thread-foot{position:relative;min-width:0}

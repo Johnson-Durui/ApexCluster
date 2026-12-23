@@ -1,13 +1,10 @@
-// Status bar (28px mono HUD across full width):
-// Connection · Sandbox (shrinkable) · Page slots · grow · 6-Lab Ready HUD · Active Dev Ports · Attention · Cost · ⌘K · Theme · 中/EN.
-// Preserves all exported pure helpers and shell.test.tsx / styles.test.ts invariants.
+// The status bar: is the service there, where do commands run, and what this chat has used. A cell appears when there is
+// something to say. Search, language and light or dark are in the side bar.
 import { useEffect, useState } from 'react';
 import { chatApi, type ChatCapabilities, type ExecCapability } from '../../lib/chat-api';
 import { useI18n } from '../../lib/i18n';
-import { useTheme } from '../../lib/theme';
 import { getTelemetrySummary, listWorkspacePorts, type TelemetrySummaryResponse, type WorkspacePortEntry } from '../../lib/v2-api';
-import { dispatchApexEvent, OPEN_PALETTE_EVENT } from '../palette/CommandPalette';
-import { OPEN_QUICK_SETUP_EVENT } from '../onboarding/QuickSetupModal';
+import { dispatchSwitchSurface, onChatPage } from '../../pages/chat/surfaces/types';
 import { SlotHost, StatusCell, useReachability, useSlotClaimed, type Reachability } from './ShellSlots';
 
 export type ExecState = { status: 'loading' } | { status: 'ready'; exec?: ExecCapability } | { status: 'error' };
@@ -59,7 +56,7 @@ export function sandboxCell(state: ExecState, locale: 'zh' | 'en' = 'zh'): Sandb
 }
 
 const REACH: Record<Reachability, { glyph: string; word: string; wordEn: string; tone: string }> = {
-  ok: { glyph: '●', word: '服务可达', wordEn: 'Connected', tone: 'is-ok' },
+  ok: { glyph: '●', word: '已连接', wordEn: 'Connected', tone: 'is-ok' },
   connecting: { glyph: '…', word: '正在连接', wordEn: 'Connecting', tone: 'is-wait' },
   offline: { glyph: '✕', word: '服务离线', wordEn: 'Offline', tone: 'is-err' },
 };
@@ -91,19 +88,11 @@ export function SandboxCell({ words }: { words: SandboxCellWords }) {
     : <StatusCell wide className="sb-sandbox" title={words.title ?? words.text}><span className={words.muted ? 'sb-muted' : undefined}>{words.text}</span></StatusCell>;
 }
 
-function formatCompactTokens(tokens: number): string {
-  if (tokens >= 1_000_000) return `${(tokens / 1_000_000).toFixed(1)}M`;
-  if (tokens >= 1_000) return `${(tokens / 1_000).toFixed(1)}k`;
-  return String(tokens);
-}
-
 export default function StatusBar() {
   const reach = useReachability();
   const connectionClaimed = useSlotClaimed('status-connection');
-  const usageClaimed = useSlotClaimed('status-usage');
-  const { locale, toggleLocale, t } = useI18n();
+  const { locale, t } = useI18n();
   const sandbox = sandboxCell(useExecCapability(), locale);
-  const { theme, toggleTheme } = useTheme();
   const [telemetry, setTelemetry] = useState<TelemetrySummaryResponse | null>(null);
   const [ports, setPorts] = useState<WorkspacePortEntry[]>([]);
 
@@ -126,89 +115,34 @@ export default function StatusBar() {
   }, []);
 
   const words = REACH[reach];
-  const readyLabs = telemetry?.labs?.filter(l => l.ready).length ?? 0;
-  const totalLabs = telemetry?.labs?.length || 6;
   const webPorts = ports.filter(p => p.kind === 'web' || p.kind === 'api');
-  const isMac = typeof navigator !== 'undefined' && /Mac/i.test(navigator.userAgent);
 
   return <footer className="app-status" aria-label={t('状态栏', 'Status bar')}>
     <span className="sb-cell sb-conn">
       <SlotHost name="status-connection" />
       {connectionClaimed ? null : <span className={`sb-reach ${words.tone}`}><i aria-hidden="true">{words.glyph}</i>{locale === 'en' ? words.wordEn : words.word}</span>}
-      <span className="sb-local">{locale === 'en' ? ' · Localhost' : ' · 本机 · 仅本机访问'}</span>
+      <span className="sb-local">{t(' · 只在这台电脑上', ' · on this computer only')}</span>
     </span>
     <SandboxCell words={sandbox} />
     <SlotHost name="status-cells" />
     <span className="sb-grow" aria-hidden="true" />
 
     <div className="sb-hud">
-      {telemetry ? (
-        <button
-          type="button"
-          className="btn-reset sb-cell sb-action"
-          onClick={() => dispatchApexEvent(OPEN_QUICK_SETUP_EVENT)}
-          title={t('点击打开 6-Lab 健康矩阵', 'Open 6-Lab Health Matrix')}
-        >
-          <span className={`sb-dot${readyLabs > 0 ? ' is-ok' : ''}`} aria-hidden="true" />
-          <span>{readyLabs}/{totalLabs} Labs</span>
-        </button>
-      ) : null}
-
       {webPorts.length > 0 ? (
         <button
           type="button"
           className="btn-reset sb-cell sb-action wide"
-          onClick={() => {
-            window.location.hash = '/';
-            dispatchApexEvent('apex:switch-surface', { surface: 'preview' });
-          }}
+          onClick={() => onChatPage(() => dispatchSwitchSurface('preview'))}
           title={webPorts.map(p => `${p.label} (${p.url})`).join('\n')}
         >
           <span className="sb-dot is-port" aria-hidden="true" />
-          <span>{webPorts.length} {t('端口', 'Ports')}</span>
+          <span>{webPorts.length === 1 ? webPorts[0].label : t(`${webPorts.length} 个页面在运行`, `${webPorts.length} pages running`)}</span>
         </button>
       ) : null}
 
-      {telemetry && (telemetry.attention.needsYou > 0 || telemetry.attention.working > 0) ? (
-        <span className={`sb-cell wide${telemetry.attention.needsYou > 0 ? ' is-gate' : ''}`}>
-          {telemetry.attention.needsYou > 0 ? `${telemetry.attention.needsYou} ${t('待处理', 'Needs You')}` : ''}
-          {telemetry.attention.needsYou > 0 && telemetry.attention.working > 0 ? ' · ' : ''}
-          {telemetry.attention.working > 0 ? `${telemetry.attention.working} ${t('运行中', 'Working')}` : ''}
-        </span>
-      ) : null}
-
-      {!usageClaimed && telemetry && telemetry.totals.tokens > 0 ? (
-        <span className="sb-cell wide" title={`$${telemetry.totals.estimatedUsd.toFixed(4)}`}>
-          {formatCompactTokens(telemetry.totals.tokens)} tok · ${telemetry.totals.estimatedUsd.toFixed(2)}
-        </span>
-      ) : null}
+      {telemetry && telemetry.attention.working > 0 ? <span className="sb-cell wide">{t(`${telemetry.attention.working} 件在做`, `${telemetry.attention.working} in progress`)}</span> : null}
 
       <SlotHost name="status-usage" className="sb-right" />
-
-      <button
-        type="button"
-        className="btn-reset sb-cell sb-action"
-        onClick={() => dispatchApexEvent(OPEN_PALETTE_EVENT)}
-        aria-label={t('打开命令面板', 'Open command palette')}
-      >
-        <span>{isMac ? '⌘K' : 'Ctrl+K'}</span>
-      </button>
-      <button
-        type="button"
-        className="btn-reset sb-cell sb-action"
-        onClick={toggleTheme}
-        aria-label={theme === 'dark' ? t('切换浅色', 'Light theme') : t('切换深色', 'Dark theme')}
-      >
-        <span>{theme === 'dark' ? '☀' : '☾'}</span>
-      </button>
-      <button
-        type="button"
-        className="btn-reset sb-cell sb-action"
-        onClick={toggleLocale}
-        aria-label={locale === 'zh' ? 'Switch to English' : '切换到中文'}
-      >
-        <span>{locale === 'zh' ? '中/EN' : 'EN/中'}</span>
-      </button>
     </div>
   </footer>;
 }

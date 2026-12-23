@@ -92,7 +92,7 @@ describe('ApexCluster v2.0 Multi-Surface Workbench', () => {
     expect(html).toContain('@Muse');
   });
 
-  it('renders 6-Lab Arena, Shared Memory, Session Vault, and elevated Welcome preserving exact demo text', () => {
+  it('renders the comparison of models, the shared notes and the search in earlier chats', () => {
     const arenaHtml = renderToStaticMarkup(
       <ArenaMemoryPane
         chat={null}
@@ -106,18 +106,33 @@ describe('ApexCluster v2.0 Multi-Surface Workbench', () => {
     expect(arenaHtml).toContain('Session Vault 检索');
     expect(arenaHtml).toContain('Anthropic · Claude');
 
-    const welcomeHtml = renderToStaticMarkup(
-      <Welcome
-        workspaceName="ApexCluster"
-        capabilities={[{ role: 'claude', available: true } as never]}
-        leaving={false}
-        onStart={vi.fn()}
-        onDemo={vi.fn()}
-      />,
-    );
-    expect(welcomeHtml).toContain('ApexCluster v2.0');
-    expect(welcomeHtml).toContain('10 秒快速配置 / 导入 orca.yaml');
-    // Exact demo replacement string required by web/demo/vite.config.ts:
-    expect(welcomeHtml).toContain('演示一个完整项目 · 会议室预约工具 · 4 分钟 →');
+  });
+
+  describe('the first screen', () => {
+    const show = (patch: Partial<Parameters<typeof Welcome>[0]>) => renderToStaticMarkup(<Welcome capabilities={[]} installed={[]} leaving={false} onStart={vi.fn()} onDemo={vi.fn()} {...patch} />);
+    const able = (provider: string, available = true, version = '1') => ({ role: provider, provider, available, version, isolationVerified: true }) as never;
+
+    it('says in one sentence what happens here, and names nobody who cannot work', () => {
+      const html = show({ workspaceName: 'roomdesk', capabilities: [able('anthropic'), able('openai'), able('anthropic'), able('xai', false)] });
+      expect(html).toContain('想改什么？写下来。<br/>改完给你一张收据。');
+      expect(html).toContain('已接上：Claude 和 GPT');
+      expect(html).not.toMatch(/Grok|Lab|Fabel|指挥|v2/);
+      expect(html.match(/<li>/g)).toHaveLength(3);
+      // Exact text that web/demo/vite.config.ts replaces:
+      expect(html).toContain('看一遍完整的过程 · 会议室预约工具 · 4 分钟');
+    });
+
+    it('without a model offers what works without one: a folder and the receipt', () => {
+      const html = show({ capabilities: [able('anthropic', false)], installed: ['Claude Code', 'Codex'] });
+      expect(html).toContain('还没有接上模型');
+      expect(html).toContain('href="#/environment"');
+      expect(html).toContain('选一个项目文件夹');
+      expect(html).toContain('这台电脑上有 Claude Code 和 Codex');
+      expect(html).not.toContain('<li>');
+    });
+
+    it('says when the answers were written in advance', () => {
+      expect(show({ capabilities: [able('anthropic', true, 'simulated')] })).toContain('一段写好的台词');
+    });
   });
 });

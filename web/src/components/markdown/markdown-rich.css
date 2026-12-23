@@ -68,7 +68,7 @@
 
 /* Links */
 .md-rich a.md-link {
-  color: var(--ai-accent, var(--gate-ink, #5b8cff));
+  color: var(--accent, var(--gate-ink, #5b8cff));
   text-decoration: underline;
   text-decoration-color: color-mix(in srgb, currentColor 42%, transparent);
   text-underline-offset: 3px;
@@ -117,7 +117,7 @@
 .md-rich li.md-task-item input[type='checkbox'] {
   margin-top: 4px;
   flex: none;
-  accent-color: var(--ai-accent, var(--ok));
+  accent-color: var(--accent, var(--ok));
   pointer-events: none;
 }
 
@@ -147,8 +147,8 @@
 }
 
 .md-rich blockquote.md-quote.is-important {
-  border-left-color: var(--ai-accent, #8b5cf6);
-  background: color-mix(in srgb, var(--ai-accent, #8b5cf6) 8%, var(--surface-subtle, var(--surface-2)));
+  border-left-color: var(--accent, #8b5cf6);
+  background: color-mix(in srgb, var(--accent, #8b5cf6) 8%, var(--surface-subtle, var(--surface-2)));
 }
 
 .md-rich blockquote.md-quote.is-warning {
@@ -315,7 +315,7 @@
 
 /* Pure-React syntax tint tokens (auto-legible in dark & light themes) */
 .md-tok-kw {
-  color: var(--ai-accent, #7c3aed);
+  color: var(--accent, #7c3aed);
   font-weight: 550;
 }
 
@@ -354,8 +354,8 @@
 }
 
 .md-diff-line.is-hunk {
-  background: color-mix(in srgb, var(--ai-accent, var(--gate)) 11%, transparent);
-  color: var(--ai-accent, var(--gate-ink));
+  background: color-mix(in srgb, var(--accent, var(--gate)) 11%, transparent);
+  color: var(--accent, var(--gate-ink));
   font-weight: 600;
 }
 

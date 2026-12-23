@@ -1,15 +1,14 @@
+// What is connected: the vendors, where commands run, the look, the language, and settings files found in a project.
+// It is opened from the settings and from the search; keys are entered in the settings.
 import { useCallback, useEffect, useState } from 'react';
+import { dispatchOpenFolderPicker, onChatPage } from '../../pages/chat/surfaces/types';
 import { chatApi, type ChatCapabilities, type WorkspaceGrant } from '../../lib/chat-api';
 import { useI18n } from '../../lib/i18n';
 import { useTheme, type ThemePreference } from '../../lib/theme';
-import {
-  detectWorkspaceConfig,
-  getTelemetrySummary,
-  type DetectedWorkspaceConfigItem,
-  type TelemetryLabItem,
-} from '../../lib/v2-api';
-import { BrandMark, Icon, Modal } from '../ui';
-import { dispatchApexEvent } from '../palette/CommandPalette';
+import { detectWorkspaceConfig, getTelemetrySummary, type DetectedWorkspaceConfigItem, type TelemetryLabItem } from '../../lib/v2-api';
+import { VENDORS } from '../../lib/vendors';
+import { Icon, Modal, Status } from '../ui';
+import { sandboxCell } from '../shell/StatusBar';
 import './QuickSetupModal.css';
 
 export const OPEN_QUICK_SETUP_EVENT = 'apex:open-quick-setup';
@@ -20,22 +19,8 @@ export interface QuickSetupModalProps {
   onNavigate?: (path: string) => void;
 }
 
-interface LabDisplaySpec {
-  id: string;
-  name: string;
-  provider: string;
-  accentVar: string;
-  fallbackModels: string[];
-}
-
-export const SIX_LAB_SPECS: readonly LabDisplaySpec[] = [
-  { id: 'anthropic', name: 'Anthropic', provider: 'Claude Code / Opus / Sonnet', accentVar: 'var(--lab-anthropic)', fallbackModels: ['claude-opus', 'claude-sonnet', 'claudedesign'] },
-  { id: 'openai', name: 'OpenAI', provider: 'Codex / Astra', accentVar: 'var(--lab-openai)', fallbackModels: ['codex', 'astra-6.2-max'] },
-  { id: 'google', name: 'Google', provider: 'Gemini / Carbon / Hydrogen', accentVar: 'var(--lab-google)', fallbackModels: ['gemini-pro', 'carbon', 'hydrogen'] },
-  { id: 'xai', name: 'xAI', provider: 'Grok / GrokBot', accentVar: 'var(--lab-xai)', fallbackModels: ['grok', 'grokbot'] },
-  { id: 'deepseek', name: 'DeepSeek', provider: 'DeepSeek Reasoner / Coder', accentVar: 'var(--lab-deepseek)', fallbackModels: ['deepseek-r1', 'deepseek-v3'] },
-  { id: 'meta', name: 'Meta / Muse', provider: 'Muse Creative & Design Bot', accentVar: 'var(--lab-meta)', fallbackModels: ['muse'] },
-];
+/** The company behind each name. */
+const COMPANY: Record<string, string> = { anthropic: 'Anthropic', openai: 'OpenAI', google: 'Google', xai: 'xAI', deepseek: 'DeepSeek', meta: 'Meta' };
 
 export default function QuickSetupModal({ open, onClose, onNavigate }: QuickSetupModalProps) {
   const { locale, setLocale, t } = useI18n();
@@ -100,196 +85,54 @@ export default function QuickSetupModal({ open, onClose, onNavigate }: QuickSetu
     else window.location.hash = path;
   };
 
-  const mergedLabs = SIX_LAB_SPECS.map(spec => {
-    const live = labs.find(item => item.id.toLowerCase().includes(spec.id) || item.provider.toLowerCase().includes(spec.id));
-    return {
-      ...spec,
-      ready: live?.ready ?? false,
-      mode: live?.mode ?? 'offline',
-      models: live?.models?.length ? live.models : spec.fallbackModels,
-    };
+  const vendors = Object.entries(VENDORS).map(([id, name]) => {
+    const live = labs.find(item => item.id.toLowerCase().includes(id) || item.provider.toLowerCase().includes(id));
+    return { id, name, ready: live?.ready ?? false, models: live?.ready ? live.models ?? [] : [] };
   });
-
-  const readyCount = mergedLabs.filter(l => l.ready).length;
-  const themeChoices: ReadonlyArray<{ id: ThemePreference; title: string; subtitle: string; swatch: string }> = [
-    { id: 'light', title: t('瓷白明亮 (Porcelain)', 'Porcelain Light'), subtitle: t('默认高对比瓷白指挥台', 'Default crisp porcelain deck'), swatch: 'is-light' },
-    { id: 'dark', title: t('黑曜暗夜 (Obsidian)', 'Obsidian Nocturne'), subtitle: t('可选低眩光深色模式', 'Optional low-glare dark chrome'), swatch: 'is-dark' },
-    { id: 'system', title: t('跟随系统 (System)', 'Match System'), subtitle: t('自动同步操作系统外观', 'Follows OS preference'), swatch: 'is-system' },
+  const looks: ReadonlyArray<{ id: ThemePreference; words: string }> = [
+    { id: 'light', words: t('浅色', 'Light') }, { id: 'dark', words: t('深色', 'Dark') }, { id: 'system', words: t('跟随系统', 'Same as the system') },
   ];
+  const sandbox = sandboxCell(capabilities ? { status: 'ready', exec: capabilities.exec } : { status: 'loading' }, locale);
 
-  return (
-    <Modal
-      title={t('10 秒快速配置 · 6-Lab 健康矩阵', 'Quick Setup · 6-Lab Health Matrix')}
-      size="lg"
-      className="qsetup-modal"
-      onClose={onClose}
-      footer={
-        <>
-          <button type="button" className="btn ghost" onClick={() => nav('/environment')}>
-            <Icon name="settings" size={14} />
-            {t('进入完整设置中心', 'Open Full Settings')}
-          </button>
-          <button type="button" className="btn primary" onClick={onClose}>
-            {t('开始使用 ApexCluster', 'Enter ApexCluster')}
-          </button>
-        </>
-      }
-    >
-      <div className="qsetup-body">
-        <div className="qsetup-hero">
-          <BrandMark size={34} />
-          <div className="qsetup-hero-text">
-            <h3>ApexCluster v2.0 — {t('多实验室 Agent 指挥操作系统', 'Multi-Lab Agent Command OS')}</h3>
-            <p>{t(
-              '统一路由 6 大前沿实验室、Fabel 编排 DAG、Git Worktree 隔离评审、交互终端与共享 Markdown 记忆。',
-              'Unified routing across 6 frontier labs, Fabel DAG orchestration, Git worktree diff review, live terminals & shared Markdown memory.',
-            )}</p>
-          </div>
-          <div className="qsetup-ready-pill">
-            <span className="mono">{loading ? '…' : `${readyCount}/6`}</span>
-            <small>{t('Labs 就绪', 'Labs Ready')}</small>
-          </div>
-        </div>
+  return <Modal title={t('接上了什么', 'What is connected')} size="md" className="qsetup" onClose={onClose}
+    footer={<>
+      <button type="button" className="btn ghost" onClick={() => nav('/environment')}><Icon name="settings" size={14} />{t('去设置里接', 'Connect in the settings')}</button>
+      <button type="button" className="btn primary" onClick={onClose}>{t('好', 'Done')}</button>
+    </>}>
+    <section>
+      <header><h3>{t('模型厂商', 'Vendors')}</h3><button type="button" className="btn sm ghost" disabled={loading} onClick={() => loadMatrix()}><Icon name="refresh" size={13} />{t('再查一次', 'Check again')}</button></header>
+      <ul className="qsetup-vendors">{vendors.map(item => <li key={item.id}>
+        <b>{item.name}</b><span className="muted">{COMPANY[item.id]}</span>
+        <Status kind={item.ready ? 'ok' : 'idle'}>{item.ready ? t('已接上', 'Connected') : t('没接上', 'Not connected')}</Status>
+        {item.models.length ? <small className="mono muted">{item.models.slice(0, 3).join(' · ')}</small> : null}
+      </li>)}</ul>
+      <p className="qsetup-note">{sandbox.title ?? sandbox.text}</p>
+    </section>
 
-        <section className="qsetup-section">
-          <div className="qsetup-sec-head">
-            <h4>{t('6-Lab 实时连通矩阵', '6-Lab Live Readiness Matrix')}</h4>
-            <button type="button" className="btn sm ghost" onClick={() => loadMatrix()} disabled={loading}>
-              <Icon name="refresh" size={13} />
-              {t('刷新检测', 'Refresh')}
-            </button>
-          </div>
-          <div className="qsetup-lab-grid">
-            {mergedLabs.map(lab => (
-              <div key={lab.id} className={`qsetup-lab-card${lab.ready ? ' is-ready' : ''}`}>
-                <div className="qsetup-lab-top">
-                  <span className="qsetup-lab-dot" style={{ background: lab.accentVar }} aria-hidden="true" />
-                  <b>{lab.name}</b>
-                  <span className={`qsetup-mode-tag is-${lab.mode}`}>
-                    {lab.ready ? lab.mode.toUpperCase() : t('待配置', 'Setup')}
-                  </span>
-                </div>
-                <small className="qsetup-lab-sub">{lab.provider}</small>
-                <div className="qsetup-lab-models mono">{lab.models.slice(0, 3).join(' · ')}</div>
-              </div>
-            ))}
-          </div>
-          {capabilities?.exec ? (
-            <div className="qsetup-exec-strip">
-              <Icon name="shield" size={14} />
-              <span>
-                {t('执行沙箱：', 'Execution Sandbox: ')}
-                <b className="mono">{capabilities.exec.backend ?? 'unconfigured'}</b>
-                {capabilities.exec.available ? t(' · 已就绪', ' · Ready') : capabilities.exec.reason ? ` · ${capabilities.exec.reason}` : ''}
-              </span>
-            </div>
-          ) : null}
-        </section>
-
-        <div className="qsetup-two-col">
-          <section className="qsetup-section">
-            <div className="qsetup-sec-head">
-              <h4>{t('外观主题', 'Appearance Theme')}</h4>
-            </div>
-            <div className="qsetup-theme-grid" role="radiogroup" aria-label={t('选择外观主题', 'Choose appearance theme')}>
-              {themeChoices.map(item => (
-                <button
-                  key={item.id}
-                  type="button"
-                  role="radio"
-                  aria-checked={preference === item.id}
-                  className={`btn-reset qsetup-theme-card${preference === item.id ? ' is-selected' : ''}`}
-                  onClick={() => setPreference(item.id)}
-                >
-                  <span className={`qsetup-swatch ${item.swatch}`} aria-hidden="true" />
-                  <span className="qsetup-theme-meta">
-                    <b>{item.title}</b>
-                    <small>{item.subtitle}</small>
-                  </span>
-                </button>
-              ))}
-            </div>
-          </section>
-
-          <section className="qsetup-section">
-            <div className="qsetup-sec-head">
-              <h4>{t('界面语言', 'Interface Language')}</h4>
-            </div>
-            <div className="qsetup-lang-row">
-              <button
-                type="button"
-                className={`btn${locale === 'zh' ? ' primary' : ''}`}
-                onClick={() => setLocale('zh')}
-              >
-                简体中文
-              </button>
-              <button
-                type="button"
-                className={`btn${locale === 'en' ? ' primary' : ''}`}
-                onClick={() => setLocale('en')}
-              >
-                English
-              </button>
-            </div>
-            <p className="qsetup-hint">
-              {t('快捷键：Ctrl/⌘+K 全局指令面板 · Alt+A 观测台全屏', 'Shortcuts: Ctrl/⌘+K Command Palette · Alt+A Maximize Observatory')}
-            </p>
-          </section>
-        </div>
-
-        <section className="qsetup-section">
-          <div className="qsetup-sec-head">
-            <h4>{t('一键迁移工作区配置 (orca.yaml / .cursorrules / devcontainer)', '1-Click Workspace Config Detector (orca.yaml / .cursorrules / devcontainer)')}</h4>
-            <button
-              type="button"
-              className="btn sm"
-              onClick={() => { onClose(); dispatchApexEvent('apex:open-folder-picker'); }}
-            >
-              <Icon name="folder" size={13} />
-              {t('绑定本机目录', 'Bind Folder')}
-            </button>
-          </div>
-          {workspaces.length === 0 ? (
-            <p className="qsetup-hint">
-              {t('尚未绑定工作区。点击右上角「绑定本机目录」后即可自动扫描 orca.yaml、apex.yaml 与开发脚本。', 'No workspace bound yet. Click "Bind Folder" to auto-detect orca.yaml, apex.yaml & scripts.')}
-            </p>
-          ) : (
-            <div className="qsetup-import-box">
-              <div className="qsetup-ws-bar">
-                <select
-                  aria-label={t('选择工作区', 'Select workspace')}
-                  value={selectedWsId}
-                  onChange={event => setSelectedWsId(event.target.value)}
-                >
-                  {workspaces.map(ws => (
-                    <option key={ws.id} value={ws.id}>{ws.name ? `${ws.name} — ${ws.path}` : ws.path}</option>
-                  ))}
-                </select>
-                <button type="button" className="btn sm" disabled={detecting} onClick={() => void runDetect(selectedWsId)}>
-                  {detecting ? t('扫描中…', 'Scanning…') : t('重新扫描', 'Rescan')}
-                </button>
-              </div>
-              {detected.length === 0 ? (
-                <p className="qsetup-hint">{t('当前目录未检测到 orca.yaml / apex.yaml / .cursorrules / devcontainer.json。', 'No orca.yaml, apex.yaml, .cursorrules or devcontainer.json found in this workspace.')}</p>
-              ) : (
-                <ul className="qsetup-detected-list">
-                  {detected.map(cfg => (
-                    <li key={`${cfg.kind}-${cfg.path}`}>
-                      <span className="tag ok mono">{cfg.kind}</span>
-                      <span className="mono qsetup-cfg-path">{cfg.path}</span>
-                      <small className="muted">
-                        {Object.keys(cfg.scripts ?? {}).length > 0
-                          ? `${t('脚本', 'Scripts')}: ${Object.keys(cfg.scripts).join(', ')}`
-                          : (cfg.summary ?? t('已识别配置', 'Detected'))}
-                      </small>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </div>
-          )}
-        </section>
+    <section className="qsetup-looks">
+      <h3 id="qsetup-look">{t('外观', 'Look')}</h3>
+      <div role="radiogroup" aria-labelledby="qsetup-look">{looks.map(item => <button key={item.id} type="button" role="radio" aria-checked={preference === item.id} className="btn sm" onClick={() => setPreference(item.id)}>{item.words}</button>)}</div>
+      <h3 id="qsetup-language">{t('语言', 'Language')}</h3>
+      <div role="radiogroup" aria-labelledby="qsetup-language">
+        <button type="button" role="radio" aria-checked={locale === 'zh'} className="btn sm" lang="zh" onClick={() => setLocale('zh')}>简体中文</button>
+        <button type="button" role="radio" aria-checked={locale === 'en'} className="btn sm" lang="en" onClick={() => setLocale('en')}>English</button>
       </div>
-    </Modal>
-  );
+    </section>
+
+    <section>
+      <header><h3>{t('项目里已有的设置', 'Settings a project brings along')}</h3><button type="button" className="btn sm ghost" onClick={() => { onClose(); onChatPage(dispatchOpenFolderPicker); }}><Icon name="folder" size={13} />{t('选项目文件夹', 'Choose a project folder')}</button></header>
+      {workspaces.length ? <>
+        <div className="qsetup-project">
+          <select aria-label={t('哪个项目', 'Which project')} value={selectedWsId} onChange={event => setSelectedWsId(event.target.value)}>
+            {workspaces.map(ws => <option key={ws.id} value={ws.id}>{ws.name ? `${ws.name} · ${ws.path}` : ws.path}</option>)}
+          </select>
+          <button type="button" className="btn sm" disabled={detecting} onClick={() => void runDetect(selectedWsId)}>{detecting ? t('正在找…', 'Looking…') : t('再找一次', 'Look again')}</button>
+        </div>
+        {detected.length ? <ul className="qsetup-files">{detected.map(file => <li key={`${file.kind}-${file.path}`}>
+          <b className="mono">{file.path}</b>
+          <small className="muted">{Object.keys(file.scripts ?? {}).length ? t(`可以直接运行：${Object.keys(file.scripts).join('、')}`, `Ready to run: ${Object.keys(file.scripts).join(', ')}`) : file.summary ?? ''}</small>
+        </li>)}</ul> : <p className="qsetup-note">{t('没有找到 orca.yaml、apex.yaml、.cursorrules 或 devcontainer.json。', 'No orca.yaml, apex.yaml, .cursorrules or devcontainer.json found.')}</p>}
+      </> : <p className="qsetup-note">{t('选了项目文件夹以后，会在里面找 orca.yaml、apex.yaml、.cursorrules 和 devcontainer.json，里面写好的命令可以直接用。', 'Once you have chosen a project folder, orca.yaml, apex.yaml, .cursorrules and devcontainer.json are looked for, so that the commands written there can be used.')}</p>}
+    </section>
+  </Modal>;
 }

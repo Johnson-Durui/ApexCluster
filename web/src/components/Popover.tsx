@@ -1,4 +1,4 @@
-// Popover (BUILD-SPEC-B §3.6): a button-anchored, non-modal glass panel. It replaces every <details> popover.
+// Popover (BUILD-SPEC-B §3.6): a non-modal panel that hangs on its button. It replaces every <details> popover.
 // The button carries aria-haspopup=dialog + aria-expanded; the panel is role=dialog with an aria-label.
 // Esc or an outside pointer press closes it; Esc returns focus to the button (and does not reach page handlers).
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';

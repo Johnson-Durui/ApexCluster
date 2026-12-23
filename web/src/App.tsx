@@ -69,11 +69,11 @@ function AppContent() {
     const created = (event: Event) => {
       const run = (event as CustomEvent<{ id: string; title: string }>).detail;
       createdRun.current = run.id;
-      toast({ id: 'created-run', className: 'created-run-notice', sticky: true, closeLabel: '关闭任务创建通知', title: `任务已创建：${run.title}`, actions: [{ label: '打开刚创建的任务 →', href: `#/runs/${run.id}` }] });
+      toast({ id: 'created-run', className: 'created-run-notice', sticky: true, closeLabel: t('关掉这条提示', 'Close this note'), title: t(`评审开始了：${run.title}`, `The review has started: ${run.title}`), actions: [{ label: t('打开看看', 'Open it'), href: `#/runs/${run.id}` }] });
     };
     window.addEventListener('workbench:run-created', created);
     return () => window.removeEventListener('workbench:run-created', created);
-  }, []);
+  }, [t]);
   useEffect(() => { if (createdRun.current && route === `/runs/${createdRun.current}`) { dismissToast('created-run'); createdRun.current = null; } }, [route]);
 
   return <div className="app" data-section={section}>
@@ -84,7 +84,7 @@ function AppContent() {
       <main id="main-content" ref={main} tabIndex={-1} className={`app-view${section === 'run' ? ' is-run' : section === 'chat' ? ' is-chat' : ''}`}>
         {/* one boundary for the whole chat section (ChatPage stays mounted); resetKey clears a crash on every route change */}
         <PageBoundary key={section === 'chat' ? 'chat' : route} resetKey={route}>
-          <Suspense fallback={<div role="status" className="loading">{t('正在载入工作台…', 'Loading ApexCluster…')}</div>}>
+          <Suspense fallback={<div role="status" className="loading">{t('正在打开…', 'Loading…')}</div>}>
             {section === 'chat' ? <ChatPage />
               : section === 'runs' ? <HomePage />
               : section === 'new' ? <NewPage onCreated={(run: Run) => navigate(`/runs/${run.id}`)} />
@@ -94,7 +94,7 @@ function AppContent() {
               : section === 'observatory' && ObservatoryPreview ? <ObservatoryPreview />
               : section === 'thread' && ThreadPreview ? <ThreadPreview />
               : section === 'inspector' && InspectorPreview ? <InspectorPreview />
-              : <div className="page"><EmptyState title={t('这个页面不存在', 'Page not found')} icon="help"><div className="empty-actions"><a href="#/" className="btn primary">{t('返回聊天', 'Back to Chat')}</a><a href="#/history" className="btn">{t('任务历史', 'Run History')}</a></div></EmptyState></div>}
+              : <div className="page"><EmptyState title={t('这个页面不存在', 'Page not found')} icon="help"><div className="empty-actions"><a href="#/" className="btn primary">{t('回到聊天', 'Back to the chat')}</a><a href="#/history" className="btn">{t('评审', 'Reviews')}</a></div></EmptyState></div>}
           </Suspense>
         </PageBoundary>
       </main>

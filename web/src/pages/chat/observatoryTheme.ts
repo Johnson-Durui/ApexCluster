@@ -1,43 +1,43 @@
-// Light "mist" theme for the architecture view: seat inks, state colours, densities and card sizes.
+// Light paper theme for the architecture view: seat inks, state colours, densities and card sizes.
 // Canvas painters and CSS read the same values from here so geometry and styling never disagree.
 
 export type Density = 'regular' | 'compact' | 'tiny';
 export type Size = { w: number; h: number };
 
-/** Seat inks: mid-tone, outside the slate-indigo gate band, each ≥ 3.2:1 on the stage bottom #e6ebf2. */
+/** Seat inks: mid-tone, each ≥ 3.2:1 on the stage bottom. */
 export const SEAT_INKS: Record<string, string> = {
   claude: '#aa5131',
   astra: '#17677f',
   sol: '#927315',
-  grok: '#68449c',
+  grok: '#4a5f7a',
   opus: '#94344d',
-  carbon: '#a05188',
-  hydrogen: '#9572ae',
+  carbon: '#8a5a66',
+  hydrogen: '#66757f',
   deepseek: '#0b8274',
-  mini: '#728a2f',
+  mini: '#657b28',
 };
 const INK_LIST = Object.values(SEAT_INKS);
 
 /** Canvas-side state colours; mirrored by the --st-* custom properties in observatory.css. */
 export const INK = {
-  ink: '#293553',
-  ink2: '#475674',
-  muted: '#5d6883',
-  faint: '#77819a',
-  active: '#1f232b',
-  done: '#1d7146',
-  wait: '#975006',
-  waitStroke: '#a35a08',
+  ink: '#2a2823',
+  ink2: '#4d483d',
+  muted: '#686152',
+  faint: '#857d6c',
+  active: '#2a2823',
+  done: '#17694a',
+  wait: '#8a5200',
+  waitStroke: '#96600c',
   waitBar: '#b7781f',
-  gate: '#586b99',
-  gateInk: '#40527f',
-  error: '#b42318',
-  idle: '#77819a',
-  queued: '#b6bfd0',
-  meterOff: '#cfd6e2',
-  ghost: '#9aa5bb',
-  deep: '#1b2233',
-  casing: '#f3f5f9',
+  gate: '#a8741a',
+  gateInk: '#7a4a00',
+  error: '#b32b18',
+  idle: '#857d6c',
+  queued: '#c0b7a4',
+  meterOff: '#d9d1c0',
+  ghost: '#a79e8b',
+  deep: '#1d1b17',
+  casing: '#f8f5ed',
 } as const;
 
 export const EFFORT_SHORT = ['—', 'LOW', 'MED', 'HIGH', 'XH', 'MAX', 'ULT'];
@@ -117,5 +117,5 @@ export function contrast(a: string, b: string) {
   return (high + 0.05) / (low + 0.05);
 }
 
-export const STAGE_BOTTOM = '#e6ebf2';
-export const CARD_FILL = '#fcfbf8';
+export const STAGE_BOTTOM = '#e9e4d8';
+export const CARD_FILL = '#fcf9f1';

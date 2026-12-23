@@ -488,7 +488,7 @@ export function TerminalPane({
             title={chip.source ? `${chip.source}: ${chip.command}` : chip.command}
             onClick={() => void runCommandText(chip.command)}
           >
-            {chip.source ? <span style={{ color: 'var(--ai-accent, #8b5cf6)' }}>◆</span> : null}
+            {chip.source ? <span style={{ color: 'var(--accent, #8b5cf6)' }}>◆</span> : null}
             <span className="mono">{chip.label}</span>
           </button>
         ))}

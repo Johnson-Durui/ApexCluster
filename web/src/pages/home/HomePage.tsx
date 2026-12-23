@@ -2,6 +2,7 @@
 // Data: GET /api/runs (refetched on 刷新 and on workbench:run-created; no polling) and GET /api/config for the guide.
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { api, initSession } from '../../lib/api';
+import { useI18n } from '../../lib/i18n';
 import type { AppConfig, RunSummary } from '../../lib/types';
 import { Icon, STATUS_GLYPH, type StatusKind } from '../../components/ui';
 import { reducedMotion } from '../../components/motion';
@@ -29,6 +30,7 @@ function Kpi({ value, word, kind, caption, tone, index }: { value: number | null
 }
 
 export default function HomePage() {
+  const { t } = useI18n();
   const [runs, setRuns] = useState<RunSummary[]>([]);
   const [loading, setLoading] = useState(true);
   const [loaded, setLoaded] = useState(false);
@@ -121,20 +123,15 @@ export default function HomePage() {
 
   const filterProps = { filter, onFilter: setFilter, counts, showLegacy, onLegacy: setShowLegacy, legacyCount: stats?.legacy ?? 0, sort, onSort: setSort };
   return <div className="history-page" data-entering={entering ? '' : undefined} data-overlay={overlay && selectedRun ? '' : undefined}>
-    <TopBarTitle><Crumb current="任务历史"><span className="crumb-note">· 评审运行队列</span></Crumb></TopBarTitle>
+    <TopBarTitle><Crumb current={t('评审', 'Reviews')} /></TopBarTitle>
     <TopBarActions>
-      <button type="button" className="btn ghost" onClick={load} disabled={loading}><Icon name="refresh" size={15} />{loading ? '正在刷新…' : '刷新'}</button>
-      <a className="btn primary" href="#/new"><Icon name="plus" size={15} />新建评审</a>
+      <button type="button" className="btn ghost" onClick={load} disabled={loading}><Icon name="refresh" size={15} />{loading ? t('正在刷新…', 'Refreshing…') : t('刷新', 'Refresh')}</button>
+      <a className="btn primary" href="#/new"><Icon name="plus" size={15} />{t('新建评审', 'New review')}</a>
     </TopBarActions>
-    <StatusCells>
-      <StatusCell>运行 {stats ? pad2(stats.total) : '—'}</StatusCell>
-      <StatusCell tone={stats?.waiting ? 'gate' : undefined}>等你 {stats ? pad2(stats.waiting) : '—'}</StatusCell>
-      <StatusCell>进行中 {stats ? pad2(stats.active) : '—'}</StatusCell>
-      <StatusCell>已结束 {stats ? pad2(stats.ended) : '—'}</StatusCell>
-    </StatusCells>
+    {stats?.active ? <StatusCells><StatusCell>{t(`${stats.active} 个在进行`, `${stats.active} in progress`)}</StatusCell></StatusCells> : null}
 
     <header className="hist-head">
-      <div className="hist-title"><h1>任务历史</h1><p>评审运行队列</p></div>
+      <div className="hist-title"><h1>{t('评审', 'Reviews')}</h1><p>{t('两个模型各写一份方案，互相检查，最后由你决定。', 'Two models each write a plan and check each other. You decide.')}</p></div>
       <section className="kpis" aria-label="运行概况">
         <Kpi index={0} value={stats?.total ?? null} word="全部运行" caption="真实运行，不含早期模拟记录" />
         <Kpi index={1} value={stats?.waiting ?? null} word="等你决定" kind="you" tone={stats?.waiting ? 'you' : undefined} caption="停在关卡，需要你确认" />

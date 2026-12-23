@@ -17,10 +17,10 @@ import ChatWorkspace from './ChatWorkspace';
 import { activeTask, isLiveOrigin, pendingUserTicket, visibleStreams } from './chatModel';
 import { parseChatHash } from './chatNavigation';
 import { ChatStatusSlots, IdChip } from './ChatStatusSlots';
-import { CollabPopover } from './composer/CollabPopover';
 import { Composer } from './composer/Composer';
 import { ProjectControl } from './composer/ProjectControl';
 import { SmartRouteControls, type SmartRouteTarget } from './composer/SmartRouteControls';
+import { WhoWorks } from './composer/WhoWorks';
 import FixedDemoProduct from './FixedDemoProduct';
 import { explain, useChatStream } from './hooks/useChatStream';
 import { MAX_ATTACHMENT_BATCH, useChatSend } from './hooks/useChatSend';
@@ -29,7 +29,7 @@ import { useGateDecision } from './hooks/useGateDecision';
 import { useTicketAnswer } from './hooks/useTicketAnswer';
 import { useWorkspaceGrants } from './hooks/useWorkspaceGrants';
 import { buildObservatory } from './observatoryModel';
-import { GateCard, PipelineComposerControls, PipelineRail } from './PipelineStatus';
+import { GateCard, PipelineRail } from './PipelineStatus';
 import { ArenaMemoryPane } from './surfaces/ArenaMemoryPane';
 import { DiffReviewPane } from './surfaces/DiffReviewPane';
 import { FolderPickerModal } from './surfaces/FolderPickerModal';
@@ -499,26 +499,10 @@ function ChatSession({ route, handoff }: { route: Route; handoff: { current: str
                   invalid: !send.teamValidation.valid,
                   reason: send.teamValidation.error,
                 }}
-                runMode={
-                  !chat && !demoInput && !loadError && !loading ? (
-                    <PipelineComposerControls
-                      configuration={grants.globalCapabilities?.apiConfiguration}
-                      mode={send.mode}
-                      preset={send.preset}
-                      auto={send.auto}
-                      disabled={send.sending || grants.busy}
-                      workspaceGranted={Boolean(grants.selected)}
-                      onMode={send.setMode}
-                      onPreset={send.setPreset}
-                      onAuto={send.setAuto}
-                    />
-                  ) : null
-                }
-                smartControls={
+                notes={
                   !fixedDemo && !demoInput && !loadError && !loading ? (
                     <SmartRouteControls
                       target={send.smartTarget}
-                      onTarget={send.setSmartTarget}
                       input={send.input}
                       chatId={chat?.id}
                       workspaceId={grants.selected || undefined}
@@ -545,14 +529,23 @@ function ChatSession({ route, handoff }: { route: Route; handoff: { current: str
                     onRevoke={id => void grants.revoke(id)}
                   />
                 }
-                collab={
-                  <CollabPopover
+                who={
+                  <WhoWorks
+                    fresh={!chat}
+                    fixedDemo={fixedDemo}
+                    chat={chat}
                     capabilities={capabilities}
                     model={model}
-                    demo={fixedDemo}
-                    chat={chat}
-                    runMode={send.mode}
+                    target={send.smartTarget}
+                    onTarget={send.setSmartTarget}
+                    mode={send.mode}
+                    onMode={send.setMode}
                     preset={send.preset}
+                    onPreset={send.setPreset}
+                    auto={send.auto}
+                    onAuto={send.setAuto}
+                    configuration={grants.globalCapabilities?.apiConfiguration}
+                    workspaceGranted={Boolean(grants.selected)}
                     teamConfiguration={grants.globalCapabilities?.teamConfiguration}
                     teamDraft={send.teamDraft}
                     onTeamDraft={send.setTeamDraft}

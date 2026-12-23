@@ -1,6 +1,6 @@
 // Composer state and the send path: the per-chat draft (sessionStorage), pending uploads (uploaded at send time),
 // cost confirmation, run mode for a new chat, create → upload → send, and the steering acknowledgement.
-import { useCallback, useEffect, useMemo, useRef, useState, type Dispatch } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from 'react';
 import {
   chatApi,
   type ChatAttachment,
@@ -81,7 +81,7 @@ export interface SendOptions {
   ready: boolean;
   dispatch: Dispatch<ChatAction>;
   workspace: string;
-  setWorkspace(id: string): void;
+  setWorkspace: Dispatch<SetStateAction<string>>;
   workspaceBusy: boolean;
   demoParam: boolean;
   defaultPreset?: string;
@@ -161,7 +161,7 @@ export function useChatSend(options: SendOptions) {
     setError(draft.error);
     setDraftError(draft.error);
     if (slot === 'new') {
-      if (draft.workspaceId) opts.current.setWorkspace(draft.workspaceId);
+      if (draft.workspaceId) opts.current.setWorkspace(current => current || draft.workspaceId);
       setMode(draft.mode); setPreset(draft.preset); setAuto(draft.auto);
       setTeamDraft(seedLeadIfEmpty(draft.team, opts.current.teamConfiguration));
       setSmartTarget(draft.smartTarget);

@@ -20,12 +20,13 @@ export function revokeCostConfirmation(storage: Store | undefined = session()) {
 /** What still blocks sending, in the order the user meets it (only missing items). */
 export function missingForSend({ hasContent, costConfirmed, needsCost, pipeline, workspace, preset, teamInvalid = false }: {
   hasContent: boolean; costConfirmed: boolean; needsCost: boolean; pipeline: boolean; workspace: boolean; preset: boolean; teamInvalid?: boolean;
-}): string[] {
+}, locale: 'zh' | 'en' = 'zh'): string[] {
+  const t = (zh: string, en: string) => locale === 'en' ? en : zh;
   const missing: string[] = [];
-  if (!hasContent) missing.push('输入内容');
-  if (needsCost && !costConfirmed) missing.push('额度确认');
-  if (pipeline && !workspace) missing.push('项目目录');
-  if (pipeline && !preset) missing.push('流水线预设');
-  if (!pipeline && teamInvalid) missing.push('自定义团队配置');
+  if (!hasContent) missing.push(t('要做什么', 'what to do'));
+  if (needsCost && !costConfirmed) missing.push(t('勾上左边这一条', 'the tick on the left'));
+  if (pipeline && !workspace) missing.push(t('项目文件夹', 'a project folder'));
+  if (pipeline && !preset) missing.push(t('用哪一组', 'which team'));
+  if (!pipeline && teamInvalid) missing.push(t('把人挑好', 'who works on it'));
   return missing;
 }

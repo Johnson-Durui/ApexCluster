@@ -17,24 +17,24 @@ const gateCard = (state: Parameters<typeof GateCard>[0]['state']) => {
 
 describe('pipeline chat controls', () => {
   it('renders preset selection without inventing a scripted provider entry', () => {
-    const html = renderToStaticMarkup(<PipelineComposerControls mode="pipeline" preset="flagship" auto={false} disabled={false} workspaceGranted={false}
+    const html = renderToStaticMarkup(<PipelineComposerControls preset="flagship" auto={false} disabled={false} workspaceGranted={false}
       configuration={{ mode: 'api', keyReadiness: [], modelChecks: [], presets: [{ id: 'flagship', rootSeat: 'claude', seats: [], available: true }, { id: 'offline', rootSeat: 'claude', seats: [], available: false, reason: '缺少密钥' }] }}
-      onMode={vi.fn()} onPreset={vi.fn()} onAuto={vi.fn()} />);
-    expect(html).toContain('普通聊天'); expect(html).toContain('流水线'); expect(html).toContain('flagship'); expect(html).toContain('缺少密钥'); expect(html).toContain('需要先授权项目目录');
+      onPreset={vi.fn()} onAuto={vi.fn()} />);
+    expect(html).toContain('flagship'); expect(html).toContain('缺少密钥'); expect(html).toContain('先选一个项目文件夹');
     expect(html).not.toContain('ScriptedProvider');
   });
 
-  it('allows selecting an architecture-only preset with a clear Gate-A notice when its provider is verified', () => {
-    const html = renderToStaticMarkup(<PipelineComposerControls mode="pipeline" preset="single-provider" auto={false} disabled={false} workspaceGranted
+  it('lets a team that can only write the plan be chosen, and says so', () => {
+    const html = renderToStaticMarkup(<PipelineComposerControls preset="single-provider" auto={false} disabled={false} workspaceGranted
       configuration={{
         mode: 'api', keyReadiness: [], modelChecks: [], presets: [
           { id: 'single-provider', rootSeat: 'claude', seats: [], available: false, scope: 'architecture_only', architectureAvailable: true, reason: '完整流水线需要 Sol 与 Opus 来自不同厂商家族' },
           { id: 'offline', rootSeat: 'claude', seats: [], available: false, reason: '缺少密钥' },
         ],
       }}
-      onMode={vi.fn()} onPreset={vi.fn()} onAuto={vi.fn()} />);
-    expect(html).toContain('<option value="single-provider" selected="">single-provider（仅架构阶段 · 至关卡 A）</option>');
-    expect(html).toContain('仅架构阶段可用（至关卡 A）：完整流水线需要 Sol 与 Opus 来自不同厂商家族');
+      onPreset={vi.fn()} onAuto={vi.fn()} />);
+    expect(html).toContain('<option value="single-provider" selected="">single-provider（只能写方案）</option>');
+    expect(html).toContain('这一组现在只能写到方案：完整流水线需要 Sol 与 Opus 来自不同厂商家族');
     expect(html).toContain('<option value="offline" disabled="">offline（缺少密钥）</option>');
   });
 

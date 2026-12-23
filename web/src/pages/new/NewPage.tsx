@@ -2,6 +2,7 @@
 // confirm sheet. Field labels, option orders and helper strings are kept (NewPage.test and the v05 QA scripts pin them).
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { api, ApiError } from '../../lib/api';
+import { useI18n } from '../../lib/i18n';
 import type { AppConfig, BuildOptions, CreateRunInput, Effort, ModelRole, ReferenceArchive, ReferenceDocument, Run } from '../../lib/types';
 import { Field, Icon, Modal, type StatusKind } from '../../components/ui';
 import { Crumb } from '../../components/shell/TopBar';
@@ -43,6 +44,7 @@ export function buildFeatureInput(input: {
 }
 
 export default function NewPage({ onCreated }: { onCreated: (run: Run) => void }) {
+  const { t } = useI18n();
   const [draft] = useState(() => { try { return readTaskDraft(sessionStorage); } catch { return readTaskDraft({ getItem: () => null }); } });
   const created = useRef(false);
   const createLock = useRef(false);
@@ -264,8 +266,8 @@ export default function NewPage({ onCreated }: { onCreated: (run: Run) => void }
   const confirm = () => { const body = pendingRun; setPendingRun(null); if (body) void createRun(body); };
 
   return <form className="page new-page" onSubmit={submit} noValidate>
-    <TopBarTitle><Crumb trail={[{ label: '任务历史', href: '#/history' }]} current="新建评审" /></TopBarTitle>
-    <TopBarActions><a className="btn ghost" href="#/history">取消</a></TopBarActions>
+    <TopBarTitle><Crumb trail={[{ label: t('评审', 'Reviews'), href: '#/history' }]} current={t('新建评审', 'New review')} page /></TopBarTitle>
+    <TopBarActions><a className="btn ghost" href="#/history">{t('取消', 'Cancel')}</a></TopBarActions>
     <header className="new-head">
       <div><h1>新建评审</h1><p>描述需求与约束。默认由 Claude 统一澄清并主导架构，Astra 围绕同一方案补充评审；所有取舍都在关卡中由你确认。</p></div>
       {draftWarning ? <div className="alert warn new-draft" role="status">{draftWarning}</div> : <p className="new-draft">需求正文与已导入资料会保存在当前标签页；创建成功后清除草稿。约束、开关与权重不进草稿。</p>}

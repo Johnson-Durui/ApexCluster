@@ -197,10 +197,10 @@ export function LegendKey({ kind, children }: { kind: string; children: ReactNod
     out: <><path d="M1 6h22" stroke="currentColor" strokeWidth="1.6" /><circle cx="14" cy="6" r="3" fill="#fff" stroke="currentColor" strokeWidth="1.5" /></>,
     back: <><path d="M1 6h22" stroke="currentColor" strokeWidth="1.6" /><circle cx="10" cy="6" r="3" fill="currentColor" stroke="#fff" strokeWidth="1.2" /></>,
     effort: <><path d="M1 3h22M1 6h22M1 9h22" stroke="currentColor" strokeWidth="1.2" /></>,
-    wait: <circle cx="12" cy="6" r="4.2" fill="none" stroke="#a35a08" strokeWidth="1.5" strokeDasharray="2.4 1.8" />,
-    user: <><circle cx="12" cy="6" r="4.6" fill="none" stroke="#586b99" strokeWidth="1.5" /><path d="M12 3.4 14.6 6 12 8.6 9.4 6Z" fill="#586b99" /></>,
+    wait: <circle cx="12" cy="6" r="4.2" fill="none" stroke="#96600c" strokeWidth="1.5" strokeDasharray="2.4 1.8" />,
+    user: <><circle cx="12" cy="6" r="4.6" fill="none" stroke="#a8741a" strokeWidth="1.5" /><path d="M12 3.4 14.6 6 12 8.6 9.4 6Z" fill="#a8741a" /></>,
     unknown: <path d="M1 6h22" stroke="currentColor" strokeWidth="1.4" strokeDasharray="3 3" />,
-    gauge: <><circle cx="12" cy="6" r="4.4" fill="none" stroke="#cfd6e2" strokeWidth="2.2" /><path d="M12 1.6a4.4 4.4 0 0 1 4.2 5.6" fill="none" stroke="currentColor" strokeWidth="2.2" /></>,
+    gauge: <><circle cx="12" cy="6" r="4.4" fill="none" stroke="#d9d1c0" strokeWidth="2.2" /><path d="M12 1.6a4.4 4.4 0 0 1 4.2 5.6" fill="none" stroke="currentColor" strokeWidth="2.2" /></>,
   };
   return <span className="obs-legend-key"><svg viewBox="0 0 24 12" width="24" height="12" aria-hidden="true" focusable="false">{art[kind]}</svg>{children}</span>;
 }

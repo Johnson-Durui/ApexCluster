@@ -72,7 +72,7 @@ describe('任务历史 · 渲染', () => {
     expect(html.match(/<b class="kpi-num numeral">—<\/b>/g)).toHaveLength(4);
     expect(html).not.toMatch(/<b class="kpi-num numeral">0+<\/b>/);
     expect(html).toContain('正在读取运行列表…');
-    expect(html).toContain('<h1>任务历史</h1>');
+    expect(html).toContain('<h1>评审</h1>');
     expect(html).not.toContain('还没有评审运行');
   });
 
