@@ -34,7 +34,7 @@ test('release scope is an explicit, shared path contract', () => {
   assert.equal(releaseExcluded('docs/plans/legacy.md'), true);
   assert.equal(releaseExcluded('docs/screenshots/evidence.png'), true);
   assert.equal(releaseExcluded('docs/verification/course-final-evidence.json'), true);
-  assert.equal(releaseExcluded('docs/verification/v05-h6-report.ts'), false);
+  assert.equal(releaseExcluded('docs/verification/v05-h6-report.ts'), true);
   assert.equal(releaseExcluded('src/config.ts'), false);
   assert.equal(releaseByDefault('main'), true);
   assert.equal(releaseByDefault('v1'), false);

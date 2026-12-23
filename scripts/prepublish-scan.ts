@@ -6,15 +6,6 @@ import { fileURLToPath } from 'node:url';
 
 export const PREPUBLISH_ALLOWLIST = 'config/prepublish-scan-whitelist.json';
 
-const REQUIRED_VERIFICATION_MODULES = new Set([
-  'docs/verification/v05-h6-report.ts',
-  'docs/verification/v05-h8-evidence.ts',
-  'docs/verification/v05-h8-probe.ts',
-  'docs/verification/v05-h8-static-capabilities.ts',
-  'docs/verification/v05-live-acceptance.ts',
-  'docs/verification/v05-live-rework-acceptance.ts',
-]);
-
 export function releaseExcluded(file: string): boolean {
   const normalized = file.replaceAll('\\', '/').replace(/^\.\//, '');
   if (normalized === 'docs/TASKBOOK_V1_API_PIPELINE.md') return true;
@@ -22,7 +13,7 @@ export function releaseExcluded(file: string): boolean {
   if (normalized.startsWith('docs/history/')) return true;
   if (normalized.startsWith('docs/plans/')) return true;
   if (normalized.startsWith('docs/screenshots/')) return true;
-  if (normalized.startsWith('docs/verification/') && !REQUIRED_VERIFICATION_MODULES.has(normalized)) return true;
+  if (normalized.startsWith('docs/verification/')) return true;
   return false;
 }
 

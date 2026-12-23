@@ -18,135 +18,9 @@
     "reason": "Deterministic sandbox or WSL fixture path, not a host identity."
   },
   {
-    "path": "scripts/chat-live-grok-hook-paired-probe.ts",
-    "rule": "local.posix-user-path",
-    "lineSha256": "14b42f7dd22192042c97f0bfd86a08fdbbeb42f00eed0fc2679d9acd00504fa3",
-    "reason": "Deterministic sandbox or WSL fixture path, not a host identity."
-  },
-  {
-    "path": "scripts/chat-live-grok-hook-paired-probe.ts",
-    "rule": "local.posix-user-path",
-    "lineSha256": "56d98af8e84861097dffd9afa47df1adb77ef655665a62f12caa3b68a949b97c",
-    "reason": "Deterministic sandbox or WSL fixture path, not a host identity."
-  },
-  {
-    "path": "scripts/chat-live-grok-hook-paired-probe.ts",
-    "rule": "local.posix-user-path",
-    "lineSha256": "4a3380ee5c82ccac03bc204670d39bca8a4db13b03b88354da27a1e2dafb5ec5",
-    "reason": "Deterministic sandbox or WSL fixture path, not a host identity."
-  },
-  {
-    "path": "scripts/chat-live-grok-hook-paired-probe.ts",
-    "rule": "local.posix-user-path",
-    "lineSha256": "9c8179c6caa9497c252c4a93ccc24b9b372d732ba2cddc21f739125056ee73e8",
-    "reason": "Deterministic sandbox or WSL fixture path, not a host identity."
-  },
-  {
-    "path": "scripts/chat-live-grok-hook-paired-probe.ts",
-    "rule": "local.posix-user-path",
-    "lineSha256": "a6f45b66851984c8c05941c212ff2e68e90ae446f9d0721019083cd567283ff5",
-    "reason": "Deterministic sandbox or WSL fixture path, not a host identity."
-  },
-  {
-    "path": "scripts/chat-live-grok-hook-paired-probe.ts",
-    "rule": "local.posix-user-path",
-    "lineSha256": "7bd646a2309e6499e8591464e1aa9e4b52d1f03bda342ef62fee720eee9b3aa9",
-    "reason": "Deterministic sandbox or WSL fixture path, not a host identity."
-  },
-  {
-    "path": "scripts/chat-live-grok-hook-paired-probe.ts",
-    "rule": "local.posix-user-path",
-    "lineSha256": "2ae7131ad7ce02174b3e84599c41ed326a570bf87485e8d96d4aca9e2f5e82c6",
-    "reason": "Deterministic sandbox or WSL fixture path, not a host identity."
-  },
-  {
-    "path": "scripts/chat-live-grok-hook-paired-probe.ts",
-    "rule": "local.posix-user-path",
-    "lineSha256": "a4144332d7138629f6ff208d3abe01a4ada4e324be0d10d0f267f4b339a343be",
-    "reason": "Deterministic sandbox or WSL fixture path, not a host identity."
-  },
-  {
-    "path": "scripts/chat-live-grok-hook-paired-probe.ts",
-    "rule": "local.posix-user-path",
-    "lineSha256": "7facd5bc06d0d21ec86c91e120199eccaa67dab8112cff1eb94ff4669db8f180",
-    "reason": "Deterministic sandbox or WSL fixture path, not a host identity."
-  },
-  {
-    "path": "scripts/chat-live-grok-hook-paired-probe.ts",
-    "rule": "local.posix-user-path",
-    "lineSha256": "90fd0e9cce51f85127756ddacbd1e80b0ef5f1b8df6732ced32819e3ff762965",
-    "reason": "Deterministic sandbox or WSL fixture path, not a host identity."
-  },
-  {
-    "path": "scripts/chat-live-grok-hook-paired-probe.ts",
-    "rule": "local.posix-user-path",
-    "lineSha256": "1ab62012d4ea31c7847b5232ef3636a28960455d381fcce2b1344e16e9498cf2",
-    "reason": "Deterministic sandbox or WSL fixture path, not a host identity."
-  },
-  {
-    "path": "scripts/chat-live-grok-hook-paired-probe.ts",
-    "rule": "local.posix-user-path",
-    "lineSha256": "b76e6d94418ecf940ec702c5b0b8144f340a07822869eff6baccb8317b7f2073",
-    "reason": "Deterministic sandbox or WSL fixture path, not a host identity."
-  },
-  {
     "path": "scripts/chat-live-grok-host-probe.ts",
     "rule": "local.posix-user-path",
     "lineSha256": "5673df87badf740ec64087614c6d3ae67820d9c2f90a3b460141a2b436be1253",
-    "reason": "Deterministic sandbox or WSL fixture path, not a host identity."
-  },
-  {
-    "path": "scripts/chat-live-grok-native-probe.ts",
-    "rule": "local.posix-user-path",
-    "lineSha256": "14b42f7dd22192042c97f0bfd86a08fdbbeb42f00eed0fc2679d9acd00504fa3",
-    "reason": "Deterministic sandbox or WSL fixture path, not a host identity."
-  },
-  {
-    "path": "scripts/chat-live-grok-native-probe.ts",
-    "rule": "local.posix-user-path",
-    "lineSha256": "34bbadc429be52f0dfe0f34a92a98da618a8019263863863d7fc23867833ffdf",
-    "reason": "Deterministic sandbox or WSL fixture path, not a host identity."
-  },
-  {
-    "path": "scripts/chat-live-grok-native-probe.ts",
-    "rule": "local.posix-user-path",
-    "lineSha256": "58b348c2915a48a5ed2d0caa11eb7182d9782b41fbc7453bacc70fe3fc4a9115",
-    "reason": "Deterministic sandbox or WSL fixture path, not a host identity."
-  },
-  {
-    "path": "scripts/chat-live-grok-native-probe.ts",
-    "rule": "local.posix-user-path",
-    "lineSha256": "c571b62d4447d4d699d1d5608cb76cd5357bafe1931fac57642d93ae270464c3",
-    "reason": "Deterministic sandbox or WSL fixture path, not a host identity."
-  },
-  {
-    "path": "scripts/chat-live-grok-native-probe.ts",
-    "rule": "local.posix-user-path",
-    "lineSha256": "e41c170688d9192b7d23ff9f413780d27161bb2dda70c01112b0afd424a61851",
-    "reason": "Deterministic sandbox or WSL fixture path, not a host identity."
-  },
-  {
-    "path": "scripts/chat-live-grok-native-probe.ts",
-    "rule": "local.posix-user-path",
-    "lineSha256": "b4771c71994d0847cac3071393baf67917597a0f3a060599c365e19e9792328f",
-    "reason": "Deterministic sandbox or WSL fixture path, not a host identity."
-  },
-  {
-    "path": "scripts/chat-live-grok-native-probe.ts",
-    "rule": "local.posix-user-path",
-    "lineSha256": "39ef9c06c41c296bdeeb4a30b467cdfd0dc93a78fdf51a48f0ba73e81bb6dd7a",
-    "reason": "Deterministic sandbox or WSL fixture path, not a host identity."
-  },
-  {
-    "path": "scripts/chat-live-grok-probe.ts",
-    "rule": "local.posix-user-path",
-    "lineSha256": "6a0df4f58dc10ae989511ebd237a07c2f201a2ca4124836177882c1a36aea116",
-    "reason": "Deterministic sandbox or WSL fixture path, not a host identity."
-  },
-  {
-    "path": "scripts/chat-live-grok-probe.ts",
-    "rule": "local.posix-user-path",
-    "lineSha256": "b6ea5feb19d30961fa2b72d971ce196f995c1d77f62c1113d664fbfd6089286b",
     "reason": "Deterministic sandbox or WSL fixture path, not a host identity."
   },
   {
@@ -466,12 +340,6 @@
     "rule": "secret.api-key",
     "lineSha256": "efc3e2eb182b286af4513f388b4ab2f5b924fba78bec99ae0919b6ea235ae439",
     "reason": "Synthetic leak-prevention canary used only by a test."
-  },
-  {
-    "path": "scripts/chat-live-codex-probe.ts",
-    "rule": "local.windows-user-path",
-    "lineSha256": "70361e41cb01659e4079f2daf079e72c4f924cf8a853a3e014430018add4ab97",
-    "reason": "Redaction logic recognizes and replaces Windows user-profile paths."
   },
   {
     "path": "receipt/test/counts.test.mjs",

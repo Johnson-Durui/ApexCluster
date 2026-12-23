@@ -283,7 +283,7 @@ export const PendingItemZ = z.object({
 });
 const NaZ = { applicable: z.boolean(), reason: z.string().nullable() };
 
-/** PRD：结构与编号规则沿用 docs/templates/prd-template.pdf（8 章） */
+/** PRD：固定 8 章，每条需求有编号。 */
 export const PrdOutputZ = z.object({
   docRef: z.string(),
   module: z.string(),

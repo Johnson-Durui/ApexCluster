@@ -20,14 +20,14 @@ from document_worker.service import execute_job  # noqa: E402
 
 
 DOCUMENT = {
-    "title": "中文巡检报告",
+    "title": "中文会议室报告",
     "blocks": [
         {"type": "heading", "level": 1, "text": "检查结论"},
         {"type": "paragraph", "text": "设备运行正常，温度二十五摄氏度。"},
-        {"type": "table", "rows": [["项目", "结果"], ["推进器", "正常"]]},
+        {"type": "table", "rows": [["项目", "结果"], ["投影仪", "正常"]]},
     ],
-    "sheets": [{"name": "巡检数据", "rows": [["项目", "数值"], ["温度", 25]], "widths": [18, 12]}],
-    "slides": [{"title": "巡检结论", "body": "设备运行正常", "notes": "中文备注"}],
+    "sheets": [{"name": "登记数据", "rows": [["项目", "数值"], ["温度", 25]], "widths": [18, 12]}],
+    "slides": [{"title": "本月结论", "body": "设备运行正常", "notes": "中文备注"}],
 }
 
 
@@ -57,7 +57,7 @@ class DocumentWorkerTests(unittest.TestCase):
                 "operation": "create",
                 "formats": ["xlsx"],
                 "file": {"name": created["name"], "base64": created["base64"]},
-                "changes": [{"sheet": "巡检数据", "cell": "B2", "value": 26}],
+                "changes": [{"sheet": "登记数据", "cell": "B2", "value": 26}],
             }
         )["files"][0]
         read = execute_job({"operation": "read", "files": [{"name": edited["name"], "base64": edited["base64"]}]})
@@ -104,7 +104,7 @@ class DocumentWorkerTests(unittest.TestCase):
     def test_image_info_requires_full_decode(self) -> None:
         stream = io.BytesIO()
         Image.new("RGB", (32, 24), (12, 34, 56)).save(stream, format="PNG")
-        good = execute_job({"operation": "image_info", "files": [encoded("巡检.png", stream.getvalue())]})
+        good = execute_job({"operation": "image_info", "files": [encoded("登记.png", stream.getvalue())]})
         self.assertEqual(good["files"], [])
         self.assertEqual(good["metadata"]["images"][0]["width"], 32)
         self.assertEqual(good["metadata"]["images"][0]["height"], 24)

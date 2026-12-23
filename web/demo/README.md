@@ -1,9 +1,16 @@
-# Online demo (`web/demo`)
+# The page on the web (`web/demo`)
 
-A static online demo of the workbench. It builds the real `web/src` UI with Vite from a separate entry and answers
-every `/api/*` request and every `EventSource` in the browser, from preset, synthetic data. There is no backend, no API
-key and no model call. The built site works from any sub-path (`base: './'`); it is published to GitHub Pages by
-`.github/workflows/pages-demo.yml`.
+Two things are published from here:
+
+- **The story** (`index.html`, `en/index.html`, `story/`): one change, told by its receipts. The visitor prints a receipt,
+  sees what failed, sends the change back and prints the next one. The receipts use the product's own component
+  (`web/src/components/receipt`), so the page and the workbench cannot drift apart. When a release has left its receipt in
+  `latest/receipt.json`, the page shows it.
+- **The workbench** (`workbench.html`): the real `web/src` interface. Every `/api/*` request and every `EventSource` is
+  answered in the browser, from preset, invented data. There is no server, no API key and no model call.
+
+The built site works from any sub-path (`base: './'`). `.github/workflows/ci.yml` publishes it to GitHub Pages, from `main`
+only, after all checks have passed.
 
 ```
 npm --prefix web run typecheck:demo    # tsc -p demo/tsconfig.json
@@ -20,27 +27,28 @@ also updates `REPLACEMENTS` in `vite.config.ts`. `npm --prefix web run build:dem
 ## Hard rules
 
 1. Product files are never edited for the demo: everything lives in `web/demo/` (plus three scripts in
-   `web/package.json`, the Pages workflow and one `.gitignore` line).
+   `web/package.json`, one job in `ci.yml` and one `.gitignore` line).
 2. The built site contains none of the product's own fixed-demo wording. `scripts/verify-demo.mjs` lists the forbidden
    strings (`FORBIDDEN`) and scans every built file, including the entries of zip files, for them.
 3. No private data: no real user paths, user names, e-mail addresses, tokens or real projects. The only workspace is the
    neutral `D:\Projects\roomdesk` (id `w-roomdesk`), and every name in the sample data is fictional.
-4. Honesty: every page shows the demo label (`在线演示 · 预设数据，不调用任何模型`), and nothing claims that a model call
-   happened.
+4. Honesty: the story says that its receipts are examples, the workbench shows the demo label (`在线演示 · 预设数据，不调用任何模型`),
+   and nothing claims that a model call happened.
 5. No `*.test.*` or `*.spec.*` file under `web/demo/` (the product's vitest would pick it up).
 
 ## Build layout
 
 | Path | Role |
 |---|---|
-| `index.html`, `main.ts` | Entry. `main.ts` installs the mock transport, the demo pill, the system, chat and run mocks and the link interceptor, then imports `../src/main.tsx`. |
+| `index.html`, `en/index.html`, `story/` | The story page in Chinese and English. |
+| `workbench.html`, `main.ts` | The workbench. `main.ts` installs the mock transport, the demo pill, the system, chat and run mocks and the link interceptor, then imports `../src/main.tsx`. |
 | `vite.config.ts`, `tsconfig.json`, `env.d.ts` | Build (root `web/demo`, output `web/dist-demo`), typecheck (`../src` included), demo-only globals. |
 | `mock/` | The browser-side server: `router.ts` (fetch and EventSource shims, route registry), `clock.ts` (speeds 1/2/4), `navigation.ts` (`/api/` links, iframes and images), `system*.ts`, `chats.ts` + `chat-*.ts`, `runs.ts`. |
 | `overrides/` | Modules swapped for product modules at build time, plus `conformance.ts` (typecheck only). |
 | `scenario/` | The scripted chats, the review runs (`runs/`), the deliverable texts (`content/`, `content-extra/`). |
 | `chrome/` | The demo pill. |
 | `public/` | Favicons and `demo-project/`, the delivered RoomDesk app with its tests and `roomdesk.zip`. |
-| `scripts/` | `verify-demo.mjs` + `tour.mjs` (verification), `pack-demo-project.mjs` (rebuilds `roomdesk.zip` and `manifest.json`), `capture-media.mjs` (README screenshots and GIF). |
+| `scripts/` | `verify-demo.mjs` + `tour.mjs` (verification), `pack-demo-project.mjs` (rebuilds `roomdesk.zip` and `manifest.json`). |
 
 ## Plugin demo-overrides
 
@@ -103,14 +111,3 @@ text or downloads, model-call claims, a pill that covers a product control or le
 viewport that is not the emulated width. Options: `--dist`, `--only`, `--steps`, `--url`, `--scan-only`; environment
 `CDP_PORT`, `EDGE_PATH`, `EDGE_PROFILE_DIR`. Keep the output directory outside the published tree; copy only PNGs
 from it.
-
-## README media
-
-`scripts/capture-media.mjs` regenerates the screenshots and the walkthrough GIF in `docs/images/` from the built demo
-(`?shots=1`, so the demo pill is hidden; runs play at `?speed=4`). It needs Windows with Edge, and ffmpeg for the GIF:
-
-```
-npm --prefix web run build:demo
-FFMPEG=<path to ffmpeg> node web/demo/scripts/capture-media.mjs            # writes docs/images/
-node web/demo/scripts/capture-media.mjs <outDir> --no-gif                   # screenshots only, elsewhere
-```
