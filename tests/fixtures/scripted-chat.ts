@@ -1,11 +1,14 @@
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
 import path from 'node:path';
 import type { TestContext } from 'node:test';
 import { ProjectOutputStore } from '../../src/artifacts/project-output.js';
 import { createApiChatBinding } from '../../src/chat/api-driver.js';
 import { createProductionChatRuntime } from '../../src/chat/bootstrap.js';
 import { WorkspaceGateway } from '../../src/chat/gateway.js';
+import { createChatHttp, NativeDirectorySelector } from '../../src/chat/http.js';
 import { loadRoster } from '../../src/chat/roster.js';
 import type { CommandRunner } from '../../src/chat/runner-contract.js';
 import { ChatStore } from '../../src/chat/store.js';
@@ -14,7 +17,8 @@ import { WorkspaceRegistry } from '../../src/chat/workspace.js';
 import { loadModelRegistry } from '../../src/providers/registry.js';
 import { ScriptedProvider, type ProviderScript, type ScriptedTurn } from '../../src/providers/scripted.js';
 import type { ProviderEvent } from '../../src/providers/types.js';
-import { tempDir } from '../helpers.js';
+import { createApp } from '../../src/server/app.js';
+import { makeHarness, tempDir } from '../helpers.js';
 
 const models = loadModelRegistry('config');
 const roster = loadRoster('config/roster.json', models);
@@ -144,6 +148,24 @@ export function bench(t: TestContext, agent: ProviderScript | { cli: (input: Dri
   t.after(() => runtime.shutdown());
   const read = (file: string) => readFileSync(path.join(project, file), 'utf8');
   return { base, project, registry, workspaceId, store, runtime, read };
+}
+
+/** Puts the bench behind the real HTTP server and talks to it like the page does. */
+export async function serve(t: TestContext, fx: ReturnType<typeof bench>) {
+  const { config, orch, bus } = makeHarness(); const token = randomUUID();
+  let handler: ReturnType<typeof createApp>;
+  const server = createServer((req, res) => void handler(req, res));
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => { server.closeAllConnections(); server.close(); });
+  const { port } = server.address() as { port: number };
+  handler = createApp({ config: { ...config, port }, orchestrator: orch, bus, token, staticDir: path.join(fx.base, 'static'),
+    chatHttp: createChatHttp({ runtime: fx.runtime, registry: fx.registry, picker: new NativeDirectorySelector(fx.registry), bridgeToken: randomUUID(), port, dataRoot: fx.base }) });
+  return async <Result>(route: string, body?: unknown): Promise<Result> => {
+    const answer = await fetch(`http://127.0.0.1:${port}${route}`, body === undefined ? {}
+      : { method: 'POST', headers: { 'content-type': 'application/json', 'x-workbench-token': token }, body: JSON.stringify(body) });
+    assert.ok(answer.ok, `${route}: ${answer.status} ${answer.ok ? '' : await answer.text()}`);
+    return await answer.json() as Result;
+  };
 }
 
 export async function ask(fx: ReturnType<typeof bench>, team?: unknown): Promise<{ chat: ChatRecord; lead: AgentTask; answer?: string }> {
