@@ -1,4 +1,4 @@
-import { existsSync, lstatSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { lstatSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { gitText, openRepository, runGit, type GitRepository } from '../adapters/git.js';
 import { locatePlain, sensitivePath } from './private-paths.js';
@@ -96,11 +96,6 @@ function shownPath(git: GitRepository, name: string): string {
   return isSensitiveRelPath(relative) ? '' : relative;
 }
 
-function isInsideRoot(candidate: string, root: string): boolean {
-  const rel = path.relative(root, candidate);
-  return rel === '' || (!path.isAbsolute(rel) && rel !== '..' && !rel.startsWith(`..${path.sep}`));
-}
-
 /** 仓库可以带着自己的过滤程序（例如清理笔记本输出）；工作台不运行它们，差异里因此会多出内容。 */
 export function filterNotice(skipped: readonly string[]): string[] {
   return skipped.length ? [`这个仓库的设置要求用它自己指定的程序处理部分文件（${skipped.join('、')}）。工作台没有运行这些程序，相关文件可能显示为已修改。信任它们时，请把同样的设置写进你自己的全局 git 配置。`] : [];
@@ -169,8 +164,8 @@ export async function getGitStatus(registry: WorkspaceRegistry, workspaceId: str
     const deleted = (unstagedNum.get(name)?.deleted ?? 0) + (stagedNum.get(name)?.deleted ?? 0);
     if (status === '?' && added === 0) {
       try {
-        const full = path.resolve(ws.path, filePath);
-        if (isInsideRoot(full, ws.path) && existsSync(full) && statSync(full).isFile() && statSync(full).size <= MAX_READ_BYTES) {
+        const full = locatePlain(ws.path, filePath);
+        if (statSync(full).isFile() && statSync(full).size <= MAX_READ_BYTES) {
           const buf = readFileSync(full);
           if (!buf.includes(0)) added = buf.toString('utf8').split(/\r?\n/).length;
         }
@@ -202,6 +197,7 @@ function quoted(name: string): string {
 async function readDiff(git: GitRepository, cwd: string, against: readonly string[], filter = ''): Promise<DiffFile[]> {
   const raw = await gitText(git, ['-c', 'core.quotePath=false', 'diff', ...against, '--raw', '-z', '--patch', '--unified=3', '--no-color', '--src-prefix=a/', '--dst-prefix=b/', ...PAIRS], { cwd });
   const shown = new Map<string, Pick<DiffFile, 'path' | 'oldPath' | 'status'>>();
+  const hidden = new Set<string>();
   let at = 0;
   const field = () => {
     const from = at, end = raw.indexOf('\0', at);
@@ -214,11 +210,14 @@ async function readDiff(git: GitRepository, cwd: string, against: readonly strin
     const name = /[RC]/.test(letter) ? field() : oldName;
     const filePath = shownPath(git, name);
     const oldPath = shownPath(git, oldName);
-    if (!filePath || !oldPath || !`${filePath}/`.startsWith(filter && `${filter}/`)) continue;
-    shown.set(`${quoted(`a/${oldName}`)} ${quoted(`b/${name}`)}`, {
-      path: filePath, ...(oldPath !== filePath ? { oldPath } : {}), status: 'ADR'.includes(letter) ? letter : 'M',
-    });
+    const header = `${quoted(`a/${oldName}`)} ${quoted(`b/${name}`)}`;
+    if (!filePath || !oldPath) hidden.add(header);
+    else if (`${filePath}/`.startsWith(filter && `${filter}/`)) {
+      shown.set(header, { path: filePath, ...(oldPath !== filePath ? { oldPath } : {}), status: 'ADR'.includes(letter) ? letter : 'M' });
+    }
   }
+  // 名字里有 “ b/” 时，两次改名的头部可能一样；分不清是哪一个，就都不显示。
+  for (const header of hidden) shown.delete(header);
 
   const files: DiffFile[] = [];
   for (const chunk of raw.slice(at + 1).replaceAll('\r\n', '\n').split(/(?:^|\n)diff --git /).slice(1)) {
@@ -265,11 +264,11 @@ async function readDiff(git: GitRepository, cwd: string, against: readonly strin
 }
 
 function synthesizeUntrackedDiff(root: string, relPath: string): DiffFile | null {
-  if (isSensitiveRelPath(relPath)) return null;
-  const full = path.resolve(root, relPath);
-  if (!isInsideRoot(full, root) || !existsSync(full)) return null;
+  let full;
+  // 别名、私密文件，和经过文件夹链接才到得了的文件：都不读。
+  try { full = locatePlain(root, relPath); } catch { return null; }
   const info = lstatSync(full);
-  if (!info.isFile() || info.isSymbolicLink() || info.size > MAX_READ_BYTES) return null;
+  if (!info.isFile() || info.size > MAX_READ_BYTES) return null;
   const buf = readFileSync(full);
   if (buf.includes(0)) return null;
   const rawLines = buf.toString('utf8').replaceAll('\r\n', '\n').split('\n').slice(0, MAX_DIFF_LINES_PER_FILE);

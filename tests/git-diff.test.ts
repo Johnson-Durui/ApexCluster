@@ -6,7 +6,7 @@
  */
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs';
+import { appendFileSync, mkdirSync, symlinkSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
 import { resolveCommand } from '../src/adapters/process.js';
@@ -98,6 +98,25 @@ test('只打开仓库的一个子文件夹时，看不到它外面的文件，�
   assert.doesNotMatch(JSON.stringify([status, diff]), /outside/);
   assert.deepEqual(status.files.map(file => [file.path, file.added, file.deleted]).sort(), [['a b.txt', 1, 1], ['new.txt', 1, 0]]);
   assert.deepEqual(diff.files.map(file => file.path).sort(), ['a b.txt', 'new.txt']);
+});
+
+test('文件夹链接不能把工作区外面的文件带进差异；补丁头部有歧义时，两个文件都不显示', async () => {
+  const { repo, write, registry, open } = repository({ 'a.txt': 'one\n', '.env': `${LONG}KEY=hidden-1\n`, '.env b/n': `plain\n${LONG.replaceAll('line', 'row')}` });
+  git(repo, ['add', '-A']);
+  git(repo, ['commit', '-q', '-m', 'one']);
+  const outside = tempDir('git-diff-outside-');
+  writeFileSync(path.join(outside, 'config'), 'hidden-2\n');
+  symlinkSync(outside, path.join(repo, 'docs'), 'junction');
+  write('new.txt', 'new\n');
+  // 两次改名在补丁里的头部一模一样：a/.env b/n b/m
+  mkdirSync(path.join(repo, 'n b'));
+  git(repo, ['mv', '.env', 'n b/m']);
+  git(repo, ['mv', '.env b/n', 'm']);
+  for (const name of ['n b/m', 'm']) appendFileSync(path.join(repo, name), 'more\n');
+  const id = open();
+  const diff = await getGitDiff(registry, id);
+  assert.doesNotMatch(JSON.stringify([await getGitStatus(registry, id), diff]), /hidden/);
+  assert.deepEqual(diff.files.map(file => file.path).filter(name => !name.startsWith('docs')), ['new.txt']);
 });
 
 test('还没有提交的仓库，和名字里有引号、制表符的文件', async () => {
