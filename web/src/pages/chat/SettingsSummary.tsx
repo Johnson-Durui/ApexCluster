@@ -24,17 +24,18 @@ export default function SettingsSummary({ chat, capabilities, globalCapabilities
   return <section className="settings-summary" aria-label="设置摘要">
     {fixedDemo ? <p className="insp-demo-note"><Tag tone="mock">▷ 预设演示</Tag>预设演示会话：以下为本机真实全局配置</p> : null}
     {sceneProfile ? <div className="insp-sec">
-      <div className="insp-sec-title"><h3>场景自动路由</h3><small>{sceneProfile.profileId}</small></div>
+      <div className="insp-sec-title"><h3>任务类型</h3><small>按第一条消息判断</small></div>
       <div className="insp-team-card">
-        <div className="insp-team-lead"><b>{sceneProfile.displayName}</b><Tag tone="ok">{sceneProfile.scene}{sceneProfile.subtype ? ` · ${sceneProfile.subtype}` : ''}</Tag></div>
+        <div className="insp-team-lead"><b>{sceneProfile.displayName}</b><Tag>{sceneProfile.scene}{sceneProfile.subtype ? ` · ${sceneProfile.subtype}` : ''}</Tag></div>
+        {sceneProfile.teamNote ? <p className="muted">{sceneProfile.teamNote}</p> : null}
         {sceneProfile.recommendedSkills.length ? <small className="mono muted">推荐 Skill：{sceneProfile.recommendedSkills.join(', ')}</small> : null}
       </div>
     </div> : null}
     {fabelPlan ? <div className="insp-sec">
-      <div className="insp-sec-title"><h3>Fabel 编排计划</h3><small>{fabelPlan.steps.length} 个步骤</small></div>
+      <div className="insp-sec-title"><h3>分工计划</h3><small>{fabelPlan.steps.length} 个步骤</small></div>
       <div className="insp-team-card">
         <p className="muted">{fabelPlan.summary}</p>
-        <small className="mono muted">主控：{fabelPlan.lead.label} ({fabelPlan.lead.model})</small>
+        <small className="mono muted">主持：{fabelPlan.lead.label} ({fabelPlan.lead.model})</small>
       </div>
     </div> : null}
     {team ? <div className="insp-sec">
@@ -49,7 +50,7 @@ export default function SettingsSummary({ chat, capabilities, globalCapabilities
         <small className="mono muted">{team.lead.model} · {team.lead.provider} · {team.lead.effort}</small>
         <div className="insp-team-perms">
           <span>主 Agent 写入：{team.allowLeadWrite || team.lead.canWriteMain ? '已授权' : '仅协调'}</span>
-          <span>独立验收：{team.requireAcceptanceReview ? '必需' : '不强制'}</span>
+          <span>请别人检查：{team.requireAcceptanceReview ? '较大的改动会提醒送检' : '不提醒'}</span>
         </div>
         {team.members.length ? <ul className="insp-team-members">{team.members.map(member => <li key={member.seatId} data-seat={member.seatId} style={seatStyle(member.seatId)}>
           <span className="seat-dot" aria-hidden="true" />
@@ -63,13 +64,13 @@ export default function SettingsSummary({ chat, capabilities, globalCapabilities
         : <p className="muted">{exec ? `未配置执行后端 · ${exec.reason ?? '不可用'}` : '尚未取得执行沙箱状态；可在环境与连接中检查。'}</p>}
     </div>
     <div className="insp-sec">
-      <div className="insp-sec-title"><h3>本聊天席位</h3><small>以运行状态为准，不会静默替换型号</small></div>
+      <div className="insp-sec-title"><h3>本聊天的成员</h3><small>以运行状态为准，不会静默替换型号</small></div>
       {capabilities.length ? <ul className="insp-seat-list">{capabilities.map(seat => <li key={seat.role} data-seat={seat.role}>
         <span className="seat-dot" aria-hidden="true" />
         <span className="insp-seat-name"><b>{labels[seat.role] ?? seat.role}</b>{seat.model ? <code>{seat.model}{seat.effort ? ` · ${seat.effort}` : ''}</code> : null}</span>
         {seat.available ? <Status kind="ok">已连接</Status> : <Status kind="block">当前不可用</Status>}
         {!seat.available ? <small className="insp-seat-reason">{seat.reason ?? '能力未经验证'}</small> : null}
-      </li>)}</ul> : <p className="muted">{fixedDemo ? '预设演示不调用模型，没有席位能力记录。' : '本聊天尚未返回席位能力记录。'}</p>}
+      </li>)}</ul> : <p className="muted">{fixedDemo ? '预设演示不调用模型，没有成员状态。' : '本聊天还没有返回成员状态。'}</p>}
     </div>
     <div className="insp-sec">
       <div className="insp-sec-title"><h3>运行状态</h3><small>只读 · 只有“已就绪”表示当前可用</small></div>
