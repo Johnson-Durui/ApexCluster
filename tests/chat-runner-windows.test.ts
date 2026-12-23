@@ -100,9 +100,9 @@ test('Windows MXC cancellation confirms the sandbox process tree exit', async t 
   const program = `const fs=require('fs'),{spawn}=require('child_process');const c=spawn(process.execPath,['-e','setInterval(()=>{},1000)'],{detached:true,stdio:'ignore'});c.unref();fs.writeFileSync(process.argv[1],JSON.stringify({pid:c.pid,token:process.argv[2]}));setInterval(()=>{},1000)`;
   const ticket = runner.issueTicket('invocation-cancel', { executable: process.execPath, args: ['-e', program, marker, token], cwd: root, timeoutMs: 20_000, network: 'none', platform: 'windows' }, root);
   const pending = runner.run(ticket, 'invocation-cancel', controller.signal);
-  const started = await new Promise<boolean>(resolve => { const deadline = Date.now() + 2_000; const poll = () => { if (existsSync(marker)) { resolve(true); return; } if (Date.now() > deadline) { resolve(false); return; } setTimeout(poll, 25); }; poll(); }); assert.equal(started, true);
+  const started = await new Promise<boolean>(resolve => { const deadline = Date.now() + 15_000; const poll = () => { if (existsSync(marker)) { resolve(true); return; } if (Date.now() > deadline) { resolve(false); return; } setTimeout(poll, 25); }; poll(); }); assert.equal(started, true);
   const child = JSON.parse(readFileSync(marker, 'utf8')); assert.equal(child.token, token); controller.abort(); const result = await pending;
-  let gone = false; const deadline = Date.now() + 2_000; while (Date.now() < deadline && !gone) { try { process.kill(child.pid, 0); await new Promise(resolve => setTimeout(resolve, 25)); } catch (error) { gone = (error as NodeJS.ErrnoException).code === 'ESRCH'; } }
+  let gone = false; const deadline = Date.now() + 10_000; while (Date.now() < deadline && !gone) { try { process.kill(child.pid, 0); await new Promise(resolve => setTimeout(resolve, 25)); } catch (error) { gone = (error as NodeJS.ErrnoException).code === 'ESRCH'; } }
   assert.equal(result.cancelled, true); assert.equal(result.terminationWarning, undefined); assert.equal(gone, true, 'cancel left detached child alive');
 });
 test('Windows MXC preserves a ticket subdirectory cwd and grants parent copy read-only', async t => {

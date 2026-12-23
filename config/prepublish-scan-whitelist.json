@@ -472,5 +472,59 @@
     "rule": "local.windows-user-path",
     "lineSha256": "70361e41cb01659e4079f2daf079e72c4f924cf8a853a3e014430018add4ab97",
     "reason": "Redaction logic recognizes and replaces Windows user-profile paths."
+  },
+  {
+    "path": "receipt/test/counts.test.mjs",
+    "rule": "personal.email",
+    "lineSha256": "cc224903ad751402a91d668a577c5cd36b27649982dd8b1368b22b83b674e2ce",
+    "reason": "An address under the reserved name example.invalid, which nobody can own; it signs commits in a throw-away repository."
+  },
+  {
+    "path": "receipt/test/lab.mjs",
+    "rule": "personal.email",
+    "lineSha256": "505035299b54c27b7fac055570c0eb2f8b38a396df6f6058cba4b844af71ebfc",
+    "reason": "An address under the reserved name example.invalid, which nobody can own; it signs commits in a throw-away repository."
+  },
+  {
+    "path": "scripts/demo.ts",
+    "rule": "personal.email",
+    "lineSha256": "8c1df63e282dd6a768c827ce38fd083647ed1fe2de94d50b69190acfb75d105c",
+    "reason": "An address under the reserved name example.invalid, which nobody can own; it signs commits in a throw-away repository."
+  },
+  {
+    "path": "tests/receipt-desk.test.ts",
+    "rule": "personal.email",
+    "lineSha256": "5deae8c9e6370aecca025698666b52ff10d903ff7d528ca8c3e3ed803ffaa947",
+    "reason": "An address under the reserved name example.invalid, which nobody can own; it signs commits in a throw-away repository."
+  },
+  {
+    "path": "receipt/test/run.test.mjs",
+    "rule": "personal.email",
+    "lineSha256": "267327a9e80a75dc423bf70ad118f14f2340206cf4312c9a2988abd8a91b9b68",
+    "reason": "An invented database address under example.invalid; the test proves that a check never sees it."
+  },
+  {
+    "path": "receipt/test/run.test.mjs",
+    "rule": "secret.api-key",
+    "lineSha256": "267327a9e80a75dc423bf70ad118f14f2340206cf4312c9a2988abd8a91b9b68",
+    "reason": "An invented key; the test proves that a check never sees it."
+  },
+  {
+    "path": "tests/chat-tool-errors.test.ts",
+    "rule": "local.windows-user-path",
+    "lineSha256": "44a2c7fc2178c6d2d617bede15b8f2195b3dd00bd14295c47e8960bb27bd821f",
+    "reason": "An invented user folder; the test proves that such paths are taken out of messages."
+  },
+  {
+    "path": "tests/chat-tool-errors.test.ts",
+    "rule": "local.posix-user-path",
+    "lineSha256": "f78b562622850e1335cf44879f01f034110a95af331da9de3ef5de3df4505855",
+    "reason": "An invented user folder; the test proves that such paths are taken out of messages."
+  },
+  {
+    "path": "tests/chat-tool-errors.test.ts",
+    "rule": "local.windows-user-path",
+    "lineSha256": "e50aaf609b22a0deb40c133767b7ad606dc16b1d934a6d83d2cfba42936722eb",
+    "reason": "An invented user folder; the test proves that such paths are taken out of messages."
   }
 ]

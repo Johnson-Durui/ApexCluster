@@ -731,11 +731,13 @@ test('Codex preflight cancellation closes discovery promptly without starting is
   const i = input(tmp); i.signal = controller.signal;
   const started = Date.now(); const invocation = fakeCodex(tmp).invoke(i);
   const launches = path.join(tmp, 'fake-codex-launches.jsonl');
-  while (!existsSync(launches) && Date.now() - started < 2_000) await new Promise(resolve => setTimeout(resolve, 10));
+  // How long the fake program takes to start says nothing about the driver; only the time after the abort counts.
+  while (!existsSync(launches) && Date.now() - started < 20_000) await new Promise(resolve => setTimeout(resolve, 10));
+  const aborted = Date.now();
   controller.abort();
   const answer = await invocation;
   assert.equal(answer.finishReason, answer.exitConfirmed ? 'cancelled' : 'exit_unknown');
-  assert.ok(Date.now() - started < 5_000);
+  assert.ok(Date.now() - aborted < 5_000);
   assert.deepEqual(readFileSync(launches, 'utf8').trim().split('\n').map(line => JSON.parse(line).phase), ['discovery']);
 });
 
