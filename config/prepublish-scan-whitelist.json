@@ -368,13 +368,13 @@
   {
     "path": "receipt/test/run.test.mjs",
     "rule": "personal.email",
-    "lineSha256": "267327a9e80a75dc423bf70ad118f14f2340206cf4312c9a2988abd8a91b9b68",
+    "lineSha256": "4c5c0fc5647f7cb8d79fa4ebf29eea4e263e78ac5f182da5a978c153b1af4f99",
     "reason": "An invented database address under example.invalid; the test proves that a check never sees it."
   },
   {
     "path": "receipt/test/run.test.mjs",
     "rule": "secret.api-key",
-    "lineSha256": "267327a9e80a75dc423bf70ad118f14f2340206cf4312c9a2988abd8a91b9b68",
+    "lineSha256": "4c5c0fc5647f7cb8d79fa4ebf29eea4e263e78ac5f182da5a978c153b1af4f99",
     "reason": "An invented key; the test proves that a check never sees it."
   },
   {
