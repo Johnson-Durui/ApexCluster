@@ -163,7 +163,6 @@
 .who-note{margin:0;padding:6px 9px;border-radius:var(--r2);background:var(--wait-bg);color:var(--wait);font-size:var(--fs-ui);line-height:1.5}
 .who-own{margin:4px 0 6px}
 /* the editor brings its own heading and switch; here the choice above has already said both */
-.who-own>.collab-head,.who-own>.collab-mode-switch{display:none}
 .who-members{display:grid;gap:8px;margin-top:8px;padding-top:12px;border-top:1px solid var(--line)}
 
 /* foot */

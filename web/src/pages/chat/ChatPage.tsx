@@ -475,7 +475,7 @@ function ChatSession({ route, handoff }: { route: Route; handoff: { current: str
                 input={send.input}
                 onInput={send.setInput}
                 onSubmit={() => void send.send()}
-                fresh={!chat}
+                fresh={!started}
                 fixedDemo={fixedDemo}
                 scripted={scripted}
                 demoInput={demoInput}
@@ -520,7 +520,7 @@ function ChatSession({ route, handoff }: { route: Route; handoff: { current: str
                 }
                 project={
                   <ProjectControl
-                    chat={chat}
+                    chat={started}
                     unavailable={!fresh && !chat ? (loadError ? 'failed' : 'loading') : false}
                     workspaces={grants.workspaces}
                     selected={grants.selected}
@@ -535,9 +535,9 @@ function ChatSession({ route, handoff }: { route: Route; handoff: { current: str
                 }
                 who={
                   <WhoWorks
-                    fresh={!chat}
+                    fresh={!started}
                     fixedDemo={fixedDemo}
-                    chat={chat}
+                    chat={started}
                     capabilities={capabilities}
                     model={model}
                     target={send.smartTarget}

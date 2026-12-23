@@ -507,7 +507,7 @@ class RoomDeskDriver implements ChatDriver {
     yield this.pause(200, 400);
     end(chat, R, inv, { used: 97600, output: 2900, finishReason: 'stop' });
     emitMessage(chat, appendMessage(chat, { role: 'assistant', text: summary, turnId: R.turnId, taskId: R.id }), { task: R, invocation: inv });
-    complete(chat, R, summary);
+    complete(chat, R, summary, undefined, 'astra');
     this.openGate(R, 'A');
     yield { wait: 'gate-A' };
 
@@ -671,7 +671,7 @@ class RoomDeskDriver implements ChatDriver {
     yield this.pause(200, 400);
     end(chat, L, inv, { used: 92100, output: 3400, finishReason: 'stop' });
     emitMessage(chat, appendMessage(chat, { role: 'assistant', text: delivery, turnId: L.turnId, taskId: L.id }), { task: L, invocation: inv });
-    complete(chat, L, delivery);
+    complete(chat, L, delivery, undefined, 'astra');
     this.openGate(L, 'B');
     yield { wait: 'gate-B' };
   }

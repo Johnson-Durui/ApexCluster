@@ -7,7 +7,7 @@ import type { ApiChatConfiguration, ChatRecord, ChatTeamConfiguration, DriverCap
 import { useI18n } from '../../../lib/i18n';
 import type { Observatory } from '../observatoryModel';
 import { PipelineComposerControls } from '../pipeline/PipelineComposerControls';
-import { CollabPanel } from './CollabPopover';
+import { CollabPanel, CustomTeamEditor, SeatChanges } from './CollabPopover';
 import { botDisplayName, type SmartRouteTarget } from './SmartRouteControls';
 import { enterCustomTeamMode, selectLeadModel, shortAgentLabel, type TeamDraft, type TeamValidationResult } from './teamConfig';
 
@@ -80,6 +80,7 @@ export function WhoPanel(props: WhoWorksProps) {
     <h2>{fresh ? t('谁来做', 'Who works on it') : t('这一句谁来答', 'Who answers this message')}</h2>
     <div role="radiogroup" aria-label={t('谁来做', 'Who works on it')}>
       {Choice({ value: 'auto', title: t('自动选', 'Choose for me'), children: t('按内容挑人。改动大一点，会再请一个没写过它的来检查。', 'Picked by what you ask. Larger changes are also looked at by one that did not write them.') })}
+      {fresh && way === 'auto' ? <SeatChanges changes={teamConfiguration?.defaultRoster.changes} /> : null}
       {Choice({ value: 'one', title: t('指定一个', 'One model'), children: t('只有它来做，没有别人检查。', 'It works alone, nobody else looks at the result.') })}
       {way === 'one' ? <select className="who-one" aria-label={t('选一个模型', 'Choose a model')} disabled={disabled} value={isBot(target) ? target : teamDraft.leadModel} onChange={event => alone(event.target.value)}>
         {models.map(item => <option key={item.id} value={item.id} disabled={!item.available}>{shortAgentLabel(item.label)}{item.available ? '' : ` · ${item.reason ?? t('不可用', 'not available')}`}</option>)}
@@ -92,7 +93,7 @@ export function WhoPanel(props: WhoWorksProps) {
       {Choice({ group: 'who-how', value: 'steps', title: t('一步一步来', 'Step by step'), children: t('方案、你同意、改代码、另一家检查、你收货。', 'Plan, your yes, the change, a check by another vendor, your acceptance.') })}
       {way === 'steps' ? <PipelineComposerControls configuration={props.configuration} preset={props.preset} auto={props.auto} disabled={disabled} workspaceGranted={props.workspaceGranted} onPreset={props.onPreset} onAuto={props.onAuto} /> : null}
       {Choice({ group: 'who-how', value: 'own', title: t('自己挑人', 'Pick them yourself'), children: t('谁带头、谁写、谁检查，都由你定。', 'You decide who leads, who writes and who checks.') })}
-      {way === 'own' ? <div className="who-own"><CollabPanel {...props} demo={false} chat={null} runMode="normal" /></div> : null}
+      {way === 'own' ? <div className="who-own"><CustomTeamEditor teamConfiguration={teamConfiguration} teamDraft={teamDraft} onTeamDraft={onTeamDraft} teamValidation={props.teamValidation} disabled={disabled} /></div> : null}
     </div> : null}
     {chat ? <div className="who-members"><CollabPanel {...props} demo={false} /></div> : null}
   </div>;

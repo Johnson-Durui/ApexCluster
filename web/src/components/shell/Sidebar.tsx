@@ -8,7 +8,7 @@ import { useI18n } from '../../lib/i18n';
 import { useTheme } from '../../lib/theme';
 import { getGitStatus, type GitStatusResponse } from '../../lib/v2-api';
 import type { RunSummary } from '../../lib/types';
-import { chatStatusKind, chatStatusLabel, parseChatHash } from '../../pages/chat/chatNavigation';
+import { chatListState, parseChatHash } from '../../pages/chat/chatNavigation';
 import { dispatchOpenFolderPicker, onChatPage } from '../../pages/chat/surfaces/types';
 import { dispatchApexEvent, OPEN_PALETTE_EVENT } from '../palette/CommandPalette';
 import { BrandMark, Icon, Modal, Status, Tag, type IconName } from '../ui';
@@ -58,7 +58,7 @@ export function SidebarNav({ route, counts }: { route: string; counts: Partial<R
 
 export function filterChats(chats: ChatSummary[], query: string): ChatSummary[] {
   const needle = query.trim().toLowerCase();
-  return chats.filter(chat => !needle || `${chat.title} ${chat.id} ${chatStatusLabel(chat.status)}`.toLowerCase().includes(needle)).slice(0, CHAT_LIMIT);
+  return chats.filter(chat => !needle || `${chat.title} ${chat.id} ${chatListState(chat).label}`.toLowerCase().includes(needle)).slice(0, CHAT_LIMIT);
 }
 
 function workspaceShortName(ws: WorkspaceGrant): string {
@@ -77,11 +77,11 @@ export function ChatList({ chats, route, query, loading, error, onRetry, onNavig
   const showLoading = loading && !chats.length && !error;
   const empty = !visible.length && !error && !showLoading && (!loading || !!query.trim());
   return <div className="side-chats">
-    {visible.length ? <ul>{visible.map(chat => <li key={chat.id}>
-      <a href={`#/?chat=${encodeURIComponent(chat.id)}`} aria-current={chat.id === current ? 'page' : undefined} title={chat.title} onClick={onNavigate}>
+    {visible.length ? <ul>{visible.map(chat => ({ chat, state: chatListState(chat, locale) })).map(({ chat, state }) => <li key={chat.id}>
+      <a href={`#/?chat=${encodeURIComponent(chat.id)}`} aria-current={chat.id === current ? 'page' : undefined} title={state.reason ? `${chat.title}\n${state.reason}` : chat.title} onClick={onNavigate}>
         <b>{chat.title}</b>
         <span className="side-chat-meta">
-          <Status kind={chatStatusKind(chat.status)}>{chatStatusLabel(chat.status, locale)}</Status>
+          <Status kind={state.kind} className={state.className}>{state.label}</Status>
           {isFixedDemoId(chat.id) ? <Tag tone="mock">{t('▷ 演示', '▷ example')}</Tag> : null}
         </span>
       </a>

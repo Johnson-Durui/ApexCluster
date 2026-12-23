@@ -95,6 +95,7 @@ function probe(req: MockRequest): Response {
 export function install(): void {
   route('GET', '/api/session', () => json({ token: 'demo-token' }));
   route('GET', '/api/config', () => json(appConfig()));
+  route('GET', '/api/health', () => json({ ok: true, mode: 'local' }));
 
   route('GET', '/api/chat-capabilities', () => json(capabilities()));
   route('GET', '/api/chat-settings', () => json(clone(settings)));

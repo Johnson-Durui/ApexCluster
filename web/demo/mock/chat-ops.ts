@@ -218,11 +218,12 @@ export function end(chat: DemoChat, task: ServerTask, invocation: ServerInvocati
   chat.emit('invocation_ended', invocation, { task, invocation });
 }
 
-/** DONE(t): the task completes with its result (≤ 2000 characters). */
-export function complete(chat: DemoChat, task: ServerTask, result: string, disposition?: ServerTask['disposition']): void {
+/** DONE(t): the task completes with its result (≤ 2000 characters). checkedBy: the seat that checked a whole turn. */
+export function complete(chat: DemoChat, task: ServerTask, result: string, disposition?: ServerTask['disposition'], checkedBy?: string): void {
   taskUpdate(chat, task, {
     status: 'completed', result: result.slice(0, 2000), resultRef: `blobs/result-${task.id}-${task.segment}.txt`,
     ...(disposition ? { disposition } : {}),
+    ...(checkedBy ? { acceptance: { state: 'accepted', by: checkedBy } } : {}),
   });
 }
 
