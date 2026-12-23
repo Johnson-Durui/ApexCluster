@@ -15,7 +15,7 @@ const LAST = 64 * 1024;
 const SECRET_NAME = /api.?key|access.?key|private.?key|secret|token|passw|passphrase|credential|cookie|authorization|^ssh_auth_sock$|(^|_)(auth|pat|pwd|dsn)$/i;
 const SECRET_VALUE = /:\/\/[^\s/:@]*:[^\s/@]+@|^(sk-|sk_|gh[pousr]_|github_pat_|glpat-|xox[abeprs]-|AKIA|AIza|eyJ[\w-]+\.eyJ)/;
 /** Left by whatever started us (npx, npm, a test runner, a shell). A check must start as if from a fresh terminal. */
-const LEFTOVER = /^(npm_(lifecycle|package)_.*|npm_(command|execpath|node_execpath)|npm_config_(local_prefix|yes|call|package|user_agent|noproxy|node_gyp|init_module)|init_cwd|pwd|oldpwd|color|force_color|clicolor_force|node_test_context|node_v8_coverage|vitest.*|jest_worker_id|pytest_current_test)$/i;
+const LEFTOVER = /^(npm_(lifecycle|package)_.*|npm_(command|execpath|node_execpath)|npm_config_(local_prefix|yes|call|package|user_agent|noproxy|node_gyp|init_module)|init_cwd|pwd|oldpwd|color|force_color|clicolor_force|node_test_context|node_v8_coverage|vitest.*|jest_worker_id|pytest_current_test|psmodulepath)$/i;
 
 /**
  * What a check gets from the environment: the names by which a system, a language and its tools find their folders.
@@ -23,7 +23,7 @@ const LEFTOVER = /^(npm_(lifecycle|package)_.*|npm_(command|execpath|node_execpa
  */
 const ORDINARY = new RegExp(`^(${[
   'path|pathext|home|homedrive|homepath|userprofile|user|username|logname|shell|lang|language|lc_\\w+|tz|term|te?mp|tmpdir|display|wayland_display|xdg_\\w+|ld_library_path|dyld_\\w+',
-  'systemroot|systemdrive|windir|comspec|os|(common)?program(files|data|w6432)(\\(x86\\)|\\(arm\\))?|(local)?appdata|public|allusersprofile|computername|number_of_processors|processor_\\w+|psmodulepath|msystem|sessionname',
+  'systemroot|systemdrive|windir|comspec|os|(common)?program(files|data|w6432)(\\(x86\\)|\\(arm\\))?|(local)?appdata|public|allusersprofile|computername|number_of_processors|processor_\\w+|msystem|sessionname',
   'ci|github_actions|runner_\\w+|agent_toolsdirectory|(https?|all|no|ftp)_proxy|ssl_cert_(file|dir)|requests_ca_bundle|curl_ca_bundle|source_date_epoch',
   '(node|npm_config|nvm|fnm|volta|corepack|pnpm|yarn|bun|deno|python|pip|pipx|uv|poetry|pyenv|conda|cargo|rust|rustup|java|jdk|gradle|maven|m2|kotlin|android|dotnet|nuget|gem|rbenv|bundle|ruby|php|composer|asdf|mise|cmake|pkg_config|ccache|sccache|playwright|puppeteer|chrome|cypress|git_ssl)_\\w+',
   'go[a-z0-9]+|pythonpath|pythonhome|virtual_env|cc|cxx|c(xx|pp)?flags|ldflags|include|lib|libpath|makeflags|sdkroot|developer_dir|vs\\d+comntools|vc\\w*dir|windowssdk\\w*',

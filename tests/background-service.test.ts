@@ -23,14 +23,25 @@ interface ProcessResult {
   stderr: string;
 }
 
+function windowsPowerShell(): string {
+  return path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+}
+
+function windowsPowerShellEnv(): NodeJS.ProcessEnv {
+  return {
+    ...process.env,
+    PSModulePath: path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'Modules'),
+  };
+}
+
 function runBackground(script: string, nodePath: string, cwd: string): Promise<ProcessResult> {
   return new Promise((resolve, reject) => {
     execFile(
-      'powershell.exe',
+      windowsPowerShell(),
       backgroundArgs(script, nodePath),
-      { cwd, encoding: 'utf8', timeout: 45_000, windowsHide: true },
+      { cwd, encoding: 'utf8', env: windowsPowerShellEnv(), timeout: 45_000, windowsHide: true },
       (error, stdout, stderr) => {
-        if (error && !('code' in error)) return reject(error);
+        if (error && typeof error.code !== 'number') return reject(error);
         resolve({
           code: error && typeof error.code === 'number' ? error.code : 0,
           stdout,
@@ -75,9 +86,9 @@ function alive(pid: number): boolean {
 function processStartTicks(pid: number): Promise<string> {
   return new Promise((resolve, reject) => {
     execFile(
-      'powershell.exe',
+      windowsPowerShell(),
       ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', `(Get-Process -Id ${pid}).StartTime.ToUniversalTime().Ticks.ToString()`],
-      { encoding: 'utf8', timeout: 30_000, windowsHide: true },
+      { encoding: 'utf8', env: windowsPowerShellEnv(), timeout: 30_000, windowsHide: true },
       (error, stdout) => error ? reject(error) : resolve(stdout.trim()),
     );
   });
@@ -254,8 +265,9 @@ test('Windows：接管健康的本机服务，原进程退出后才启动新服�
   // .NET ticks 超过 JS 安全整数范围，凭据按字符串保存，避免 JSON 往返损失精度。
   writeFileSync(adoptionFile, `{"ServerPid":${health.pid},"ServerStartedAtTicks":"${ticks}"}`, 'utf8');
 
-  const wrapper = spawn('powershell.exe', backgroundArgs(fixture.script, process.execPath), {
+  const wrapper = spawn(windowsPowerShell(), backgroundArgs(fixture.script, process.execPath), {
     cwd: fixture.root,
+    env: windowsPowerShellEnv(),
     windowsHide: true,
     stdio: ['ignore', 'pipe', 'pipe'],
   });

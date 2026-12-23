@@ -91,7 +91,7 @@ function Test-DockerAvailable {
 function Probe-BotHealth {
   param([int]$Port)
   try {
-    return Invoke-RestMethod -Uri "http://127.0.0.1:$Port/health" -Method Get -TimeoutSec 2
+    return Invoke-RestMethod -Uri "http://127.0.0.1:$Port/health" -Method Get -UseBasicParsing -TimeoutSec 2
   } catch {
     return $null
   }

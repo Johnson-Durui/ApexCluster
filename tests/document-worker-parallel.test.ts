@@ -8,7 +8,8 @@ import test from 'node:test';
 const root = path.resolve(import.meta.dirname, '..');
 const read = (relative: string) => readFileSync(path.join(root, relative), 'utf8');
 // The shipped 启动文档服务.cmd runs this script with Windows PowerShell 5.1, which every Windows install has.
-const powershell = process.env.DMW_TEST_POWERSHELL ?? 'powershell.exe';
+const powershell = process.env.DMW_TEST_POWERSHELL ?? path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+const psModulePath = path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'Modules');
 
 test('document worker compose supports an isolated host port without changing container ports', () => {
   const compose = read('compose.yaml');
@@ -52,7 +53,7 @@ test('document worker launcher passes isolated compose identity and restores its
     writeFileSync(path.join(bin, 'docker.cmd'), '@echo args=%*>>"%DOCUMENT_WORKER_TEST_LOG%"\r\n@echo port=%DOCUMENT_WORKER_PORT%>>"%DOCUMENT_WORKER_TEST_LOG%"\r\n@echo url=%DOCUMENT_WORKER_URL%>>"%DOCUMENT_WORKER_TEST_LOG%"\r\n@exit /b 0\r\n');
     const script = path.join(app, 'scripts/document-worker.ps1').replaceAll("'", "''");
     const command = `$env:DOCUMENT_WORKER_PORT='sentinel-port'; $env:DOCUMENT_WORKER_URL='sentinel-url'; & '${script}' -Action build; & '${script}' -Action build -Port 18781; Write-Output "restored=$($env:DOCUMENT_WORKER_PORT),$($env:DOCUMENT_WORKER_URL)"`;
-    const result = spawnSync(powershell, ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', command], { encoding: 'utf8', env: { ...process.env, PATH: `${bin};${process.env.PATH}`, DOCUMENT_WORKER_TEST_LOG: log } });
+    const result = spawnSync(powershell, ['-NoLogo', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', command], { encoding: 'utf8', env: { ...process.env, PSModulePath: psModulePath, PATH: `${bin};${process.env.PATH}`, DOCUMENT_WORKER_TEST_LOG: log } });
     assert.equal(result.status, 0, result.stderr);
     assert.match(result.stdout, /restored=sentinel-port,sentinel-url/);
     const calls = readFileSync(log, 'utf8');
@@ -61,7 +62,7 @@ test('document worker launcher passes isolated compose identity and restores its
     assert.match(calls, /url=http:\/\/127\.0\.0\.1:28781\/v1\/jobs/);
     assert.match(calls, /compose -p dual-model-workbench .* build document-worker/);
     writeFileSync(path.join(data, 'config/chat-services.json'), JSON.stringify({ documentWorker: { url: 'http://user:pass@localhost:28781/path?query=1#fragment' } }));
-    const rejected = spawnSync(powershell, ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', path.join(app, 'scripts/document-worker.ps1'), '-Action', 'build'], { encoding: 'utf8', env: { ...process.env, PATH: `${bin};${process.env.PATH}`, DOCUMENT_WORKER_TEST_LOG: log } });
+    const rejected = spawnSync(powershell, ['-NoLogo', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', path.join(app, 'scripts/document-worker.ps1'), '-Action', 'build'], { encoding: 'utf8', env: { ...process.env, PSModulePath: psModulePath, PATH: `${bin};${process.env.PATH}`, DOCUMENT_WORKER_TEST_LOG: log } });
     assert.notEqual(rejected.status, 0);
     assert.match(`${rejected.stdout}\n${rejected.stderr}`, /local HTTP root URL without credentials, path, query, or fragment/);
     assert.equal(readFileSync(log, 'utf8'), calls, 'invalid URL reached Docker');

@@ -33,9 +33,11 @@ test('stop 不碰编号相同的别的程序；自己启动的那个照常结束
     const [out, err] = ['out.txt', 'err.txt'].map(name => path.join(root, name)) as [string, string];
     const files = [openSync(out, 'w'), openSync(err, 'w')] as const;
     const [shell, ...args] = windows
-      ? ['powershell.exe', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', path.join(root, 'scripts', 'deploy-bots.ps1')]
+      ? [path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe'), '-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', path.join(root, 'scripts', 'deploy-bots.ps1')]
       : ['bash', path.join(root, 'scripts', 'deploy-bots.sh')];
-    const { status } = spawnSync(shell!, [...args, 'grokbot', action, '--mode', 'local'], { env: { ...process.env, GROKBOT_PORT: port }, stdio: ['ignore', ...files], windowsHide: true });
+    const env: NodeJS.ProcessEnv = { ...process.env, GROKBOT_PORT: port };
+    if (windows) env.PSModulePath = path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'Modules');
+    const { status } = spawnSync(shell!, [...args, 'grokbot', action, '--mode', 'local'], { env, stdio: ['ignore', ...files], windowsHide: true });
     files.forEach(file => closeSync(file));
     const said = readFileSync(err, 'utf8');
     assert.equal(status, 0, said);

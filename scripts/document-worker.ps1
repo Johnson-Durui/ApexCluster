@@ -64,7 +64,7 @@ try {
     'build' { & $DockerCli compose -p $ComposeProject -f $ComposeFile build document-worker }
     'up' { & $DockerCli compose -p $ComposeProject -f $ComposeFile up -d --build document-worker-gateway }
     'down' { & $DockerCli compose -p $ComposeProject -f $ComposeFile down --remove-orphans }
-    'health' { Invoke-RestMethod -Uri "$BaseUrl/health" -TimeoutSec 5 | ConvertTo-Json -Depth 6 }
+    'health' { Invoke-RestMethod -Uri "$BaseUrl/health" -UseBasicParsing -TimeoutSec 5 | ConvertTo-Json -Depth 6 }
     'smoke' {
       $Python = Get-Command python -ErrorAction SilentlyContinue
       if ($Python) {

@@ -180,7 +180,7 @@ test('a link that leaves the repository is named: what is behind it is not in th
 test('a folder that changes while it is being frozen gives no receipt', { timeout: 60_000 }, async t => {
   const repo = lab(t, { ...OK, 'busy.txt': '0\n' });
   // Windows refuses to write a file while git reads it. That must not end the writer, or the folder is quiet after all.
-  repo.write({ 'churn.mjs': "import { writeFileSync, writeSync } from 'node:fs';\nwriteSync(1, 'on\\n');\nfor (let n = 0; ; ) { try { writeFileSync('busy.txt', `${++n}\\n`); } catch {} }\n" });
+  repo.write({ 'churn.mjs': "import { appendFileSync, writeSync } from 'node:fs';\nappendFileSync('busy.txt', 'x');\nwriteSync(1, 'on\\n');\nfor (;;) {\n  try { appendFileSync('busy.txt', 'x'); } catch {}\n  const until = process.hrtime.bigint() + 150_000n;\n  while (process.hrtime.bigint() < until);\n}\n" });
   repo.commit();
   const churn = spawn(NODE, ['churn.mjs'], { cwd: repo.dir, stdio: ['ignore', 'pipe', 'ignore'] });
   await new Promise(resolve => churn.stdout.once('data', resolve));
