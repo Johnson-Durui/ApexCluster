@@ -20,7 +20,7 @@ export async function claimDataFolder(dataDir: string, address: string): Promise
   const id = `apexcluster-${createHash('sha256').update(folder).digest('hex').slice(0, 16)}`;
   const name = WINDOWS ? `\\\\.\\pipe\\${id}` : path.join(tmpdir(), `${id}.sock`);
   for (let attempt = 1; ; attempt++) {
-    const claim = createServer(socket => { socket.on('error', () => undefined).end(address); });
+    const claim = createServer(socket => { socket.on('error', () => undefined).unref().end(address); });
     const problem = await new Promise<string | null>(resolve => {
       claim.once('error', (error: NodeJS.ErrnoException) => resolve(error.code ?? error.message)).listen(name, () => resolve(null));
     });
@@ -33,7 +33,7 @@ export async function claimDataFolder(dataDir: string, address: string): Promise
       // 地址相同，就是同一个工作台启动了两次，不必教人怎样另开一个。
       throw new ConfigError(other === address ? running : `${running}\n两个工作台不能共用一个数据文件夹（${folder}）。想同时开两个，请在这一个的 config/workbench.config.json 里写上另外的 "dataDir"。`);
     }
-    // 没有人接听。Linux 和 macOS 上，崩溃的进程会留下一个空的套接字文件。
+    // 没有人接听。Linux 和 macOS 上，崩溃的进程会留下一个空的套接字文件。（两个工作台恰好在同一瞬间清掉它，仍会都以为自己是第一个；为这几毫秒再加一把锁不值得。）
     if (!WINDOWS) rmSync(name, { force: true });
   }
 }
