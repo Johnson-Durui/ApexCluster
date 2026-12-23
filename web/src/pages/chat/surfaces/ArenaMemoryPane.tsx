@@ -1,45 +1,16 @@
-// 6-Lab Arena, Shared Cross-Lab Markdown Memory (SOUL.md & MEMORY.md), and Session Vault Search.
-import { useCallback, useEffect, useMemo, useState, type CSSProperties } from 'react';
-import { Icon, Tag } from '../../../components/ui';
+// The pane "more": what the models of this chat wrote, side by side; notes that every model gets; search in earlier chats.
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { MarkdownRich } from '../../../components/markdown/MarkdownRich';
+import { Icon, Status, Tag } from '../../../components/ui';
 import type { ChatRecord, ChatStream, DriverCapability } from '../../../lib/chat-api';
 import { useI18n } from '../../../lib/i18n';
 import * as v2Api from '../../../lib/v2-api';
+import { chatStatusKind, chatStatusLabel } from '../chatNavigation';
 import { seatLabel, seatStyle } from '../thread/seats';
 import { dispatchInjectPrompt, dispatchOpenQuickSetup } from './types';
 
-export type ArenaSubTab = 'matrix' | 'memory' | 'vault';
-
-const DEFAULT_SIX_LABS: ReadonlyArray<{
-  id: string;
-  name: string;
-  provider: string;
-  accent: string;
-  seatKeys: string[];
-}> = [
-  { id: 'anthropic', name: 'Anthropic · Claude', provider: 'anthropic', accent: 'var(--lab-anthropic, var(--s-claude))', seatKeys: ['claude', 'opus'] },
-  { id: 'openai', name: 'OpenAI · Astra / Sol', provider: 'openai', accent: 'var(--lab-openai, var(--s-astra))', seatKeys: ['astra', 'sol'] },
-  { id: 'google', name: 'Google · Gemini', provider: 'google', accent: 'var(--lab-google, var(--s-carbon))', seatKeys: ['carbon', 'hydrogen'] },
-  { id: 'xai', name: 'xAI · Grok / GrokBot', provider: 'xai', accent: 'var(--lab-xai, var(--s-grok))', seatKeys: ['grok', 'grokbot'] },
-  { id: 'deepseek', name: 'DeepSeek', provider: 'deepseek', accent: 'var(--lab-deepseek, var(--s-deepseek))', seatKeys: ['deepseek'] },
-  { id: 'meta', name: 'Meta · Muse', provider: 'meta', accent: 'var(--lab-meta, var(--s-mini))', seatKeys: ['muse', 'mini'] },
-];
-
-function labAccent(idOrProvider: string): string {
-  const key = idOrProvider.toLowerCase();
-  if (key.includes('anthropic') || key.includes('claude')) return 'var(--lab-anthropic, var(--s-claude))';
-  if (key.includes('openai') || key.includes('gpt') || key.includes('astra')) return 'var(--lab-openai, var(--s-astra))';
-  if (key.includes('google') || key.includes('gemini')) return 'var(--lab-google, var(--s-carbon))';
-  if (key.includes('xai') || key.includes('grok')) return 'var(--lab-xai, var(--s-grok))';
-  if (key.includes('deepseek')) return 'var(--lab-deepseek, var(--s-deepseek))';
-  if (key.includes('meta') || key.includes('muse')) return 'var(--lab-meta, var(--s-mini))';
-  return 'var(--accent, var(--ink))';
-}
-
-function modelCountOf(models: string[] | number | undefined): number {
-  if (Array.isArray(models)) return models.length;
-  return typeof models === 'number' && Number.isFinite(models) ? models : 0;
-}
+export type ArenaSubTab = 'side' | 'notes' | 'search';
+type Found = v2Api.VaultSearchResultItem;
 
 export interface ArenaMemoryPaneProps {
   workspaceId?: string;
@@ -51,561 +22,135 @@ export interface ArenaMemoryPaneProps {
   disableLiveFetch?: boolean;
 }
 
-export function ArenaMemoryPane({
-  workspaceId,
-  workspaceName,
-  chat,
-  streams,
-  capabilities,
-  onLabsSummary,
-  disableLiveFetch = false,
-}: ArenaMemoryPaneProps) {
+/** The last words of every model that worked in this chat. */
+export function sideBySide(chat: ChatRecord | null, streams: ChatStream[]) {
+  const cards = new Map<string, { role: string; goal: string; status: string; text: string }>();
+  for (const task of chat?.tasks ?? []) {
+    const text = streams.find(item => item.taskId === task.id)?.text?.slice(-360) ?? '';
+    const before = cards.get(task.role);
+    if (!before || task.status === 'running' || text) cards.set(task.role, { role: task.role, goal: task.goal, status: task.status, text });
+  }
+  return [...cards.values()];
+}
+
+export function ArenaMemoryPane({ workspaceId, workspaceName, chat, streams, disableLiveFetch = false }: ArenaMemoryPaneProps) {
   const { t } = useI18n();
-  const [subTab, setSubTab] = useState<ArenaSubTab>('matrix');
-
-  // 1. Telemetry & 6-Lab Matrix
-  const [telemetry, setTelemetry] = useState<v2Api.TelemetrySummaryResponse | null>(null);
-  const [loadingTelemetry, setLoadingTelemetry] = useState(false);
-
-  // 2. Shared Memory (SOUL.md & MEMORY.md)
-  const [memoryScope, setMemoryScope] = useState<'workspace' | 'global'>(workspaceId ? 'workspace' : 'global');
-  const [soul, setSoul] = useState('');
-  const [memory, setMemory] = useState('');
-  const [savedSoul, setSavedSoul] = useState('');
-  const [savedMemory, setSavedMemory] = useState('');
-  const [memoryUpdatedAt, setMemoryUpdatedAt] = useState<string | null>(null);
-  const [memoryMode, setMemoryMode] = useState<'edit' | 'preview'>('edit');
-  const [savingMemory, setSavingMemory] = useState(false);
-  const [memoryStatus, setMemoryStatus] = useState('');
-
-  // 3. Session Vault search
-  const [vaultQuery, setVaultQuery] = useState('');
-  const [vaultKind, setVaultKind] = useState<'all' | 'chat' | 'message' | 'skill'>('all');
-  const [vaultResults, setVaultResults] = useState<v2Api.VaultSearchResultItem[]>([]);
-  const [vaultLoading, setVaultLoading] = useState(false);
-
-  const loadTelemetry = useCallback(
-    async (signal?: AbortSignal) => {
-      if (disableLiveFetch) return;
-      setLoadingTelemetry(true);
-      try {
-        const res = await v2Api.getTelemetrySummary(signal);
-        if (!signal?.aborted) setTelemetry(res);
-      } catch {
-        /* fallback to capabilities */
-      } finally {
-        if (!signal?.aborted) setLoadingTelemetry(false);
-      }
-    },
-    [disableLiveFetch],
-  );
-
-  useEffect(() => {
-    const controller = new AbortController();
-    void loadTelemetry(controller.signal);
-    return () => controller.abort();
-  }, [loadTelemetry]);
-
-  // Fallback synthesis of 6-Lab list from capabilities if telemetry endpoint is offline
-  const labsList = useMemo(() => {
-    if (telemetry?.labs?.length) return telemetry.labs;
-    return DEFAULT_SIX_LABS.map(def => {
-      const matched = capabilities.filter(cap => def.seatKeys.includes(cap.role.toLowerCase()));
-      const ready = matched.some(cap => cap.available);
-      return {
-        id: def.id,
-        name: def.name,
-        provider: def.provider,
-        ready,
-        mode: (ready ? 'api' : 'offline') as 'api' | 'cli' | 'offline',
-        models: matched.map(m => m.role),
-      };
-    });
-  }, [telemetry, capabilities]);
-
-  useEffect(() => {
-    onLabsSummary?.({
-      ready: labsList.filter(l => l.ready).length,
-      total: labsList.length,
-    });
-  }, [labsList, onLabsSummary]);
-
-  // Keep memoryScope synced when workspaceId disappears
-  useEffect(() => {
-    if (!workspaceId && memoryScope === 'workspace') setMemoryScope('global');
-  }, [workspaceId, memoryScope]);
-
-  // Load SOUL.md & MEMORY.md
-  useEffect(() => {
-    if (subTab !== 'memory' || disableLiveFetch) return;
-    const controller = new AbortController();
-    const targetWorkspaceId = memoryScope === 'workspace' ? workspaceId : undefined;
-    void v2Api
-      .getMemory(targetWorkspaceId, controller.signal)
-      .then(res => {
-        if (controller.signal.aborted) return;
-        setSoul(res.soul ?? '');
-        setMemory(res.memory ?? '');
-        setSavedSoul(res.soul ?? '');
-        setSavedMemory(res.memory ?? '');
-        setMemoryUpdatedAt(res.updatedAt ?? null);
-      })
-      .catch(() => undefined);
-    return () => controller.abort();
-  }, [subTab, memoryScope, workspaceId, disableLiveFetch]);
-
-  const memoryDirty = soul !== savedSoul || memory !== savedMemory;
-
-  const handleSaveMemory = useCallback(async () => {
-    if (savingMemory) return;
-    setSavingMemory(true);
-    setMemoryStatus('');
-    try {
-      const res = await v2Api.saveMemory({
-        workspaceId: memoryScope === 'workspace' ? workspaceId : undefined,
-        soul,
-        memory,
-      });
-      setSavedSoul(soul);
-      setSavedMemory(memory);
-      setMemoryUpdatedAt(res.updatedAt);
-      setMemoryStatus(t('已保存到共享记忆（全部 6 Labs + GrokBot + Muse 生效）', 'Saved to shared memory across all 6 Labs + GrokBot + Muse'));
-      window.setTimeout(() => setMemoryStatus(''), 2800);
-    } catch (err) {
-      setMemoryStatus(err instanceof Error ? err.message : t('保存失败', 'Save failed'));
-    } finally {
-      setSavingMemory(false);
-    }
-  }, [savingMemory, memoryScope, workspaceId, soul, memory, t]);
-
-  // Debounced Session Vault search
-  useEffect(() => {
-    if (subTab !== 'vault' || disableLiveFetch) return;
-    const controller = new AbortController();
-    const timer = window.setTimeout(() => {
-      setVaultLoading(true);
-      void v2Api
-        .searchVault(vaultQuery.trim(), controller.signal)
-        .then(res => {
-          if (!controller.signal.aborted) setVaultResults(res.results ?? []);
-        })
-        .catch(() => {
-          if (!controller.signal.aborted) setVaultResults([]);
-        })
-        .finally(() => {
-          if (!controller.signal.aborted) setVaultLoading(false);
-        });
-    }, 180);
-    return () => {
-      window.clearTimeout(timer);
-      controller.abort();
-    };
-  }, [subTab, vaultQuery, disableLiveFetch]);
-
-  const filteredVault = useMemo(
-    () => (vaultKind === 'all' ? vaultResults : vaultResults.filter(item => item.kind === vaultKind)),
-    [vaultResults, vaultKind],
-  );
-
-  // Side-by-side seat cards for current chat
-  const seatCards = useMemo(() => {
-    if (!chat) return [];
-    const bySeat = new Map<string, { seat: string; goal: string; status: string; snippet: string }>();
-    for (const task of chat.tasks) {
-      const stream = streams.find(s => s.taskId === task.id);
-      const existing = bySeat.get(task.role);
-      if (!existing || task.status === 'running' || stream?.text) {
-        bySeat.set(task.role, {
-          seat: task.role,
-          goal: task.goal,
-          status: task.status,
-          snippet: stream?.text?.slice(-360) ?? '',
-        });
-      }
-    }
-    return Array.from(bySeat.values());
-  }, [chat, streams]);
-
-  return (
-    <div className="arena-pane" aria-label={t('6-Lab 矩阵、共享记忆与知识检索', '6-Lab Arena, Shared Memory & Session Vault')}>
-      {/* Top sub-tab toolbar */}
-      <div className="sf-toolbar">
-        <div className="sf-seg" role="tablist" aria-label={t('6-Lab 子视图', '6-Lab Arena Sub-tabs')}>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={subTab === 'matrix'}
-            onClick={() => setSubTab('matrix')}
-          >
-            {t('6-Lab 矩阵与对比', '6-Lab Matrix & Arena')}
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={subTab === 'memory'}
-            onClick={() => setSubTab('memory')}
-          >
-            {t('共享记忆 SOUL / MEMORY', 'Shared Memory')}
-            {memoryDirty ? ' ●' : ''}
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={subTab === 'vault'}
-            onClick={() => setSubTab('vault')}
-          >
-            {t('Session Vault 检索', 'Session Vault')}
-          </button>
-        </div>
-
-        <span className="sf-grow" />
-
-        {subTab === 'matrix' ? (
-          <>
-            <button type="button" className="sf-pill-btn" onClick={dispatchOpenQuickSetup}>
-              <Icon name="settings" size={12} />
-              {t('配置 6-Lab', 'Configure Labs')}
-            </button>
-            <button
-              type="button"
-              className="sf-pill-btn"
-              disabled={loadingTelemetry}
-              onClick={() => void loadTelemetry()}
-            >
-              <Icon name="refresh" size={12} />
-            </button>
-          </>
-        ) : null}
+  const cards = useMemo(() => sideBySide(chat, streams), [chat, streams]);
+  const [tab, setTab] = useState<ArenaSubTab>(cards.length > 1 ? 'side' : 'notes');
+  const tabs: ReadonlyArray<{ id: ArenaSubTab; words: string }> = [
+    { id: 'side', words: t('并排看', 'Side by side') }, { id: 'notes', words: t('备忘', 'Notes') }, { id: 'search', words: t('以前的聊天', 'Earlier chats') },
+  ];
+  return <div className="arena-pane">
+    <div className="sf-toolbar">
+      <div className="sf-seg" role="tablist" aria-label={t('更多', 'More')}>
+        {tabs.map(item => <button key={item.id} type="button" role="tab" aria-selected={tab === item.id} onClick={() => setTab(item.id)}>{item.words}</button>)}
       </div>
-
-      {/* Sub-tab 1: 6-Lab Live Matrix & Side-by-Side Arena */}
-      {subTab === 'matrix' ? (
-        <div className="arena-scroll">
-          <div className="arena-kpi-row">
-            <div className="arena-kpi">
-              <small>{t('就绪 Labs', 'Ready Labs')}</small>
-              <strong>
-                {labsList.filter(l => l.ready).length} / {labsList.length}
-              </strong>
-            </div>
-            <div className="arena-kpi">
-              <small>{t('待你决策 / 运行中', 'Needs You / Working')}</small>
-              <strong>
-                {telemetry?.attention.needsYou ?? 0} / {telemetry?.attention.working ?? 0}
-              </strong>
-            </div>
-            <div className="arena-kpi">
-              <small>{t('会话 / 活跃任务', 'Chats / Tasks')}</small>
-              <strong>
-                {telemetry?.totals.chats ?? (chat ? 1 : 0)} / {telemetry?.totals.activeTasks ?? 0}
-              </strong>
-            </div>
-            <div className="arena-kpi">
-              <small>{t('估算消耗', 'Estimated Cost')}</small>
-              <strong>${(telemetry?.totals.estimatedUsd ?? 0).toFixed(2)}</strong>
-            </div>
-          </div>
-
-          <section style={{ display: 'grid', gap: 8 }}>
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-              <h3 style={{ margin: 0, fontSize: 13.5, fontWeight: 600 }}>
-                {t('6 大前沿实验室实时矩阵', '6-Lab Live Frontier Matrix')}
-              </h3>
-              <button
-                type="button"
-                className="sf-pill-btn is-primary"
-                onClick={() =>
-                  dispatchInjectPrompt({
-                    text: t(
-                      '请使用 Fabel 编排 6-Lab 多智能体团队协作完成以下目标（架构评审 + 并行实现 + 独立验收）：\n',
-                      'Use Fabel to orchestrate a multi-lab team (architecture review + parallel implementation + independent acceptance verification) for:\n',
-                    ),
-                    mode: 'fabel',
-                    target: 'fabel',
-                    source: '6-Lab Fabel Launcher',
-                  })
-                }
-              >
-                <Icon name="layers" size={12} />
-                {t('快速启动 Fabel 编排', 'Quick Launch Fabel DAG')}
-              </button>
-            </div>
-
-            <div className="arena-labs-grid">
-              {labsList.map(lab => {
-                const count = modelCountOf(lab.models as string[] | number);
-                return (
-                  <div
-                    key={lab.id}
-                    className="arena-lab-card"
-                    style={{ '--lab-accent': labAccent(lab.id || lab.provider) } as CSSProperties}
-                  >
-                    <div className="arena-lab-head">
-                      <b>{lab.name}</b>
-                      <Tag tone={lab.ready ? 'ok' : undefined}>
-                        {lab.mode === 'cli' ? 'CLI' : lab.ready ? 'API' : t('离线', 'Offline')}
-                      </Tag>
-                    </div>
-                    <div className="arena-lab-meta">
-                      <span>{lab.provider}</span>
-                      <span>
-                        {count} {t('模型', count === 1 ? 'model' : 'models')}
-                      </span>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          </section>
-
-          {/* Active routing rationale & side-by-side seat comparison */}
-          <section style={{ display: 'grid', gap: 8 }}>
-            <h3 style={{ margin: 0, fontSize: 13.5, fontWeight: 600 }}>
-              {t('当前任务路由与席位对比', 'Active Routing Rationale & Seat Comparison')}
-            </h3>
-            {chat?.sceneProfile || chat?.fabelPlan ? (
-              <div className="arena-lab-card" style={{ '--lab-accent': 'var(--accent, #8b5cf6)' } as CSSProperties}>
-                <div className="arena-lab-head">
-                  <b>
-                    {chat.sceneProfile?.displayName ?? t('Fabel 多智能体编排', 'Fabel Multi-Agent Orchestration')}
-                  </b>
-                  {chat.fabelPlan ? <Tag tone="ok">Fabel DAG</Tag> : null}
-                </div>
-                <p style={{ margin: 0, fontSize: 12.5, color: 'var(--ink-muted, var(--muted))' }}>
-                  {chat.fabelPlan?.summary ??
-                    t('已根据任务意图自动匹配专属多 Lab 路由与技能组。', 'Automatically matched optimal multi-lab routing profile and skills.')}
-                </p>
-              </div>
-            ) : null}
-
-            {seatCards.length > 0 ? (
-              <div className="arena-compare-grid">
-                {seatCards.map(card => (
-                  <div key={card.seat} className="arena-seat-card" data-seat={card.seat} style={seatStyle(card.seat)}>
-                    <div className="arena-lab-head">
-                      <b>{seatLabel(card.seat)}</b>
-                      <Tag tone={card.status === 'completed' ? 'ok' : card.status === 'failed' ? 'err' : undefined}>
-                        {card.status}
-                      </Tag>
-                    </div>
-                    <div style={{ color: 'var(--ink-muted, var(--muted))', fontSize: 12 }}>{card.goal}</div>
-                    {card.snippet ? <pre>{card.snippet}</pre> : null}
-                  </div>
-                ))}
-              </div>
-            ) : (
-              <p style={{ margin: 0, fontSize: 12.5, color: 'var(--ink-muted, var(--muted))' }}>
-                {t(
-                  '发起多 Lab 协作任务后，这里将并排对比各席位的分工、进度与阶段输出。',
-                  'Start a multi-lab mission to compare each seat’s assignment, status, and output side-by-side here.',
-                )}
-              </p>
-            )}
-          </section>
-        </div>
-      ) : null}
-
-      {/* Sub-tab 2: Shared Cross-Lab Memory (SOUL.md & MEMORY.md) */}
-      {subTab === 'memory' ? (
-        <div
-          className="arena-scroll"
-          onKeyDown={e => {
-            if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
-              e.preventDefault();
-              void handleSaveMemory();
-            }
-          }}
-        >
-          <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
-            <div className="sf-seg" role="group" aria-label={t('记忆作用域', 'Memory scope')}>
-              <button
-                type="button"
-                aria-pressed={memoryScope === 'workspace'}
-                disabled={!workspaceId}
-                onClick={() => setMemoryScope('workspace')}
-              >
-                {t('项目工作区', 'Workspace')}{workspaceName ? ` · ${workspaceName}` : ''}
-              </button>
-              <button
-                type="button"
-                aria-pressed={memoryScope === 'global'}
-                onClick={() => setMemoryScope('global')}
-              >
-                {t('全局共享', 'Global')}
-              </button>
-            </div>
-
-            <div className="sf-seg" role="group" aria-label={t('编辑或预览', 'Edit or preview')}>
-              <button type="button" aria-pressed={memoryMode === 'edit'} onClick={() => setMemoryMode('edit')}>
-                {t('编辑', 'Edit')}
-              </button>
-              <button type="button" aria-pressed={memoryMode === 'preview'} onClick={() => setMemoryMode('preview')}>
-                {t('预览', 'Preview')}
-              </button>
-            </div>
-
-            <span className="sf-grow" />
-
-            {memoryUpdatedAt ? (
-              <span className="mono" style={{ fontSize: 11, color: 'var(--ink-muted, var(--muted))' }}>
-                {t('更新于', 'Updated')} {new Date(memoryUpdatedAt).toLocaleTimeString()}
-              </span>
-            ) : null}
-
-            <button
-              type="button"
-              className="sf-pill-btn is-primary"
-              disabled={savingMemory || !memoryDirty}
-              onClick={() => void handleSaveMemory()}
-            >
-              <Icon name="check" size={12} />
-              {savingMemory ? t('保存中…', 'Saving…') : t('保存 (Ctrl+S)', 'Save (Ctrl+S)')}
-            </button>
-          </div>
-
-          {memoryStatus ? (
-            <div style={{ fontSize: 12, color: 'var(--git-add, var(--ok))' }} role="status">
-              {memoryStatus}
-            </div>
-          ) : null}
-
-          <div className="memory-grid">
-            <div className="memory-doc-card">
-              <div className="memory-doc-head">
-                <b>SOUL.md</b>
-                <small style={{ color: 'var(--ink-muted, var(--muted))' }}>
-                  {t('跨 6 Labs + GrokBot + Muse 共享的工程原则、审美与人格设定', 'Shared engineering values, persona & tone across all 6 Labs + Bots')}
-                </small>
-              </div>
-              {memoryMode === 'edit' ? (
-                <textarea
-                  value={soul}
-                  onChange={e => setSoul(e.target.value)}
-                  placeholder={t(
-                    '# SOUL.md\n- 简洁、直接、零废话\n- 优先可验证的工程实现与完整测试\n- UI 遵循克制的单色暗夜美学',
-                    '# SOUL.md\n- Concise, direct, verification-first engineering\n- Prefer clean modular architecture and accessible UI',
-                  )}
-                  aria-label="SOUL.md"
-                />
-              ) : (
-                <div className="memory-preview-box">
-                  <MarkdownRich text={soul || t('*SOUL.md 暂无内容*', '*SOUL.md is empty*')} />
-                </div>
-              )}
-            </div>
-
-            <div className="memory-doc-card">
-              <div className="memory-doc-head">
-                <b>MEMORY.md</b>
-                <small style={{ color: 'var(--ink-muted, var(--muted))' }}>
-                  {t('持久化项目事实、关键决策、目录约定与避坑记录', 'Persistent project facts, architecture decisions & conventions')}
-                </small>
-              </div>
-              {memoryMode === 'edit' ? (
-                <textarea
-                  value={memory}
-                  onChange={e => setMemory(e.target.value)}
-                  placeholder={t(
-                    '# MEMORY.md\n- 后端端口：18780，前端开发端口：5173\n- 测试命令：npm test && npm --prefix web test',
-                    '# MEMORY.md\n- Backend API runs on :18780, web dev on :5173\n- Always run typecheck and vitest before shipping',
-                  )}
-                  aria-label="MEMORY.md"
-                />
-              ) : (
-                <div className="memory-preview-box">
-                  <MarkdownRich text={memory || t('*MEMORY.md 暂无内容*', '*MEMORY.md is empty*')} />
-                </div>
-              )}
-            </div>
-          </div>
-        </div>
-      ) : null}
-
-      {/* Sub-tab 3: Session Vault Full-Text Search */}
-      {subTab === 'vault' ? (
-        <div className="arena-scroll">
-          <div className="vault-search-row">
-            <input
-              type="search"
-              value={vaultQuery}
-              onChange={e => setVaultQuery(e.target.value)}
-              placeholder={t('全文检索历史会话、消息片段与内置 Skills…', 'Full-text search across past chats, messages & skills…')}
-              aria-label={t('检索 Session Vault', 'Search Session Vault')}
-            />
-            <div className="sf-seg" role="group" aria-label={t('检索分类', 'Search filter')}>
-              {(['all', 'chat', 'message', 'skill'] as const).map(kind => (
-                <button
-                  key={kind}
-                  type="button"
-                  aria-pressed={vaultKind === kind}
-                  onClick={() => setVaultKind(kind)}
-                >
-                  {kind === 'all'
-                    ? t('全部', 'All')
-                    : kind === 'chat'
-                      ? t('会话', 'Chats')
-                      : kind === 'message'
-                        ? t('消息', 'Messages')
-                        : 'Skills'}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {vaultLoading ? (
-            <div style={{ fontSize: 12.5, color: 'var(--ink-muted, var(--muted))' }}>
-              {t('检索中…', 'Searching vault…')}
-            </div>
-          ) : filteredVault.length === 0 ? (
-            <div className="sf-empty" style={{ height: 'auto', padding: 28 }}>
-              <Icon name="search" size={24} />
-              <p>
-                {vaultQuery.trim()
-                  ? t('未找到匹配的会话、消息或 Skill。', 'No matching chats, messages, or skills found.')
-                  : t('输入关键词即可即时检索本机全部历史会话与内置技能库。', 'Type a query to search all local sessions, messages, and skills.')}
-              </p>
-            </div>
-          ) : (
-            <ul className="vault-results">
-              {filteredVault.map(item => (
-                <li key={`${item.kind}-${item.id}`}>
-                  <button
-                    type="button"
-                    className="vault-result-btn"
-                    onClick={() => {
-                      if (item.kind === 'skill') {
-                        dispatchInjectPrompt({
-                          text: t(
-                            `请使用 Skill「${item.title}」协助我完成以下任务：\n`,
-                            `Use skill "${item.title}" to help with:\n`,
-                          ),
-                          mode: 'route',
-                          source: `Vault Skill: ${item.title}`,
-                        });
-                      } else {
-                        const targetChatId = item.chatId ?? item.id;
-                        location.hash = `/?chat=${encodeURIComponent(targetChatId)}`;
-                      }
-                    }}
-                  >
-                    <div className="vault-result-top">
-                      <Tag tone={item.kind === 'skill' ? 'ok' : undefined}>{item.kind}</Tag>
-                      <strong>{item.title}</strong>
-                      <span className="sf-grow" />
-                      {item.updatedAt ? (
-                        <small className="mono" style={{ color: 'var(--ink-muted, var(--muted))' }}>
-                          {new Date(item.updatedAt).toLocaleDateString()}
-                        </small>
-                      ) : null}
-                    </div>
-                    <div className="vault-result-snippet">{item.snippet}</div>
-                  </button>
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
-      ) : null}
+      <span className="sf-grow" />
+      <button type="button" className="sf-pill-btn" onClick={dispatchOpenQuickSetup}>{t('接上了什么', 'What is connected')}</button>
     </div>
-  );
+    {tab === 'side' ? <SideBySide cards={cards} /> : tab === 'notes' ? <Notes workspaceId={workspaceId} workspaceName={workspaceName} offline={disableLiveFetch} /> : <EarlierChats offline={disableLiveFetch} />}
+  </div>;
+}
+
+function SideBySide({ cards }: { cards: ReturnType<typeof sideBySide> }) {
+  const { t, locale } = useI18n();
+  return <div className="arena-scroll">
+    {cards.length ? <div className="arena-compare-grid">{cards.map(card => <section key={card.role} className="arena-seat-card" data-seat={card.role} style={seatStyle(card.role)}>
+      <header><b>{seatLabel(card.role)}</b><Status kind={chatStatusKind(card.status)}>{chatStatusLabel(card.status, locale)}</Status></header>
+      <p>{card.goal}</p>
+      {card.text ? <pre>{card.text}</pre> : null}
+    </section>)}</div> : <p className="arena-note">{t('几个模型一起做的时候，它们各自写的东西会并排放在这里。', 'When several models work together, what each of them writes is shown here side by side.')}</p>}
+  </div>;
+}
+
+/** Two files the user writes; the server puts them into what every model of a chat reads (src/chat/memory.ts). */
+function Notes({ workspaceId, workspaceName, offline }: { workspaceId?: string; workspaceName?: string; offline: boolean }) {
+  const { t } = useI18n();
+  const [everywhere, setEverywhere] = useState(!workspaceId);
+  const scope = everywhere || !workspaceId ? undefined : workspaceId;
+  const [saved, setSaved] = useState<{ soul: string; memory: string } | null>(null);
+  const [soul, setSoul] = useState(''), [memory, setMemory] = useState('');
+  const [reading, setReading] = useState(false), [saving, setSaving] = useState(false);
+  const [note, setNote] = useState<{ bad: boolean; text: string } | null>(null);
+  const [again, setAgain] = useState(0);
+  const changed = saved !== null && (soul !== saved.soul || memory !== saved.memory);
+
+  useEffect(() => {
+    if (offline) return;
+    const controller = new AbortController();
+    setSaved(null); setNote(null);
+    v2Api.getMemory(scope, controller.signal).then(value => {
+      if (controller.signal.aborted) return;
+      const next = { soul: value.soul ?? '', memory: value.memory ?? '' };
+      setSoul(next.soul); setMemory(next.memory); setSaved(next);
+    }).catch(cause => { if (!controller.signal.aborted) setNote({ bad: true, text: cause instanceof Error && cause.message ? cause.message : t('备忘读不出来', 'The notes could not be read') }); });
+    return () => controller.abort();
+  }, [scope, offline, again, t]);
+
+  // Nothing is saved before the present notes were read: an empty page would overwrite them.
+  const save = useCallback(async () => {
+    if (saving || !changed) return;
+    setSaving(true); setNote(null);
+    try {
+      await v2Api.saveMemory({ workspaceId: scope, soul, memory });
+      setSaved({ soul, memory });
+      setNote({ bad: false, text: t('存好了，下一次发消息就会带上。', 'Saved. The next message will carry them along.') });
+    } catch (cause) { setNote({ bad: true, text: cause instanceof Error && cause.message ? cause.message : t('没有存上', 'Not saved') }); }
+    finally { setSaving(false); }
+  }, [saving, changed, scope, soul, memory, t]);
+
+  const files = [
+    { name: 'SOUL.md', words: t('希望它们怎么工作', 'How you want them to work'), value: soul, set: setSoul, example: t('例如：\n- 回答要短\n- 先写测试，再改代码', 'For example:\n- Keep answers short\n- Write the test first, then the code') },
+    { name: 'MEMORY.md', words: t('要记住的事', 'What to remember'), value: memory, set: setMemory, example: t('例如：\n- 测试命令是 npm test\n- 价格一律用“分”计算', 'For example:\n- The tests run with npm test\n- Prices are always in cents') },
+  ];
+  return <div className="arena-scroll" onKeyDown={event => { if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') { event.preventDefault(); void save(); } }}>
+    <p className="arena-note">{t('写在这里的话，每个模型每次都会读到（合起来最多 4000 字）。', 'Every model reads this every time (4000 characters in all).')}</p>
+    <div className="notes-bar">
+      <div className="sf-seg" role="group" aria-label={t('给哪里用', 'Where it applies')}>
+        <button type="button" aria-pressed={!everywhere && Boolean(workspaceId)} disabled={!workspaceId || changed} onClick={() => setEverywhere(false)}>{workspaceName ?? t('这个项目', 'This project')}</button>
+        <button type="button" aria-pressed={everywhere || !workspaceId} disabled={changed} onClick={() => setEverywhere(true)}>{t('所有聊天', 'All chats')}</button>
+      </div>
+      <button type="button" className="sf-pill-btn" aria-pressed={reading} onClick={() => setReading(value => !value)}>{reading ? t('改', 'Edit') : t('看效果', 'Preview')}</button>
+      <span className="sf-grow" />
+      <button type="button" className="sf-pill-btn is-primary" disabled={saving || !changed} onClick={() => void save()}>{saving ? t('正在存…', 'Saving…') : t('存', 'Save')}</button>
+    </div>
+    {note ? <p className={note.bad ? 'notes-problem' : 'arena-note'} role={note.bad ? 'alert' : 'status'}>{note.text}{note.bad && !saved ? <> <button type="button" className="btn sm" onClick={() => setAgain(value => value + 1)}>{t('再读一次', 'Try again')}</button></> : null}</p> : null}
+    <div className="memory-grid">{files.map(file => <section key={file.name} className="memory-doc-card">
+      <header><b>{file.words}</b><small className="mono">{file.name}</small></header>
+      {reading ? <div className="memory-preview-box"><MarkdownRich text={file.value || t('还没有写', 'Nothing yet')} /></div>
+        : <textarea value={file.value} disabled={!saved && !offline} onChange={event => file.set(event.target.value)} placeholder={file.example} aria-label={`${file.words} (${file.name})`} />}
+    </section>)}</div>
+  </div>;
+}
+
+function EarlierChats({ offline }: { offline: boolean }) {
+  const { t, locale } = useI18n();
+  const [query, setQuery] = useState('');
+  const [found, setFound] = useState<Found[]>([]);
+  const [busy, setBusy] = useState(false);
+  const words = query.trim();
+  useEffect(() => {
+    if (offline || !words) { setFound([]); setBusy(false); return; }
+    const controller = new AbortController();
+    setBusy(true);
+    const timer = window.setTimeout(() => {
+      v2Api.searchVault(words, controller.signal).then(value => { if (!controller.signal.aborted) setFound(value.results ?? []); })
+        .catch(() => { if (!controller.signal.aborted) setFound([]); })
+        .finally(() => { if (!controller.signal.aborted) setBusy(false); });
+    }, 180);
+    return () => { window.clearTimeout(timer); controller.abort(); };
+  }, [words, offline]);
+
+  const open = (item: Found) => {
+    if (item.kind === 'skill') dispatchInjectPrompt({ text: t(`用技能“${item.title}”帮我做：\n`, `Use the skill "${item.title}" for this:\n`), mode: 'route', source: item.title });
+    else window.location.hash = `/?chat=${encodeURIComponent(item.chatId ?? item.id)}`;
+  };
+  const kinds: Record<Found['kind'], string> = { chat: t('聊天', 'Chat'), message: t('消息', 'Message'), skill: t('技能', 'Skill') };
+  return <div className="arena-scroll">
+    <label className="vault-search-row"><Icon name="search" size={16} /><input type="search" value={query} onChange={event => setQuery(event.target.value)} placeholder={t('找一句说过的话', 'Find something that was said')} aria-label={t('搜索以前的聊天', 'Search earlier chats')} /></label>
+    {found.length ? <ul className="vault-results">{found.map(item => <li key={`${item.kind}-${item.id}`}><button type="button" className="btn-reset vault-result-btn" onClick={() => open(item)}>
+      <span className="vault-result-top"><Tag>{kinds[item.kind]}</Tag><b>{item.title}</b>{item.updatedAt ? <small>{new Date(item.updatedAt).toLocaleDateString(locale === 'en' ? 'en-GB' : 'zh-CN')}</small> : null}</span>
+      <span className="vault-result-snippet">{item.snippet}</span>
+    </button></li>)}</ul> : <p className="arena-note" role="status">{busy ? t('正在找…', 'Searching…') : words ? t('没有找到。', 'Nothing found.') : t('在这台电脑上的聊天和技能里找。', 'Searches the chats and skills on this computer.')}</p>}
+  </div>;
 }
