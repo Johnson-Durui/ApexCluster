@@ -37,6 +37,15 @@ async function occupied(t: TestContext, answer: RequestListener): Promise<number
   return (server.address() as AddressInfo).port;
 }
 
+/** 一个刚刚用过又放开的端口。不能用“别人的端口加一”：系统接下来发给别的测试的正是那一个。 */
+async function freePort(): Promise<number> {
+  const server = createServer();
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+  const { port } = server.address() as AddressInfo;
+  await new Promise(resolve => server.close(resolve));
+  return port;
+}
+
 const mock = { adapter: 'mock', model: 'fixture-model', effort: 'low' };
 const settings = (port: number) => ({ port, dataDir: 'data', workspacesRoot: 'ws', models: { claude: mock, astra: mock, sol: mock } });
 
@@ -88,8 +97,7 @@ test('关掉终端窗口和按 Ctrl-C 一样会停下来', { timeout: 120_000 },
   writeFileSync(script, `process.stdout.isTTY = true;
     const { startWorkbench } = await import(${JSON.stringify(pathToFileURL(entry).href)});
     startWorkbench().server.once('listening', () => process.emit('SIGHUP', 'SIGHUP'));`);
-  const port = await occupied(t, () => undefined);
-  const { code, stdout } = await start(t, path.dirname(script), settings(port === 65535 ? port - 1 : port + 1), [script]);
-  assert.match(stdout, /工作台已停止/);
+  const { code, stdout, stderr } = await start(t, path.dirname(script), settings(await freePort()), [script]);
+  assert.match(stdout, /工作台已停止/, stderr);
   assert.equal(code, 0);
 });
