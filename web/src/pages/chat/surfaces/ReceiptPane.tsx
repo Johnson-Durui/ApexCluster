@@ -6,6 +6,7 @@ import { Receipt, receiptAsText, receiptForAgent, RunningReceipt, useReceiptWord
 import { printReceipt, saveReceiptPicture } from '../../../components/receipt/save';
 import { Icon, Modal } from '../../../components/ui';
 import { api } from '../../../lib/api';
+import { hookSettings } from '../../../lib/hook';
 import { useI18n } from '../../../lib/i18n';
 import { receiptsApi, type ReceiptEntry, type ReceiptOverview, type ReceiptReading, type ReceiptRecord } from '../../../lib/receipts';
 import { dispatchInjectPrompt, dispatchOpenFolderPicker, type ReceiptStatus } from './types';
@@ -265,14 +266,6 @@ function Finished({ record, fresh, altered = false, page, onAgain, onAlways }: {
     </div>
     {onAlways ? <button type="button" className="btn-reset till-always" onClick={onAlways}>{t('让 AI 每次说做完了，都先交一张收据', 'Make your agent hand in a receipt every time it says it is done')}<Icon name="arrow-right" size={13} /></button> : null}
   </div>;
-}
-
-const TOOL = 'https://johnson-durui.github.io/ApexCluster/receipt.tgz';
-/** The setting that makes an agent ask for the receipt before it stops. The same block for both programs. */
-export function hookSettings(agent: string, checks: string[]): string {
-  const quoted = (text: string) => `"${text.replace(/["\\]/g, '\\$&')}"`;
-  const command = [`npx --yes ${TOOL} hook --by ${quoted(agent)}`, ...checks.map(check => `--check ${quoted(check)}`)].join(' ');
-  return JSON.stringify({ hooks: { Stop: [{ hooks: [{ type: 'command', timeout: 1800, command }] }] } }, null, 2);
 }
 
 function EveryTime({ checks, onClose }: { checks: string[]; onClose(): void }) {

@@ -85,7 +85,8 @@ export function end(record, w) {
   } else rows.push(pair(w.checks(record.checks.length), w.tally(passed, record.checks.length - passed), { strong: true }));
   rows.push({ type: 'stamp', text: w.stamp[record.verdict], tone: { passed: 'good', failed: 'bad', doubt: 'warn', unfinished: 'faint' }[record.verdict] });
   rows.push({ type: 'code', text: record.code.tree });
-  rows.push({ type: 'small', text: record.run ? w.smallRun : w.small }, { type: 'small', text: record.run ? w.evidence(record.run.trace.slice(0, 12)) : w.recheck }, { type: 'motto', text: w.motto });
+  const small = record.sample ? [w.sample] : record.run ? [w.smallRun, w.evidence(record.run.trace.slice(0, 12))] : [w.small, w.recheck];
+  rows.push(...small.map(text => ({ type: 'small', text })), { type: 'motto', text: w.motto });
   return rows;
 }
 

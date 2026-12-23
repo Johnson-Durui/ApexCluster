@@ -1,9 +1,8 @@
-// Receipts of the online demo. Nothing ran for them, and the paper itself says so where a real one names the machine.
+// Receipts of the online demo. Nothing ran for them, and the papers say so themselves (`sample`).
 import type { ReceiptCheck, ReceiptRecord } from '../../../src/receipts/types';
 import { registerText, TEST_FAIL, TEST_PASS } from './content';
 import { sha256Hex } from './sha256';
 
-const MACHINE = '在线演示：预设数据，没有真的运行';
 const FILES: [status: string, path: string][] = [['A', 'index.html'], ['A', 'package.json'], ['A', 'src/app.js'], ['A', 'src/roomdesk-core.mjs'], ['A', 'src/styles.css'], ['A', 'tests/roomdesk-core-test.mjs']];
 const tree = (what: string) => sha256Hex(what).slice(0, 40);
 const tests = (failed = TEST_FAIL) => [{ runner: 'node:test', total: TEST_PASS + TEST_FAIL, passed: TEST_PASS + TEST_FAIL - failed, failed, skipped: 0 }];
@@ -13,7 +12,7 @@ export const DEMO_CHECKS = ['npm test'];
 const paper = (more: Partial<ReceiptRecord> & Pick<ReceiptRecord, 'issuedAt' | 'checks' | 'verdict'>): ReceiptRecord => ({
   format: 'apexcluster-receipt/1', tool: 'apexcluster-demo',
   code: { repository: 'roomdesk', branch: 'main', tree: tree(more.verdict), changed: FILES.map(([status, path]) => ({ status, path })), submodules: [], links: [], broughtIn: [], movedOn: [] },
-  people: { author: null, checker: null }, machine: { name: MACHINE }, claim: null, setup: [], marks: [], accepted: false, ...more,
+  sample: true, people: { author: null, checker: null }, claim: null, setup: [], marks: [], accepted: false, ...more,
 });
 
 /** The receipt of the finished sample run: who wrote each part, who checked it, and what was run at the end. */

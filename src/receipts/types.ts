@@ -49,6 +49,8 @@ export interface ReceiptRecord {
   machine?: { name: string; run?: string; secretsRemoved?: number; letThrough?: string[] };
   /** Only for a finished run of the workbench: what was agreed before work began, and where the proof is. */
   run?: { contract: string; trace: string };
+  /** A written example for demonstrations. The paper says so where a real one says what it proves. */
+  sample?: true;
   claim: string | null;
   setup: ReceiptCheck[];
   reviews?: ReceiptReview[];

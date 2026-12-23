@@ -7,8 +7,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { slip } from '../../../../../receipt/src/slip.mjs';
 import { zh } from '../../../../../receipt/src/words.mjs';
 import { Receipt } from '../../../components/receipt/Receipt';
+import { hookSettings } from '../../../lib/hook';
 import type { ReceiptEntry, ReceiptReading, ReceiptRecord } from '../../../lib/receipts';
-import { hookSettings, ReceiptPane, type ReceiptPaneProps } from './ReceiptPane';
+import { ReceiptPane, type ReceiptPaneProps } from './ReceiptPane';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 

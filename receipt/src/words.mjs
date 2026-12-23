@@ -1,6 +1,9 @@
 // Every word on the paper, in two languages. The data never holds words, so any receipt can be read in both.
 const list = (items, w) => items.length > 3 ? `${items.slice(0, 3).join(', ')}${w.lang === 'en' ? ' ' : '，'}${w.more(items.length - 3)}` : items.join(', ');
 
+/** A space between Latin letters and the Chinese text after them. */
+const spaced = name => /[!-~]$/.test(name) ? `${name} ` : name;
+
 export const en = {
   lang: 'en',
   title: 'RECEIPT',
@@ -30,6 +33,7 @@ export const en = {
   recheck: 'Check it again: receipt verify receipt.json',
   smallRun: 'A receipt says one thing: in a box without a network, on exactly this code, the checks above ended like this. It does not say that the checks are any good.',
   evidence: hash => `Every line has its proof in TRACE.json (${hash})`,
+  sample: 'This receipt is a written example. Nothing was run for it.',
   leftBehind: folder => `The clean copy is still in use by a program that a check left running. The next receipt will remove it: ${folder}`,
   saved: (folder, verdict) => `Saved in ${folder}: receipt.html (to look at, print or send), receipt.json (to check), and the full logs.`,
   print: 'Print', save: 'Save as picture',
@@ -130,7 +134,7 @@ export const zh = {
   inFolder: '目录',
   outcome: { passed: '通过', failed: '没过', timeout: '超时', 'not-started': '没启动', 'not-run': '没跑', interrupted: '中断', accepted: '接受', returned: '退回' },
   installed: '装好', running: '在跑',
-  hands: ({ author, checker, rounds }) => `${author} 写，${checker} 验${rounds > 1 ? `，第 ${rounds} 次才过` : ''}`,
+  hands: ({ author, checker, rounds }) => `${spaced(author)}写，${spaced(checker)}验${rounds > 1 ? `，第 ${rounds} 次才过` : ''}`,
   clock: ms => ms < 60_000 ? `${Math.floor(ms / 1000)} 秒` : `${Math.floor(ms / 60_000)} 分 ${Math.floor(ms / 1000) % 60} 秒`,
   time: ms => ms < 995 ? `${(ms / 1000).toFixed(2)} 秒` : ms < 59_950 ? `${(ms / 1000).toFixed(1)} 秒` : `${Math.floor(Math.round(ms / 1000) / 60)} 分 ${Math.round(ms / 1000) % 60} 秒`,
   exit: code => `退出码 ${code}`,
@@ -148,6 +152,7 @@ export const zh = {
   recheck: '再验一次：receipt verify receipt.json',
   smallRun: '收据只说一件事：在断网的盒子里，对这一份代码，上面的检查是这样结束的。检查写得够不够好，它不担保。',
   evidence: hash => `每一行的证据都在 TRACE.json（${hash}）`,
+  sample: '这张收据是写好的示例，没有为它运行过任何命令。',
   leftBehind: folder => `干净的副本还在被某项检查留下的程序占用，下次开收据时会删掉：${folder}`,
   saved: folder => `存在 ${folder}：receipt.html（给人看、打印、转发），receipt.json（用来复核），还有完整日志。`,
   print: '打印', save: '存成图片',
