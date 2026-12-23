@@ -2,6 +2,7 @@ import { lazy, Suspense, useCallback, useEffect, useRef, useState, type Keyboard
 import { EmptyState, Icon } from '../../components/ui';
 import { StatusConnection, TopBarActions, TopBarTitle } from '../../components/shell/ShellSlots';
 import { useRun } from '../../lib/useRun';
+import { useI18n } from '../../lib/i18n';
 import RunHeader from './header/RunHeader';
 import RunRail from './rail/RunRail';
 import { FOCUS_QUESTION_EVENT, gateTab, revealScroll, runTabs, tabForPhase, type RunTab } from './tabs';
@@ -39,6 +40,7 @@ function RunConnection({ connection, active }: { connection: string; active: boo
 }
 
 export default function RunPage({ id }: { id: string }) {
+  const { t } = useI18n();
   const state = useRun(id);
   const { run, error, connection } = state;
   const [tab, setTab] = useState<RunTab>('workspace');
@@ -107,8 +109,8 @@ export default function RunPage({ id }: { id: string }) {
 
   const active = Boolean(run?.tasks.some(task => task.status === 'running' || task.status === 'queued'));
   const chrome = <>
-    {/* The run page owns aria-current=page (the 任务历史 nav row carries aria-current=true); the page head owns the h1. */}
-    <TopBarTitle><div className="crumb"><a href="#/history">任务历史</a><span className="crumb-sep" aria-hidden="true">/</span><span className="crumb-current" aria-current="page" title={run?.title}>{run?.title ?? '任务详情'}</span></div></TopBarTitle>
+    {/* The run page owns aria-current=page (the 评审 row of the side bar carries aria-current=true); the page head owns the h1. */}
+    <TopBarTitle><div className="crumb"><a href="#/history">{t('评审', 'Reviews')}</a><span className="crumb-sep" aria-hidden="true">/</span><span className="crumb-current" aria-current="page" title={run?.title}>{run?.title ?? t('评审详情', 'Review')}</span></div></TopBarTitle>
     <RunConnection connection={connection} active={active} />
   </>;
 

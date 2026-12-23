@@ -18,6 +18,7 @@ import { anonymizeForJudge, renderProposalCard } from '../core/anonymize.js';
 import { consolidate } from '../core/consolidate.js';
 import { applyWeights } from '../core/criteria.js';
 import { decide } from '../core/decision-engine.js';
+import { notice } from '../core/files.js';
 import { runPreflight, renderPreflight } from '../core/preflight.js';
 import { aggregateMetrics, runMetrics } from '../core/metrics.js';
 import { budgetBlockReason, createJobBudget, remainingActiveMs, reserveBudgetCall, reserveBuildRound, settleBudgetCall, startBudgetCall } from '../core/job-budget.js';
@@ -790,8 +791,13 @@ export class Orchestrator {
         this.controllers.delete(taskId);
       }
     })();
-    this.inflight.add(p);
-    void p.then(() => this.inflight.delete(p), () => this.inflight.delete(p));
+    this.track(p);
+  }
+
+  /** 后台工作自己处理预料中的错误；剩下的多半是写不进磁盘。不能悄悄过去，也不能成为没人接的 rejection 而结束整个服务。 */
+  private track(work: Promise<void>): void {
+    this.inflight.add(work);
+    void work.catch((error) => notice(`审查运行停在半路：${(error as Error).message}`)).then(() => this.inflight.delete(work));
   }
 
   private onProgress(run: Run, task: TaskRecord, p: AdapterProgress): void {
@@ -801,7 +807,9 @@ export class Orchestrator {
     const last = this.lastProgressEmit.get(task.id) ?? 0;
     if (throttled && Date.now() - last < 400) return;
     this.lastProgressEmit.set(task.id, Date.now());
-    this.emit(run, 'task.progress', { taskId: task.id, role: task.role, progress: p });
+    // 进度只是给人看的：一时记不下来，不值得停掉已经跑了半小时的模型。
+    try { this.emit(run, 'task.progress', { taskId: task.id, role: task.role, progress: p }); }
+    catch (error) { notice(`任务进度没有记下来：${(error as Error).message}`); }
   }
 
   private async execute(runId: string, taskId: string): Promise<void> {
@@ -2235,8 +2243,7 @@ export class Orchestrator {
         this.advance(run);
       }
     })();
-    this.inflight.add(p);
-    void p.then(() => this.inflight.delete(p), () => this.inflight.delete(p));
+    this.track(p);
   }
 
   rerunPreflight(runId: string, jobId: string): Run {
@@ -3193,8 +3200,7 @@ export class Orchestrator {
         if (!run.terminal && !this.closing && !job.writeLock) this.advanceJobReview(run, job, round, t);
         this.advance(run);
       })();
-      this.inflight.add(pending);
-      void pending.finally(() => this.inflight.delete(pending));
+      this.track(pending);
       return run;
     }
     if (['adjudicate', 'prd', 'handbook', 'devdoc'].includes(t.phase)) {

@@ -3,7 +3,8 @@ import { describe, expect, it, vi } from 'vitest';
 import type { ChatSummary } from '../../lib/chat-api';
 import type { RunSummary } from '../../lib/types';
 import { chatStatusKind, chatStatusLabel } from '../../pages/chat/chatNavigation';
-import Sidebar, { ChatList, navCurrent, SidebarNav, waitingCounts } from './Sidebar';
+import pkg from '../../../../package.json';
+import Sidebar, { ChatList, navCurrent, SidebarNav, VERSION, waitingCounts } from './Sidebar';
 
 const chat = (id: string, status: string, title = `聊天 ${id}`): ChatSummary => ({ id, title, status, updatedAt: '2026-11-20T00:00:00.000Z' });
 const run = (patch: Partial<RunSummary>): RunSummary => ({ id: 'r', title: 'run', mode: 'real', phase: 'framework_gate', phaseStatus: 'running', terminal: null, createdAt: '', updatedAt: '', ...patch } as RunSummary);
@@ -11,24 +12,30 @@ const pageCount = (html: string) => html.match(/aria-current="page"/g)?.length ?
 const listProps = { route: '/', query: '', loading: false, error: '', onRetry: vi.fn() };
 
 describe('shell sidebar', () => {
-  it('names the four workspace nav rows and marks exactly one page per screen', () => {
-    for (const route of ['/', '/?new=1', '/history', '/new', '/environment']) {
+  it('names three pages and marks exactly one of them per screen', () => {
+    for (const route of ['/', '/?new=1', '/history', '/environment']) {
       const html = renderToStaticMarkup(<Sidebar route={route} />);
       expect(pageCount(html), route).toBe(1);
     }
     const html = renderToStaticMarkup(<Sidebar route="/history" />);
     expect(html).toContain('aria-label="工作区"');
     expect(html).toContain('aria-label="工作区导航"');
-    for (const name of ['聊天', '任务历史', '新建评审', '环境与连接']) expect(html).toContain(`>${name}</span>`);
+    for (const name of ['新聊天', '搜索', '聊天', '评审', '设置']) expect(html).toContain(`>${name}</span>`);
     expect(html).toContain('href="#/?new=1"');
-    expect(html).toContain('aria-label="搜索聊天"');
+    expect(html.replace(/<[^>]+>/g, ' ')).not.toMatch(/Lab|Fabel|v2|矩阵|派发|Worktree/);
     expect(html).toContain('aria-label="刷新聊天列表"');
     expect(html).toContain('正在读取记录…');
+  });
+
+  it('shows the version of the package', () => {
+    expect(pkg.version.startsWith(`${VERSION}.`)).toBe(true);
+    expect(renderToStaticMarkup(<Sidebar route="/" />)).toContain(`<b>ApexCluster</b><small>${VERSION}</small>`);
   });
 
   it('marks the parent row "true" on child pages, where the child owns the page', () => {
     expect(navCurrent('chat', '/?chat=abc')).toBe('true');
     expect(navCurrent('history', '/runs/r-20261014-8d7583')).toBe('true');
+    expect(navCurrent('history', '/new')).toBe('true');
     expect(navCurrent('history', '/history')).toBe('page');
     expect(navCurrent('chat', '/history')).toBeUndefined();
     const runHtml = renderToStaticMarkup(<Sidebar route="/runs/r-1" />);
@@ -71,6 +78,6 @@ describe('shell sidebar', () => {
     expect(counts).toEqual({ chat: 1, history: 1 });
     const html = renderToStaticMarkup(<SidebarNav route="/" counts={counts} />);
     expect(html).toContain('aria-label="聊天，1 项等你处理"');
-    expect(html).toContain('aria-label="任务历史，1 项等你处理"');
+    expect(html).toContain('aria-label="评审，1 项等你处理"');
   });
 });

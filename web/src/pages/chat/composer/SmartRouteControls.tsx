@@ -1,5 +1,6 @@
-// Smart composer controls: Direct Target selector (智能路由 / Fabel 快速编排 / @GrokBot / @Muse),
-// live scene & small-model guard preview pill, inline one-click Bot deploy, and Fabel workflow plan preview card.
+// What the workbench has to say about the message that is being written: who will probably take it, a bot that is not
+// running yet, the plan that was asked for. Nothing of it is shown when there is nothing to say. Who works on a message is
+// chosen in WhoWorks.
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   deployBot,
@@ -13,7 +14,8 @@ import {
   type ChatSceneSubtype,
   type FabelOrchestrateResponse,
 } from '../../../lib/chat-api';
-import { Icon, Status, Tag } from '../../../components/ui';
+import { Status, Tag } from '../../../components/ui';
+import { useI18n, type Locale } from '../../../lib/i18n';
 import { explain } from '../hooks/explain';
 
 export type SmartRouteTarget = 'auto' | 'fabel' | 'grokbot' | 'muse';
@@ -22,46 +24,27 @@ export interface LocalScenePreview {
   scene: 'design' | 'academic';
   subtype: ChatSceneSubtype;
   profileId: 'claudedesign' | 'academic-astra-science';
-  displayName: string;
-  badgeText: string;
 }
 
-const TARGET_OPTIONS: ReadonlyArray<{
-  value: SmartRouteTarget;
-  label: string;
-  title: string;
-  botId?: BotId;
-}> = [
-  { value: 'auto', label: '智能路由', title: '按内容自动匹配 Claude Design（设计/PPT/网页/界面）或 Astra 6.2 Max + Claude Science（学术论文）' },
-  { value: 'fabel', label: 'Fabel 快速编排', title: '由 Claude Fable 快速生成多 Agent 协作计划与执行步骤' },
-  { value: 'grokbot', label: '@GrokBot', title: '直连 GrokBot 快速问答与对话', botId: 'grokbot' },
-  { value: 'muse', label: '@Muse', title: '直连 Muse 快速问答与对话', botId: 'muse' },
-];
-
-const SUBTYPE_LABELS: Record<string, string> = {
-  ppt: 'PPT 演示',
-  web: '网页设计',
-  software: '软件界面',
-  visual: '视觉美术',
-  paper: '学术论文',
-  literature: '文献综述',
-  review: '同行评审',
-  stats: '统计分析',
-  latex: 'LaTeX 排版',
+/** What a message looks like, and who takes it then (src/chat/scene-router.ts decides). */
+const SUBTYPES: Record<string, [zh: string, en: string]> = {
+  ppt: ['一份演示文稿', 'a slide deck'],
+  web: ['网页设计', 'web design'],
+  software: ['界面设计', 'interface design'],
+  visual: ['画面设计', 'visual design'],
+  paper: ['论文写作', 'a paper'],
+  literature: ['文献综述', 'a literature review'],
+  review: ['论文评审', 'a paper review'],
+  stats: ['统计分析', 'statistics'],
+  latex: ['LaTeX 排版', 'LaTeX typesetting'],
+};
+const SCENES: Record<string, { zh: string; en: string; who: [zh: string, en: string] }> = {
+  design: { zh: '设计', en: 'design', who: ['Claude', 'Claude'] },
+  academic: { zh: '学术写作', en: 'academic writing', who: ['GPT 和 Claude', 'GPT and Claude'] },
 };
 
-const STEP_MODE_LABELS: Record<'read' | 'edit' | 'verify', string> = {
-  read: '分析',
-  edit: '执行',
-  verify: '核验',
-};
-
-const ROLE_LABELS: Record<'lead' | 'collaborator' | 'writer' | 'reviewer', string> = {
-  lead: '主控',
-  collaborator: '协作',
-  writer: '写入',
-  reviewer: '评审',
-};
+const STEPS: Record<'read' | 'edit' | 'verify', [zh: string, en: string]> = { read: ['读', 'reads'], edit: ['写', 'writes'], verify: ['检查', 'checks'] };
+const ROLES: Record<'lead' | 'collaborator' | 'writer' | 'reviewer', [zh: string, en: string]> = { lead: ['带头', 'leads'], collaborator: ['帮忙', 'helps'], writer: ['写', 'writes'], reviewer: ['检查', 'checks'] };
 
 interface SignalRule<S extends ChatSceneSubtype> {
   subtype: S;
@@ -159,8 +142,6 @@ export function detectLocalScenePreview(prompt: string): LocalScenePreview | nul
       scene: 'design',
       subtype: 'ppt',
       profileId: 'claudedesign',
-      displayName: 'Claude Design',
-      badgeText: '自动路由: Claude Design (claudedesign)',
     };
   }
   if (design.score < 3 && academic.score < 3) return null;
@@ -169,36 +150,24 @@ export function detectLocalScenePreview(prompt: string): LocalScenePreview | nul
       scene: 'academic',
       subtype: academic.subtype ?? 'paper',
       profileId: 'academic-astra-science',
-      displayName: 'Astra 6.2 Max + Claude Science',
-      badgeText: '自动路由: Astra 6.2 Max + Claude Science',
     };
   }
   return {
     scene: 'design',
     subtype: design.subtype ?? 'web',
     profileId: 'claudedesign',
-    displayName: 'Claude Design',
-    badgeText: '自动路由: Claude Design (claudedesign)',
   };
 }
 
-export function formatSceneBadge(scene: {
-  scene: ChatScene | string;
-  profileId?: string;
-  displayName?: string;
-  subtype?: string;
-}): string | null {
-  if (scene.scene === 'design' || scene.profileId === 'claudedesign') {
-    return '自动路由: Claude Design (claudedesign)';
-  }
-  if (scene.scene === 'academic' || scene.profileId === 'academic-astra-science') {
-    return '自动路由: Astra 6.2 Max + Claude Science';
-  }
-  if (scene.displayName) return `自动路由: ${scene.displayName}`;
-  return null;
+/** One sentence about who takes the message, or nothing when it is an ordinary one. */
+export function sceneWords(scene: { scene: ChatScene | string; subtype?: string }, locale: Locale = 'zh'): string | null {
+  const known = SCENES[scene.scene];
+  if (!known) return null;
+  const kind = scene.subtype ? SUBTYPES[scene.subtype] : undefined;
+  return locale === 'en' ? `This looks like ${kind?.[1] ?? known.en}, so ${known.who[1]} will take it` : `看起来是${kind?.[0] ?? known.zh}，会交给 ${known.who[0]}`;
 }
 
-/** Pure Fabel preview request builder: intentionally omits `chatId` so previewing never mutates an existing chat. */
+/** The request for a plan; it leaves out `chatId` so that looking at a plan never changes a chat. */
 export function buildFabelPreviewRequest(prompt: string, workspaceId?: string): { prompt: string; workspaceId?: string } {
   return {
     prompt: prompt.trim(),
@@ -212,7 +181,6 @@ export function botDisplayName(id: BotId): string {
 
 export interface SmartRouteControlsProps {
   target: SmartRouteTarget;
-  onTarget(target: SmartRouteTarget): void;
   input: string;
   chatId?: string;
   workspaceId?: string;
@@ -231,7 +199,6 @@ export interface SmartRouteControlsProps {
 
 export function SmartRouteControls({
   target,
-  onTarget,
   input,
   chatId,
   workspaceId,
@@ -244,6 +211,8 @@ export function SmartRouteControls({
   onLaunchFabelPlan,
   disableLiveFetch = false,
 }: SmartRouteControlsProps) {
+  const { t, locale } = useI18n();
+  const say = (words: [zh: string, en: string]) => t(words[0], words[1]);
   const [bots, setBots] = useState<BotStatusSnapshot[]>(() => initialBots ?? []);
   const [deployingBot, setDeployingBot] = useState<BotId | null>(null);
   const [botError, setBotError] = useState('');
@@ -305,7 +274,7 @@ export function SmartRouteControls({
         return exists ? current.map(item => (item.id === bot.id ? bot : item)) : [...current, bot];
       });
     } catch (cause) {
-      setBotError(explain(cause, `部署 ${botDisplayName(id)} 失败`));
+      setBotError(explain(cause, t(`${botDisplayName(id)} 没有启动`, `${botDisplayName(id)} did not start`)));
     } finally {
       setDeployingBot(null);
     }
@@ -320,117 +289,40 @@ export function SmartRouteControls({
       const result = await orchestrateWithFabelApi(buildFabelPreviewRequest(trimmed, workspaceId));
       onFabelPreview(result);
     } catch (cause) {
-      setFabelError(explain(cause, 'Fabel 编排预览失败'));
+      setFabelError(explain(cause, t('分工没有排出来', 'The plan could not be made')));
     } finally {
       setFabelLoading(false);
     }
   }
 
-  // Decide the live scene badge from server preview first, falling back to instant local regex.
-  const effectiveSceneBadge = useMemo(() => {
-    if (activeBot || target !== 'auto') return null;
-    if (serverPreview?.scene.matched) {
-      const text = formatSceneBadge(serverPreview.scene);
-      const subtype = serverPreview.scene.subtype ? SUBTYPE_LABELS[serverPreview.scene.subtype] : undefined;
-      return text ? { text, subtype, skills: serverPreview.recommendedSkills } : null;
-    }
-    if (localScene) {
-      return { text: localScene.badgeText, subtype: SUBTYPE_LABELS[localScene.subtype], skills: [] as string[] };
-    }
-    return null;
-  }, [activeBot, target, serverPreview, localScene]);
+  // The server decides; until it has answered, the same rules in this file give a first guess.
+  const guess = activeBot || target !== 'auto' ? null : serverPreview?.scene.matched ? serverPreview.scene : localScene;
+  const taker = guess ? sceneWords(guess, locale) : null;
+  const guard = serverPreview?.guard;
+  const answered = !activeBot && target === 'auto' && guard?.outcome === 'direct_answer' ? guard.decision.reason : null;
+  if (!taker && answered === null && !activeBot && target !== 'fabel' && !fabelPreview && !botError && !fabelError) return null;
 
-  const guardPreview = !activeBot && target === 'auto' ? serverPreview?.guard : undefined;
-  const canPreviewFabel = Boolean(input.trim()) && !disabled && !fabelLoading;
-
-  return <div className="smart-route-bar" aria-label="智能路由与直连目标">
-    <div className="smart-route-row">
-      <div className="smart-target-group" role="radiogroup" aria-label="对话路由目标">
-        {TARGET_OPTIONS.map(option => {
-          const snapshot = option.botId ? botById.get(option.botId) : undefined;
-          const isRunning = Boolean(snapshot?.running && snapshot.healthy);
-          const checked = target === option.value;
-          return <label key={option.value} className={`smart-target-pill${checked ? ' is-active' : ''}`} title={option.title}>
-            <input
-              type="radio"
-              name="smart-route-target"
-              value={option.value}
-              checked={checked}
-              disabled={disabled}
-              onChange={() => {
-                setBotError('');
-                setFabelError('');
-                onTarget(option.value);
-              }}
-            />
-            {option.botId ? (
-              <span
-                className={`smart-bot-dot${isRunning ? ' is-live' : ''}`}
-                aria-label={isRunning ? '运行中' : '未部署'}
-              />
-            ) : null}
-            <span>{option.label}</span>
-          </label>;
-        })}
-      </div>
-
-      <div className="smart-route-meta">
-        {target === 'fabel' || (!activeBot && input.trim().length > 0 && target === 'auto') ? (
-          <button
-            type="button"
-            className="btn sm ghost smart-fabel-btn"
-            disabled={!canPreviewFabel}
-            onClick={() => void handleFabelPreview()}
-            title="使用 Fabel 提前生成多 Agent 工作流编排计划"
-          >
-            <Icon name="layers" size={12} />
-            {fabelLoading ? '编排预览中…' : 'Fabel 编排预览'}
-          </button>
-        ) : null}
-
-        {effectiveSceneBadge ? (
-          <span className="smart-preview-pill is-scene" role="status">
-            <Tag tone="ok">{effectiveSceneBadge.text}</Tag>
-            {effectiveSceneBadge.subtype ? <small className="smart-subtype">{effectiveSceneBadge.subtype}</small> : null}
-          </span>
-        ) : null}
-
-        {guardPreview && guardPreview.outcome === 'cancel_duplicate' ? (
-          <span className="smart-preview-pill is-guard" role="status" title={guardPreview.decision.reason}>
-            <Tag tone="wait">小模型预检: 疑似重复问题</Tag>
-          </span>
-        ) : guardPreview && guardPreview.outcome === 'direct_answer' ? (
-          <span className="smart-preview-pill is-guard" role="status" title={guardPreview.decision.reason}>
-            <Tag>小模型直答快路径{guardPreview.decision.modelUsed ? ` · ${guardPreview.decision.modelUsed}` : ''}</Tag>
-          </span>
-        ) : null}
-      </div>
-    </div>
+  return <div className="notes" aria-label={t('关于这条消息', 'About this message')}>
+    {taker ? <p role="status">{taker}</p> : null}
+    {answered !== null ? <p role="status" title={answered}>{t('这一句会先由一个小模型直接回答', 'A small model will answer this one directly')}</p> : null}
+    {target === 'fabel' && !activeBot && !fabelPreview ? (
+      <p>
+        {t('发送以后先排分工，再开始做。', 'When you send this, the work is split up first.')}{' '}
+        <button type="button" className="btn-reset notes-link" disabled={!input.trim() || disabled || fabelLoading} onClick={() => void handleFabelPreview()}>
+          {fabelLoading ? t('正在排…', 'Making the plan…') : t('现在就看看怎么分', 'Show me the plan now')}
+        </button>
+      </p>
+    ) : null}
 
     {activeBot ? (
-      <div className={`smart-bot-strip${activeBotRunning ? ' is-live' : ' is-stopped'}`} role="region" aria-label={`${botDisplayName(activeBot)} 直连状态`}>
+      <div className={`smart-bot-strip${activeBotRunning ? ' is-live' : ' is-stopped'}`} role="region" aria-label={botDisplayName(activeBot)}>
         <div className="smart-bot-info">
-          <Status kind={activeBotRunning ? 'ok' : 'idle'}>
-            {botDisplayName(activeBot)} · {activeBotRunning ? '运行中' : '未部署'}
-          </Status>
-          {activeBotStatus ? (
-            <small className="mono muted">
-              {activeBotStatus.model} · {activeBotStatus.endpoint}
-              {activeBotStatus.serviceMode === 'mock' ? ' · 模拟模式' : ''}
-            </small>
-          ) : (
-            <small className="muted">直连发送时将直接向 {botDisplayName(activeBot)} 提问并记录在当前会话中</small>
-          )}
-          {mentionBot && target === 'auto' ? <Tag>已识别 @{mentionBot} 前缀</Tag> : null}
+          <Status kind={activeBotRunning ? 'ok' : 'idle'}>{activeBotRunning ? t(`${botDisplayName(activeBot)} 在运行`, `${botDisplayName(activeBot)} is running`) : t(`${botDisplayName(activeBot)} 还没启动`, `${botDisplayName(activeBot)} is not running`)}</Status>
+          {activeBotStatus ? <small className="mono muted">{activeBotStatus.model} · {activeBotStatus.endpoint}{activeBotStatus.serviceMode === 'mock' ? t(' · 只回写好的答案', ' · prepared answers only') : ''}</small> : null}
         </div>
         {!activeBotRunning ? (
-          <button
-            type="button"
-            className="btn sm primary smart-bot-deploy"
-            disabled={disabled || deployingBot === activeBot}
-            onClick={() => void handleDeployBot(activeBot)}
-          >
-            {deployingBot === activeBot ? '部署中…' : `一键部署 ${botDisplayName(activeBot)}`}
+          <button type="button" className="btn sm primary smart-bot-deploy" disabled={disabled || deployingBot === activeBot} onClick={() => void handleDeployBot(activeBot)}>
+            {deployingBot === activeBot ? t('正在启动…', 'Starting…') : t(`启动 ${botDisplayName(activeBot)}`, `Start ${botDisplayName(activeBot)}`)}
           </button>
         ) : null}
       </div>
@@ -440,60 +332,36 @@ export function SmartRouteControls({
     {fabelError ? <p className="smart-inline-error" role="alert">{fabelError}</p> : null}
 
     {fabelPreview ? (
-      <section className="fabel-plan-card" aria-label="Fabel 工作流编排计划">
+      <section className="fabel-plan-card" aria-label={t('分工', 'Who does what')}>
         <header className="fabel-plan-head">
           <div className="fabel-plan-title">
-            <Icon name="layers" size={14} />
-            <b>Fabel 工作流编排</b>
-            <Tag tone={fabelPreview.source === 'fabel-llm' ? 'ok' : 'wait'}>
-              {fabelPreview.source === 'fabel-llm' ? (fabelPreview.orchestratorModel ?? 'claude-fable-5-2') : '启发式编排'}
-            </Tag>
-            <Tag>{fabelPreview.scene}</Tag>
+            <b>{t('分工', 'Who does what')}</b>
+            <small className="muted">{fabelPreview.source === 'fabel-llm' ? fabelPreview.orchestratorModel : t('按规则排的，没有调用模型', 'made by rules, no model was called')}</small>
           </div>
           <div className="fabel-plan-actions">
-            {onLaunchFabelPlan ? (
-              <button
-                type="button"
-                className="btn sm primary"
-                disabled={disabled}
-                onClick={() => onLaunchFabelPlan(fabelPreview)}
-              >
-                一键启动编排
-              </button>
-            ) : null}
-            <button
-              type="button"
-              className="btn sm ghost"
-              onClick={() => onFabelPreview(null)}
-              aria-label="关闭编排预览"
-            >
-              收起
-            </button>
+            {onLaunchFabelPlan ? <button type="button" className="btn sm primary" disabled={disabled} onClick={() => onLaunchFabelPlan(fabelPreview)}>{t('就这样，开始', 'Good, start')}</button> : null}
+            <button type="button" className="btn sm ghost" onClick={() => onFabelPreview(null)}>{t('收起', 'Close')}</button>
           </div>
         </header>
 
         <p className="fabel-plan-summary">{fabelPreview.plan.summary}</p>
 
-        <div className="fabel-plan-agents" aria-label="规划 Agent 团队">
-          <span className="fabel-agent-chip is-lead">
-            <b>{fabelPreview.plan.lead.label}</b>
-            <small className="mono">{ROLE_LABELS[fabelPreview.plan.lead.role]} · {fabelPreview.plan.lead.model}{fabelPreview.plan.lead.effort ? `/${fabelPreview.plan.lead.effort}` : ''}</small>
-          </span>
-          {fabelPreview.plan.members.map(member => (
-            <span key={`${member.label}-${member.model}`} className="fabel-agent-chip">
+        <div className="fabel-plan-agents" aria-label={t('有谁', 'Who takes part')}>
+          {[fabelPreview.plan.lead, ...fabelPreview.plan.members].map((member, index) => (
+            <span key={`${member.label}-${member.model}`} className={`fabel-agent-chip${index ? '' : ' is-lead'}`}>
               <b>{member.label}</b>
-              <small className="mono">{ROLE_LABELS[member.role]} · {member.model}{member.effort ? `/${member.effort}` : ''}</small>
+              <small>{say(ROLES[member.role])} · <span className="mono">{member.model}</span></small>
             </span>
           ))}
         </div>
 
-        <ol className="fabel-plan-steps" aria-label="有序执行步骤">
-          {fabelPreview.plan.steps.map(step => (
+        <ol className="fabel-plan-steps" aria-label={t('先后顺序', 'In this order')}>
+          {fabelPreview.plan.steps.map((step, index) => (
             <li key={step.id} className="fabel-step-row">
-              <span className="fabel-step-id mono">{step.id}</span>
+              <span className="fabel-step-id mono">{index + 1}</span>
               <span className="fabel-step-main">
                 <b>{step.title}</b>
-                <small>{step.owner} · {STEP_MODE_LABELS[step.mode]} · 产物：{step.deliverable}</small>
+                <small>{step.owner} · {say(STEPS[step.mode])} · {t('交出 ', 'hands in ')}{step.deliverable}</small>
               </span>
             </li>
           ))}
@@ -501,7 +369,7 @@ export function SmartRouteControls({
 
         {fabelPreview.plan.recommendedSkills.length > 0 ? (
           <div className="fabel-plan-skills">
-            <small className="muted">推荐 Skill：</small>
+            <small className="muted">{t('会用到的技能：', 'Skills it will use: ')}</small>
             {fabelPreview.plan.recommendedSkills.map(skill => <Tag key={skill}>{skill}</Tag>)}
           </div>
         ) : null}

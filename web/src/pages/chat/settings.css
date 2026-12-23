@@ -166,7 +166,7 @@
 .settings-panel .settings-draft-prompt p{color:var(--ink-2);font-size:var(--fs-dense)}
 .settings-panel .settings-draft-actions{display:flex;gap:8px}
 /* Sticks to the scroll container's content edge; a container with bottom padding sets --settings-save-inset to that padding so nothing scrolls visibly below the bar. */
-.settings-panel .settings-save{position:sticky;bottom:calc(0px - var(--settings-save-inset,0px));z-index:var(--z-sticky);display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;padding:10px 18px;border:1px solid var(--line-2);border-radius:var(--r2);background:var(--surface);box-shadow:0 -10px 22px -16px rgba(41,53,83,.4)}
+.settings-panel .settings-save{position:sticky;bottom:calc(0px - var(--settings-save-inset,0px));z-index:var(--z-sticky);display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;padding:10px 18px;border:1px solid var(--line-2);border-radius:var(--r2);background:var(--surface);box-shadow:0 -10px 22px -16px rgba(72,58,30,.4)}
 .settings-panel .settings-save-state{display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 12px;min-width:0}
 .settings-panel .settings-save-state b{color:var(--muted);font-weight:600;white-space:nowrap}
 .settings-panel .settings-save[data-dirty] .settings-save-state b{color:var(--ink)}

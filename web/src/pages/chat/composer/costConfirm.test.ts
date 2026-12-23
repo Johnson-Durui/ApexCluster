@@ -25,9 +25,10 @@ describe('cost confirmation', () => {
   });
 
   it('lists only the missing items', () => {
-    expect(missingForSend({ hasContent: false, costConfirmed: false, needsCost: true, pipeline: true, workspace: false, preset: true })).toEqual(['输入内容', '额度确认', '项目目录']);
+    expect(missingForSend({ hasContent: false, costConfirmed: false, needsCost: true, pipeline: true, workspace: false, preset: true })).toEqual(['要做什么', '勾上左边这一条', '项目文件夹']);
     expect(missingForSend({ hasContent: true, costConfirmed: true, needsCost: true, pipeline: false, workspace: false, preset: false })).toEqual([]);
     expect(missingForSend({ hasContent: true, costConfirmed: false, needsCost: false, pipeline: false, workspace: false, preset: false })).toEqual([]);
-    expect(missingForSend({ hasContent: true, costConfirmed: true, needsCost: true, pipeline: false, workspace: false, preset: false, teamInvalid: true })).toEqual(['自定义团队配置']);
+    expect(missingForSend({ hasContent: true, costConfirmed: true, needsCost: true, pipeline: false, workspace: false, preset: false, teamInvalid: true })).toEqual(['把人挑好']);
+    expect(missingForSend({ hasContent: false, costConfirmed: true, needsCost: true, pipeline: true, workspace: false, preset: true }, 'en')).toEqual(['what to do', 'a project folder']);
   });
 });

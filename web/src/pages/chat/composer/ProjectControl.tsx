@@ -6,6 +6,7 @@ import { useRef, useState } from 'react';
 import Popover from '../../../components/Popover';
 import { Icon } from '../../../components/ui';
 import type { ChatRecord, WorkspaceGrant } from '../../../lib/chat-api';
+import { useI18n } from '../../../lib/i18n';
 
 /** Runs the OS folder pick; closes the panel only when a folder was selected and the panel is still open. */
 export async function chooseAndClose(choose: () => Promise<boolean> | void, isOpen: () => boolean, close: () => void): Promise<void> {
@@ -36,29 +37,30 @@ export function ProjectControl({ chat, unavailable = false, workspaces, selected
   onOpenBrowserPicker?(): void;
   onRevoke(id: string): void;
 }) {
+  const { t } = useI18n();
   const [manage, setManage] = useState(false);
   const [confirming, setConfirming] = useState<string | null>(null);
   const open = useRef(false);
   const bound = workspaces.find(item => item.id === (chat?.workspaceId ?? selected));
   if (chat) {
-    return <span className="workspace-chip c-pill is-static" title={bound?.path ?? (chat.workspaceId ? '已绑定的工作区当前不可用' : '未授权项目目录')}>
-      <Icon name={chat.workspaceId ? 'folder' : 'monitor'} size={14} /><span>{bound?.name ?? (chat.workspaceId ? '工作区不可用' : '仅对话')}</span>
+    return <span className="workspace-chip c-pill is-static" title={bound?.path ?? (chat.workspaceId ? t('这段聊天用的文件夹现在打不开', 'The folder of this chat cannot be opened right now') : t('这段聊天没有选项目文件夹', 'No project folder was chosen for this chat'))}>
+      <Icon name={chat.workspaceId ? 'folder' : 'monitor'} size={14} /><span>{bound?.name ?? (chat.workspaceId ? t('文件夹打不开', 'Folder not available') : t('只聊天', 'Chat only'))}</span>
     </span>;
   }
   if (unavailable) {
-    const words = unavailable === 'loading' ? '项目目录…' : '项目目录不可用';
-    return <span className="workspace-chip c-pill is-static is-unavailable" aria-disabled="true" title={unavailable === 'loading' ? '正在恢复聊天' : '聊天未加载，无法读取它的项目目录'}>
+    const words = unavailable === 'loading' ? t('项目文件夹…', 'Project folder…') : t('项目文件夹打不开', 'Project folder not available');
+    return <span className="workspace-chip c-pill is-static is-unavailable" aria-disabled="true" title={unavailable === 'loading' ? t('正在打开这段聊天', 'Opening this chat') : t('聊天没有打开，所以不知道它用的是哪个文件夹', 'This chat did not open, so its folder is not known')}>
       <Icon name="folder" size={14} /><span>{words}</span>
     </span>;
   }
   const pickerOff = nativePicker === false;
-  return <Popover label="项目目录" placement="up" buttonClassName="c-pill workspace-open" panelClassName="project-pop" onOpenChange={next => { open.current = next; }}
-    button={<><Icon name="folder" size={14} /><span>{bound ? `项目：${bound.name}` : '仅对话 · 未授权目录'}</span><Icon name="chevron-down" size={12} /></>}>
+  return <Popover label={t('项目文件夹', 'Project folder')} placement="up" buttonClassName="c-pill workspace-open" panelClassName="project-pop" onOpenChange={next => { open.current = next; }}
+    button={<><Icon name="folder" size={14} /><span>{bound ? bound.name : t('选项目文件夹', 'Choose a project folder')}</span><Icon name="chevron-down" size={12} /></>}>
     {close => <>
-      <h2>项目目录</h2>
-      <label className="field"><span className="sr-only">项目工作区</span>
+      <h2>{t('项目文件夹', 'Project folder')}</h2>
+      <label className="field"><span className="sr-only">{t('选过的文件夹', 'Folders chosen before')}</span>
         <select value={selected} disabled={sending || busy} onChange={event => { onSelect(event.target.value); close(); }}>
-          <option value="">仅对话，不授权目录</option>
+          <option value="">{t('只聊天，不碰任何文件', 'Chat only, no files are touched')}</option>
           {workspaces.map(item => <option key={item.id} value={item.id}>{item.name} — {item.path}</option>)}
         </select>
       </label>
@@ -74,7 +76,7 @@ export function ProjectControl({ chat, unavailable = false, workspaces, selected
           }}
         >
           <Icon name="folder" size={14} />
-          浏览目录 / Worktree
+          {t('选文件夹…', 'Choose a folder…')}
         </button>
         {!pickerOff ? (
           <button
@@ -82,23 +84,22 @@ export function ProjectControl({ chat, unavailable = false, workspaces, selected
             className="btn sm workspace-choose"
             onClick={() => void chooseAndClose(onChoose, () => open.current, closeKeepingFocus(close))}
             disabled={sending || busy}
-            title="打开系统文件夹选择窗口"
           >
             <Icon name="monitor" size={14} />
-            {busy ? '等待目录选择…' : '用系统选择目录'}
+            {busy ? t('等你选好…', 'Waiting for you to choose…') : t('用系统的窗口选', 'Use the system window')}
           </button>
         ) : null}
       </div>
-      <p className="muted">支持本地浏览器选目录与 Git Worktree 并行隔离；生成文件会保存到所选工作区。</p>
+      <p className="muted">{t('改动会写进你选的文件夹。想先在一份单独的副本里改（git worktree），点“选文件夹”，在那里新建一份。', 'Changes are written into the folder you choose. To work in a separate copy first (git worktree), choose a folder and make one there.')}</p>
       {workspaces.length ? <div className="workspace-manage">
-        <button type="button" className="btn-reset manage-toggle" aria-expanded={manage} onClick={() => setManage(value => !value)}><Icon name={manage ? 'chevron-down' : 'chevron-right'} size={12} />管理已授权目录</button>
+        <button type="button" className="btn-reset manage-toggle" aria-expanded={manage} onClick={() => setManage(value => !value)}><Icon name={manage ? 'chevron-down' : 'chevron-right'} size={12} />{t('选过的文件夹', 'Folders chosen before')}</button>
         {manage ? <ul className="workspace-grants">{workspaces.map(item => <li key={item.id}>
           <span><b>{item.name}</b><small className="mono">{item.path}</small></span>
-          {confirming === item.id ? <span className="grant-confirm" role="group" aria-label="确认撤销授权">
-            <span>撤销对“{item.name}”的访问授权？正在使用它的任务会停止。</span>
-            <button type="button" className="btn danger sm" disabled={busy || sending} onClick={() => { setConfirming(null); onRevoke(item.id); }}>确认撤销</button>
-            <button type="button" className="btn ghost sm" onClick={() => setConfirming(null)}>返回</button>
-          </span> : <button type="button" className="btn ghost sm" disabled={busy || sending} onClick={() => setConfirming(item.id)}>撤销授权</button>}
+          {confirming === item.id ? <span className="grant-confirm" role="group" aria-label={t('不再使用这个文件夹', 'Stop using this folder')}>
+            <span>{t(`以后不再让它读写“${item.name}”？正在用它的任务会停下。`, `Stop reading and writing in “${item.name}”? Tasks that use it will stop.`)}</span>
+            <button type="button" className="btn danger sm" disabled={busy || sending} onClick={() => { setConfirming(null); onRevoke(item.id); }}>{t('不再使用', 'Stop using it')}</button>
+            <button type="button" className="btn ghost sm" onClick={() => setConfirming(null)}>{t('返回', 'Back')}</button>
+          </span> : <button type="button" className="btn ghost sm" disabled={busy || sending} onClick={() => setConfirming(item.id)}>{t('不再使用', 'Stop using it')}</button>}
         </li>)}</ul> : null}
       </div> : null}
     </>}

@@ -1,7 +1,6 @@
-/* ApexCluster v2.0 Design Tokens — Command Deck Porcelain Light (default flagship theme via :root / data-theme="light")
-   + Obsidian Nocturne Dark (optional dark toggle via <html data-theme="dark"> & ThemeProvider).
-   Quiet monochrome chrome framing high-craft multi-lab workspaces; semantic colour reserved for attention,
-   git diffs, and 6-Lab identity accents. Every text token clears WCAG >= 4.5:1 in both themes. */
+/* Design tokens. The workbench has the colours of the receipt (receipt/src/paper.css): warm paper, dark ink and one accent,
+   the green of the stamp. Red is for what failed or was sent back, amber for what waits for you or needs a look. Light is
+   the default; <html data-theme="dark"> switches. Every text token clears WCAG 4.5:1 in both themes. */
 
 :root{
   color-scheme:light;
@@ -9,106 +8,106 @@
   --mono:"JetBrains Mono","Cascadia Code","Cascadia Mono","SF Mono",Consolas,"Microsoft YaHei UI",ui-monospace,monospace;
   --num:Georgia,"Times New Roman","Microsoft YaHei UI",serif;
 
-  /* Command Deck Porcelain planes (Light) */
-  --shell-frame:#eef1f5;
-  --canvas:#eef1f5;
-  --side-bg:#f3f5f8;
-  --pane:#fbfbf9;
-  --pane-elevated:#ffffff;
-  --paper:#fcfbf8;
+  /* Planes */
+  --shell-frame:#ebe6da;
+  --canvas:#ebe6da;
+  --side-bg:#f0ece2;
+  --pane:#fbf9f4;
+  --pane-elevated:#fffefb;
+  --paper:#fcf9f1;
   --desk:#e7e2d6;
-  --surface:#ffffff;
-  --surface-2:#f6f8fb;
-  --surface-3:#edf1f7;
-  --code-bg:#f4f7fb;
-  --mist-0:#f7f8fb;
-  --mist-1:#e6ebf2;
+  --surface:#fffefb;
+  --surface-2:#f6f2e9;
+  --surface-3:#eee9dc;
+  --code-bg:#f5f1e7;
+  --mist-0:#f8f5ed;
+  --mist-1:#e9e4d8;
   --mist:linear-gradient(180deg,var(--mist-0),var(--mist-1));
-  --grid:rgba(41,53,83,.055);
+  --grid:rgba(72,58,30,.055);
 
   /* Hairlines & subtle surface mixes */
-  --line:#e0e5ed;
-  --line-2:#cbd3e0;
-  --line-3:#aeb9d0;
-  --hover:rgba(41,53,83,.04);
-  --select:rgba(41,53,83,.075);
+  --line:#e4ddcf;
+  --line-2:#d2c9b7;
+  --line-3:#b5ab96;
+  --hover:rgba(72,58,30,.05);
+  --select:rgba(72,58,30,.09);
   --pill-bg:transparent;
   --pill-hover:color-mix(in srgb,var(--ink) 5%,transparent);
   --pill-active:color-mix(in srgb,var(--ink) 9%,var(--surface));
   --pill-active-muted:color-mix(in srgb,var(--ink) 5%,var(--pane));
-  --veil:rgba(24,34,56,.22);
-  --decision-bg:linear-gradient(180deg,#f5f7fb,#ffffff 76px);
+  --veil:rgba(42,36,24,.3);
+  --decision-bg:linear-gradient(180deg,#fbf5e4,#fffefb 76px);
 
   /* Text ink tokens (>=4.5:1 on canvas/pane/surface): --ink --ink-2 --muted. Glyph/rule-only: --faint --ghost */
-  --ink:#293553;
-  --ink-hover:#1f2942;
-  --ink-2:#475674;
-  --muted:#5d6883;
-  --faint:#77819a;
-  --ghost:#9aa5bb;
+  --ink:#2a2823;
+  --ink-hover:#14130f;
+  --ink-2:#4d483d;
+  --muted:#686152;
+  --faint:#857d6c;
+  --ghost:#a79e8b;
   --on-dark:#ffffff;
 
   /* State tokens (always glyph + word + colour) */
-  --run:#1f232b;
-  --queued:#8f9ab0;
-  --idle:#77819a;
-  --stop:#5d6883;
-  --ok:#1d7146;
-  --ok-bg:#e9f3ed;
-  --ok-line:#b5d6c1;
-  --wait:#975006;
-  --wait-bg:#fbf1e3;
-  --wait-line:#e3c79c;
+  --run:#2a2823;
+  --queued:#a09781;
+  --idle:#857d6c;
+  --stop:#686152;
+  --ok:#17694a;
+  --ok-bg:#e6f0e8;
+  --ok-line:#b3d0bf;
+  --wait:#8a5200;
+  --wait-bg:#fbf0da;
+  --wait-line:#e3c893;
   --wait-bar:#b7781f;
-  --err:#b42318;
-  --err-bg:#fbeceb;
-  --err-line:#e2b3ae;
+  --err:#b32b18;
+  --err-bg:#fbebe6;
+  --err-line:#e6b9ae;
   --mock-ink:#4f4b2c;
-  --mock-bg:#f7f6ef;
+  --mock-bg:#f7f3e4;
   --mock-line:#b0a97c;
 
-  /* Orca-inspired attention & diff semantic tokens */
-  --agent-working:#b45309;
-  --agent-question:#c2410c;
-  --unread:#2563eb;
-  --ai-accent:#7c3aed;
-  --git-add:#15803d;
-  --git-del:#b91c1c;
-  --git-add-bg:color-mix(in srgb,#16a34a 12%,transparent);
-  --git-del-bg:color-mix(in srgb,#dc2626 11%,transparent);
+  /* Attention, the accent, and lines added or removed */
+  --agent-working:#4d483d;
+  --agent-question:#94500a;
+  --unread:#17694a;
+  --accent:#17694a;
+  --git-add:#17694a;
+  --git-del:#b32b18;
+  --git-add-bg:color-mix(in srgb,#17694a 12%,transparent);
+  --git-del-bg:color-mix(in srgb,#c0301c 11%,transparent);
 
-  /* Indigo: exclusively reserved for human decision gates (等你决定 / Needs You) */
-  --gate:#586b99;
-  --gate-ink:#40527f;
-  --gate-hover:#34446c;
-  --gate-bg:#edf0f7;
-  --gate-line:#b9c3d8;
+  /* What waits for your decision */
+  --gate:#a8741a;
+  --gate-ink:#7a4a00;
+  --gate-hover:#5e3900;
+  --gate-bg:#fbf0da;
+  --gate-line:#e0c58d;
 
-  /* 6-Lab identity accents */
+  /* Vendors */
   --lab-anthropic:#aa5131;
   --lab-openai:#17677f;
-  --lab-google:#2563eb;
-  --lab-xai:#68449c;
+  --lab-google:#3a62a8;
+  --lab-xai:#4a5f7a;
   --lab-deepseek:#0b8274;
-  --lab-meta:#0369a1;
+  --lab-meta:#2f6f95;
 
   /* Seat inks (matching observatoryTheme.SEAT_INKS) */
   --s-claude:#aa5131;
   --s-astra:#17677f;
   --s-sol:#927315;
-  --s-grok:#68449c;
+  --s-grok:#4a5f7a;
   --s-opus:#94344d;
-  --s-carbon:#a05188;
-  --s-hydrogen:#9572ae;
+  --s-carbon:#8a5a66;
+  --s-hydrogen:#66757f;
   --s-deepseek:#0b8274;
-  --s-mini:#728a2f;
+  --s-mini:#657b28;
 
   /* Immutable anti-spoofing security chrome tokens (approvals & workspace grants) */
-  --security-bg:#ffffff;
-  --security-fg:#141b2d;
-  --security-muted:#51607e;
-  --security-border:#b9c3d8;
-  --security-accent:#40527f;
+  --security-bg:#fffefb;
+  --security-fg:#1d1b17;
+  --security-muted:#5b5549;
+  --security-border:#d2c9b7;
+  --security-accent:#4d483d;
 
   /* Type scale (11.5px minimum anywhere) */
   --fs-meta:11.5px; --fs-dense:12.5px; --fs-ui:13px; --fs-body:14px; --fs-section:15px; --fs-gate:16px;
@@ -127,24 +126,24 @@
   --r1:3px; --r2:6px; --r3:10px; --pill:999px; --chamfer:14px; --chamfer-sm:8px;
 
   /* 3-tier elevation cap: hairline -> subtle card lift -> floating sheet */
-  --e1:0 1px 2px rgba(41,53,83,.06),0 8px 20px -12px rgba(41,53,83,.24);
-  --e2:inset 0 1px 0 rgba(255,255,255,.95),0 2px 4px rgba(41,53,83,.07),0 16px 30px -14px rgba(41,53,83,.28);
-  --e-gate:drop-shadow(0 10px 20px rgba(64,82,127,.13));
-  --e-sheet:0 24px 64px -16px rgba(28,40,68,.24),0 4px 16px -4px rgba(28,40,68,.08),0 0 0 1px rgba(41,53,83,.06);
+  --e1:0 1px 2px rgba(72,58,30,.07),0 8px 20px -12px rgba(72,58,30,.26);
+  --e2:inset 0 1px 0 rgba(255,255,255,.95),0 2px 4px rgba(72,58,30,.08),0 16px 30px -14px rgba(72,58,30,.3);
+  --e-gate:drop-shadow(0 8px 16px rgba(72,58,30,.12));
+  --e-sheet:0 24px 64px -16px rgba(48,38,18,.3),0 4px 16px -4px rgba(48,38,18,.1),0 0 0 1px rgba(72,58,30,.07);
 
   /* Glass material */
-  --glass-bg:rgba(255,255,255,.84);
-  --glass-strong-bg:rgba(255,255,255,.94);
-  --glass-blur:blur(14px) saturate(1.15);
-  --glass-strong-blur:blur(22px) saturate(1.22);
-  --glass-line:rgba(164,177,202,.62);
-  --glass-shadow:inset 0 1px 0 #ffffff,0 8px 28px rgba(41,53,83,.09);
+  --glass-bg:var(--surface);
+  --glass-strong-bg:var(--surface);
+  --glass-blur:none;
+  --glass-strong-blur:none;
+  --glass-line:var(--line-2);
+  --glass-shadow:0 1px 2px rgba(72,58,30,.05),0 10px 30px -8px rgba(72,58,30,.16);
 
   /* Focus */
   --focus-outline:2px solid var(--ink);
   --focus-offset:2px;
-  --focus-halo:0 0 0 4px rgba(255,255,255,.9);
-  --field-focus:0 0 0 3px rgba(41,53,83,.10);
+  --focus-halo:0 0 0 4px rgba(255,254,251,.9);
+  --field-focus:0 0 0 3px rgba(72,58,30,.12);
 
   /* Motion */
   --ease-out:cubic-bezier(.16,1,.3,1);
@@ -158,115 +157,115 @@
   --z-split:3; --z-sticky:10; --z-pop:40; --z-toast:60;
 }
 
-/* Obsidian Nocturne (Optional Dark Theme — enabled via ThemeProvider / <html data-theme="dark">) */
+/* Dark: the same room at night */
 :root[data-theme="dark"]{
   color-scheme:dark;
-  --shell-frame:#090b10;
-  --canvas:#090b10;
-  --side-bg:#0d1017;
-  --pane:#11141c;
-  --pane-elevated:#171b26;
-  --paper:#131720;
+  --shell-frame:#161411;
+  --canvas:#161411;
+  --side-bg:#1a1815;
+  --pane:#1f1d1a;
+  --pane-elevated:#292621;
+  --paper:#24211d;
   --desk:#1a1916;
-  --surface:#161b26;
-  --surface-2:#1c2230;
-  --surface-3:#232b3c;
-  --code-bg:#0c0f16;
-  --mist-0:#121723;
-  --mist-1:#0b0e15;
+  --surface:#262420;
+  --surface-2:#2d2a25;
+  --surface-3:#37332c;
+  --code-bg:#1a1815;
+  --mist-0:#23201c;
+  --mist-1:#1a1815;
   --mist:linear-gradient(180deg,var(--mist-0),var(--mist-1));
-  --grid:rgba(226,232,240,.045);
+  --grid:rgba(236,230,216,.045);
 
-  --line:rgba(226,232,240,.085);
-  --line-2:rgba(226,232,240,.145);
-  --line-3:rgba(226,232,240,.25);
+  --line:rgba(236,230,216,.1);
+  --line-2:rgba(236,230,216,.17);
+  --line-3:rgba(236,230,216,.28);
   --hover:color-mix(in srgb,var(--ink) 6%,transparent);
   --select:color-mix(in srgb,var(--ink) 11%,transparent);
   --pill-bg:transparent;
   --pill-hover:color-mix(in srgb,var(--ink) 7%,transparent);
   --pill-active:color-mix(in srgb,var(--ink) 14%,var(--pane));
   --pill-active-muted:color-mix(in srgb,var(--ink) 7%,var(--pane));
-  --veil:rgba(4,6,11,.72);
-  --decision-bg:linear-gradient(180deg,#182034,#131826 76px);
+  --veil:rgba(10,8,5,.72);
+  --decision-bg:linear-gradient(180deg,#332b1c,#262420 76px);
 
-  --ink:#edf1f8;
+  --ink:#ece6d8;
   --ink-hover:#ffffff;
-  --ink-2:#c4cee0;
-  --muted:#93a1ba;
-  --faint:#6b7892;
-  --ghost:#4a556a;
-  --on-dark:#090b10;
+  --ink-2:#cbc3b2;
+  --muted:#a89f8d;
+  --faint:#7f7768;
+  --ghost:#5d574b;
+  --on-dark:#161411;
 
-  --run:#edf1f8;
-  --queued:#7f8da6;
-  --idle:#6b7892;
-  --stop:#93a1ba;
-  --ok:#4ade80;
-  --ok-bg:color-mix(in srgb,#22c55e 14%,var(--surface));
-  --ok-line:color-mix(in srgb,#4ade80 34%,transparent);
-  --wait:#f5b942;
-  --wait-bg:color-mix(in srgb,#f5b942 14%,var(--surface));
-  --wait-line:color-mix(in srgb,#f5b942 34%,transparent);
-  --wait-bar:#eab308;
-  --err:#ff7b7d;
-  --err-bg:color-mix(in srgb,#f87171 15%,var(--surface));
-  --err-line:color-mix(in srgb,#f87171 36%,transparent);
+  --run:#ece6d8;
+  --queued:#8f8675;
+  --idle:#7f7768;
+  --stop:#a89f8d;
+  --ok:#7cc9a5;
+  --ok-bg:color-mix(in srgb,#4fa37e 16%,var(--surface));
+  --ok-line:color-mix(in srgb,#7cc9a5 34%,transparent);
+  --wait:#e5b567;
+  --wait-bg:color-mix(in srgb,#e5b567 13%,var(--surface));
+  --wait-line:color-mix(in srgb,#e5b567 34%,transparent);
+  --wait-bar:#d3a04c;
+  --err:#f39a87;
+  --err-bg:color-mix(in srgb,#e2674f 15%,var(--surface));
+  --err-line:color-mix(in srgb,#f39a87 36%,transparent);
   --mock-ink:#d8cf8a;
   --mock-bg:color-mix(in srgb,#d8cf8a 12%,var(--surface));
   --mock-line:color-mix(in srgb,#d8cf8a 34%,transparent);
 
-  --agent-working:#eab308;
-  --agent-question:#fb923c;
-  --unread:#60a5fa;
-  --ai-accent:#a78bfa;
-  --git-add:#4ade80;
-  --git-del:#f87171;
-  --git-add-bg:color-mix(in srgb,#4ade80 15%,transparent);
-  --git-del-bg:color-mix(in srgb,#f87171 16%,transparent);
+  --agent-working:#cbc3b2;
+  --agent-question:#eeb163;
+  --unread:#7cc9a5;
+  --accent:#7cc9a5;
+  --git-add:#7cc9a5;
+  --git-del:#f39a87;
+  --git-add-bg:color-mix(in srgb,#7cc9a5 14%,transparent);
+  --git-del-bg:color-mix(in srgb,#f39a87 15%,transparent);
 
-  --gate:#8199f8;
-  --gate-ink:#9eb3ff;
-  --gate-hover:#b8c7ff;
-  --gate-bg:color-mix(in srgb,#8199f8 15%,var(--surface));
-  --gate-line:color-mix(in srgb,#8199f8 36%,transparent);
+  --gate:#d3a04c;
+  --gate-ink:#edc27c;
+  --gate-hover:#f6d7a1;
+  --gate-bg:color-mix(in srgb,#e5b567 13%,var(--surface));
+  --gate-line:color-mix(in srgb,#e5b567 36%,transparent);
 
   --lab-anthropic:#f08c68;
   --lab-openai:#53c5e6;
-  --lab-google:#60a5fa;
-  --lab-xai:#b993f5;
+  --lab-google:#8fb0e0;
+  --lab-xai:#9db4d0;
   --lab-deepseek:#46d3bd;
-  --lab-meta:#38bdf8;
+  --lab-meta:#7fb8d8;
 
   --s-claude:#f08c68;
   --s-astra:#53c5e6;
   --s-sol:#e8be55;
-  --s-grok:#b993f5;
+  --s-grok:#9db4d0;
   --s-opus:#f07b9a;
-  --s-carbon:#e08cc4;
-  --s-hydrogen:#c4a3ec;
+  --s-carbon:#d9a0ae;
+  --s-hydrogen:#a9b7c2;
   --s-deepseek:#46d3bd;
   --s-mini:#a8d45d;
 
-  --security-bg:#0d111a;
-  --security-fg:#f2f5fb;
-  --security-muted:#99a7c2;
-  --security-border:rgba(158,179,255,.32);
-  --security-accent:#9eb3ff;
+  --security-bg:#1d1b17;
+  --security-fg:#f6f1e5;
+  --security-muted:#b0a897;
+  --security-border:rgba(236,230,216,.28);
+  --security-accent:#cbc3b2;
 
   --e1:0 1px 2px rgba(0,0,0,.32),0 8px 20px -10px rgba(0,0,0,.55);
   --e2:inset 0 1px 0 rgba(255,255,255,.06),0 2px 6px rgba(0,0,0,.38),0 16px 32px -12px rgba(0,0,0,.62);
   --e-gate:drop-shadow(0 12px 24px rgba(0,0,0,.45));
   --e-sheet:0 28px 72px -16px rgba(0,0,0,.78),0 0 0 1px rgba(255,255,255,.06);
 
-  --glass-bg:rgba(22,27,38,.82);
-  --glass-strong-bg:rgba(19,23,33,.93);
-  --glass-blur:blur(14px) saturate(1.15);
-  --glass-strong-blur:blur(20px) saturate(1.15);
-  --glass-line:rgba(226,232,240,.14);
-  --glass-shadow:inset 0 1px 0 rgba(255,255,255,.06),0 10px 34px rgba(0,0,0,.46);
+  --glass-bg:var(--surface);
+  --glass-strong-bg:var(--surface);
+  --glass-blur:none;
+  --glass-strong-blur:none;
+  --glass-line:var(--line-2);
+  --glass-shadow:0 10px 30px -6px rgba(0,0,0,.5);
 
-  --focus-halo:0 0 0 4px rgba(9,11,16,.85);
-  --field-focus:0 0 0 3px rgba(158,179,255,.22);
+  --focus-halo:0 0 0 4px rgba(22,20,17,.85);
+  --field-focus:0 0 0 3px rgba(236,230,216,.16);
 }
 
 @media (max-width:1599px){:root{--insp-w:340px}}

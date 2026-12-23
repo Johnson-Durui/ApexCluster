@@ -11,19 +11,19 @@ describe('project control', () => {
   it('shows a disabled chip, never the new-chat picker, while an existing chat loads or after it failed to load', () => {
     const loading = renderToStaticMarkup(<ProjectControl chat={null} unavailable="loading" {...base} />);
     expect(loading).toContain('aria-disabled="true"');
-    expect(loading).toContain('项目目录…');
+    expect(loading).toContain('项目文件夹…');
     expect(loading).not.toContain('aria-haspopup');
-    expect(loading).not.toContain('未授权目录');
+    expect(loading).not.toContain('选项目文件夹');
     const failed = renderToStaticMarkup(<ProjectControl chat={null} unavailable="failed" {...base} />);
-    expect(failed).toContain('项目目录不可用');
+    expect(failed).toContain('项目文件夹打不开');
     expect(failed).not.toContain('aria-haspopup');
-    expect(failed).not.toContain('用系统选择目录');
+    expect(failed).not.toContain('用系统的窗口选');
   });
 
   it('still offers the picker for a new chat', () => {
     const html = renderToStaticMarkup(<ProjectControl chat={null} {...base} />);
     expect(html).toContain('aria-haspopup="dialog"');
-    expect(html).toContain('仅对话 · 未授权目录');
+    expect(html).toContain('选项目文件夹');
   });
 
   it('closes the picker after a successful OS folder pick, only while it is still open', async () => {

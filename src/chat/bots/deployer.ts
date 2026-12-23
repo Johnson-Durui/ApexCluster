@@ -1,4 +1,5 @@
 import { spawn, type ChildProcess } from 'node:child_process';
+import { once } from 'node:events';
 import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
@@ -465,7 +466,9 @@ export class BotDeployManager {
     });
 
     if (!child.pid) {
-      const message = `Failed to spawn local ${botId} Node process`;
+      // The reason arrives as an 'error' event, and one that nobody listens to would end the server.
+      const [reason] = await once(child, 'error') as [Error];
+      const message = `Failed to start the local ${botId} process: ${reason.message}`;
       this.lastErrors.set(botId, message);
       throw new Error(message);
     }
@@ -521,16 +524,18 @@ export class BotDeployManager {
       child.stderr?.on('data', chunk => {
         managed.stderrTail = (managed.stderrTail + String(chunk)).slice(-MAX_TAIL_CHARS);
       });
-      child.once('error', error => fail(error));
+      child.on('error', error => fail(error));
       child.once('close', code => {
         fail(new Error(`Local ${botId} process exited early (${code ?? 'null'}): ${managed.stderrTail.trim() || 'no stderr'}`));
       });
     });
 
+    // Nobody waits for it when the next step already fails.
+    listeningPromise.catch(() => undefined);
     this.managedLocal.set(botId, managed);
-    this.writePidFile(botId, managed.pid);
 
     try {
+      this.writePidFile(botId, managed.pid);
       const boundPort = await Promise.race([
         listeningPromise,
         delay(readyTimeoutMs).then(() => {

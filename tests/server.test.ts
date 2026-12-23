@@ -375,6 +375,7 @@ test('写坏的请求地址得到 400/404，不是内部错误，也不影响下
       assert.equal(typeof r.json().error, 'string', target);
     }
     assert.equal((await req(port, 'GET', '/runs/%E4%B8%AD')).status, 200, '正常的中文地址仍然打开页面');
+    assert.equal((await req(port, 'GET', '/assets/index-old.js')).status, 404, '不在了的脚本不能拿页面冒充');
     assert.equal((await req(port, 'GET', '/api/health')).status, 200);
   } finally {
     server.close();

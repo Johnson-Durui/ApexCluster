@@ -663,7 +663,7 @@ export function DiffReviewPane({
                                     pair.left?.type === 'del'
                                       ? { background: 'var(--git-del-bg)' }
                                       : leftSel
-                                        ? { background: 'color-mix(in srgb, var(--ai-accent, #8b5cf6) 20%, transparent)' }
+                                        ? { background: 'color-mix(in srgb, var(--accent, #8b5cf6) 20%, transparent)' }
                                         : undefined
                                   }
                                   onClick={e =>
@@ -689,7 +689,7 @@ export function DiffReviewPane({
                                     pair.right?.type === 'add'
                                       ? { background: 'var(--git-add-bg)' }
                                       : rightSel
-                                        ? { background: 'color-mix(in srgb, var(--ai-accent, #8b5cf6) 20%, transparent)' }
+                                        ? { background: 'color-mix(in srgb, var(--accent, #8b5cf6) 20%, transparent)' }
                                         : undefined
                                   }
                                   onClick={e =>

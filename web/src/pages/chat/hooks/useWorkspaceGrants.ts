@@ -5,6 +5,17 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { chatApi, type ChatCapabilities, type WorkspaceGrant } from '../../../lib/chat-api';
 import { explain } from './explain';
 
+/** `#/?new=1&folder=<id>` (side bar) starts a new chat in that folder. It is taken once and leaves the address. */
+function takeFolder(): string {
+  const [path, query = ''] = window.location.hash.split('?');
+  const params = new URLSearchParams(query);
+  const id = params.get('folder') ?? '';
+  if (!id) return '';
+  params.delete('folder');
+  window.history.replaceState(window.history.state, '', `${path}?${params}`);
+  return id;
+}
+
 export function useWorkspaceGrants(onError: (message: string) => void) {
   const [workspaces, setWorkspaces] = useState<WorkspaceGrant[]>([]);
   const [globalCapabilities, setGlobalCapabilities] = useState<ChatCapabilities | null>(null);
@@ -30,6 +41,12 @@ export function useWorkspaceGrants(onError: (message: string) => void) {
     return () => controller.abort();
   }, [revision]);
   useEffect(() => () => pickerAbort.current?.abort(), []);
+  useEffect(() => {
+    const read = () => { const id = takeFolder(); if (id) setSelected(id); };
+    read();
+    window.addEventListener('hashchange', read);
+    return () => window.removeEventListener('hashchange', read);
+  }, []);
 
   const choose = useCallback(async (): Promise<boolean> => {
     if (busy || (pickerAbort.current && !pickerAbort.current.signal.aborted)) return false;

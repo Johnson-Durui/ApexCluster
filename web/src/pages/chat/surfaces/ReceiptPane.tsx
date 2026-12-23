@@ -9,7 +9,7 @@ import { api } from '../../../lib/api';
 import { hookSettings } from '../../../lib/hook';
 import { useI18n } from '../../../lib/i18n';
 import { receiptsApi, type ReceiptEntry, type ReceiptOverview, type ReceiptReading, type ReceiptRecord } from '../../../lib/receipts';
-import { dispatchInjectPrompt, dispatchOpenFolderPicker, type ReceiptStatus } from './types';
+import { dispatchInjectPrompt, dispatchOpenFolderPicker, RECEIPT_HOOK_EVENT, type ReceiptStatus } from './types';
 import './till.css';
 
 const LOOK_AGAIN_MS = 700;
@@ -38,6 +38,11 @@ export function ReceiptPane({ workspaceId, workspaceName, runUrl, lastWords, las
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [always, setAlways] = useState(false);
+  useEffect(() => {
+    const show = () => setAlways(true);
+    window.addEventListener(RECEIPT_HOOK_EVENT, show);
+    return () => window.removeEventListener(RECEIPT_HOOK_EVENT, show);
+  }, []);
   const saidAt = useRef(lastWordsAt);
   saidAt.current = lastWordsAt;
 

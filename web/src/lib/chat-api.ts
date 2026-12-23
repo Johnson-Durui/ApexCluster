@@ -496,7 +496,7 @@ export interface ChatEvent {
   taskId?: string; parentTaskId?: string; invocationId?: string; turnId?: string;
 }
 export interface DriverCapability {
-  role: ChatRole; available: boolean; reason?: string; version?: string;
+  role: ChatRole; available: boolean; reason?: string; version?: string; provider?: string;
   fingerprint?: string; isolationVerified: boolean; contextWindow?: number;
   model?: string; effort?: string; contextHard?: number;
 }
@@ -511,6 +511,8 @@ export interface ApiChatConfiguration {
   }>;
 }
 export interface ChatCapabilities {
+  /** Coding agents found on this computer (Claude Code, Codex); they can hand in receipts too. */
+  installed?: string[];
   drivers: DriverCapability[]; runner: { available: boolean; reason?: string }; nativePicker: boolean;
   dataRoot: string; unavailableReason?: string; services: ServiceCapability[];
   exec?: ExecCapability;

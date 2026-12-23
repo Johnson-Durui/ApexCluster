@@ -137,10 +137,23 @@ const OverrideFileZ = z
   })
   .strict();
 
+/** 配置写错了：说清是哪个文件、哪一项。启动时只显示这一句，不显示堆栈。 */
+export class ConfigError extends Error {}
+
 export function loadConfig(file = path.join(process.cwd(), 'config', 'workbench.config.json'), cwd = process.cwd()): WorkbenchConfig {
+  try { return readConfig(file, cwd); }
+  catch (error) {
+    const reason = error instanceof z.ZodError ? error.issues.map((issue) => [issue.path.join('.'), issue.message].filter(Boolean).join('：')).join('；')
+      : error instanceof SyntaxError ? `不是合法的 JSON（${error.message}）` : (error as Error).message;
+    throw new ConfigError(`配置文件 ${file} 有错误：${reason}`, { cause: error });
+  }
+}
+
+function readConfig(file: string, cwd: string): WorkbenchConfig {
   const cfg = defaultConfig(cwd);
   if (!existsSync(file)) return cfg;
-  const raw = JSON.parse(readFileSync(file, 'utf8')) as unknown;
+  // 有些编辑器会在文件开头写一个看不见的标记（BOM）。
+  const raw = JSON.parse(readFileSync(file, 'utf8').replace(/^\uFEFF/, '')) as unknown;
   const o = OverrideFileZ.parse(raw);
   if (o.port) cfg.port = o.port;
   if (o.dataDir) cfg.dataDir = path.resolve(cwd, o.dataDir);

@@ -148,4 +148,4 @@
 .chat-error{margin:0;color:var(--err);font-size:var(--fs-dense);overflow-wrap:anywhere}
 .chat-error.is-card{padding:10px 12px 10px 14px;border:1px solid var(--err-line);border-left:3px solid var(--err);border-radius:var(--r2);background:var(--err-bg);line-height:1.6}
 /* completion sheen layer (§7 row 13): invisible at rest; ChatPage plays it once via WAAPI when completion is observed live */
-.deliv-card::after{content:"";position:absolute;top:0;bottom:0;left:-40%;width:38%;background:linear-gradient(90deg,rgba(255,255,255,0),rgba(214,224,240,.75),rgba(255,255,255,0));opacity:0;pointer-events:none}
+.deliv-card::after{content:"";position:absolute;top:0;bottom:0;left:-40%;width:38%;background:linear-gradient(90deg,rgba(255,255,255,0),rgba(228,221,207,.75),rgba(255,255,255,0));opacity:0;pointer-events:none}

@@ -1,6 +1,6 @@
 {
-  "name": "multi-agent-workbench-web",
-  "version": "1.0.0",
+  "name": "apexcluster-web",
+  "version": "3.0.0",
   "private": true,
   "type": "module",
   "scripts": {

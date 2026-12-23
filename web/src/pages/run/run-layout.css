@@ -76,7 +76,7 @@
 .gate-section .section-title .eyebrow{color:var(--gate-ink)}
 .gate-section .section-title .eyebrow::before{content:"◆ "}
 .gate-actions{margin:16px 0 0;padding-top:12px;border-top:1px solid var(--line)}
-.gate-actions.is-sticky{position:sticky;bottom:0;z-index:2;margin:16px -18px -18px -22px;padding:12px 18px 12px 22px;background:var(--surface);box-shadow:0 -8px 18px -14px rgba(41,53,83,.35)}
+.gate-actions.is-sticky{position:sticky;bottom:0;z-index:2;margin:16px -18px -18px -22px;padding:12px 18px 12px 22px;background:var(--surface);box-shadow:0 -8px 18px -14px rgba(72,58,30,.35)}
 /* read-only gate (run ended or not waiting on you): same shape, no indigo — indigo means "waiting on you" only */
 .gate-section.is-readonly{filter:none}
 .gate-section.is-readonly>.decision-card{background:var(--line-2)}

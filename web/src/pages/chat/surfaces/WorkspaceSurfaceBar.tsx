@@ -1,80 +1,11 @@
 // Tabs of the right side of the workbench, the receipt first. Arrow keys, Home and End move between them.
 // The task layouts (LAYOUT_PRESETS) are in the command palette.
 import { useRef, type KeyboardEvent } from 'react';
-import { Icon, type IconName } from '../../../components/ui';
+import { Icon } from '../../../components/ui';
 import { useI18n } from '../../../lib/i18n';
 import { WORDS } from '../../../components/receipt/Receipt';
-import type { LayoutPreset, SurfaceBadges, WorkspaceSurface } from './types';
+import { WORKSPACE_SURFACES, type SurfaceBadges, type WorkspaceSurface } from './types';
 import './surfaces.css';
-
-interface SurfaceDef {
-  id: WorkspaceSurface;
-  icon: IconName;
-  zh: string;
-  en: string;
-  tipZh: string;
-  tipEn: string;
-}
-
-export const WORKSPACE_SURFACES: ReadonlyArray<SurfaceDef> = [
-  {
-    id: 'receipt',
-    icon: 'file',
-    zh: '收据',
-    en: 'Receipt',
-    tipZh: '在干净的副本里跑检查，看真实的结果',
-    tipEn: 'Run the checks in a clean copy and see how they really ended',
-  },
-  {
-    id: 'diff',
-    icon: 'review',
-    zh: '改动',
-    en: 'Changes',
-    tipZh: '改了哪些文件、哪些行，可以逐行写意见',
-    tipEn: 'What changed, file by file and line by line, with notes',
-  },
-  {
-    id: 'terminal',
-    icon: 'terminal',
-    zh: '命令',
-    en: 'Commands',
-    tipZh: '在项目文件夹里运行命令，看输出',
-    tipEn: 'Run commands in the project folder and read their output',
-  },
-  {
-    id: 'preview',
-    icon: 'monitor',
-    zh: '预览',
-    en: 'Preview',
-    tipZh: '打开你在本机运行的网页，按桌面、平板和手机的尺寸看',
-    tipEn: 'Look at a page that runs on this computer, in desktop, tablet and phone size',
-  },
-  {
-    id: 'observatory',
-    icon: 'activity',
-    zh: '过程',
-    en: 'Progress',
-    tipZh: '现在谁在做什么，做到了哪一步',
-    tipEn: 'Who is doing what right now, and how far they are',
-  },
-  {
-    id: 'arena',
-    icon: 'layers',
-    zh: '更多',
-    en: 'More',
-    tipZh: '比较各家模型的回答、写给模型的备忘、搜索以前的对话',
-    tipEn: 'Compare answers of several models, notes for the models, search in earlier chats',
-  },
-];
-
-export const LAYOUT_PRESETS: ReadonlyArray<{ id: LayoutPreset; zh: string; en: string }> = [
-  { id: 'receipt', zh: '对话和收据', en: 'Chat and receipt' },
-  { id: 'code-diff', zh: '对话和改动', en: 'Chat and changes' },
-  { id: 'terminal', zh: '对话和命令', en: 'Chat and commands' },
-  { id: 'preview', zh: '对话和预览', en: 'Chat and preview' },
-  { id: 'observatory', zh: '对话和过程', en: 'Chat and progress' },
-  { id: 'focus-chat', zh: '只看对话', en: 'Chat only' },
-];
 
 export interface WorkspaceSurfaceBarProps {
   active: WorkspaceSurface;

@@ -62,11 +62,11 @@ function station(ctx: CanvasRenderingContext2D, point: Point, item: PipelineStat
     ctx.fillStyle = halo;
     ctx.fillRect(x - 40, y - 40, 80, 80);
   }
-  ctx.shadowColor = 'rgba(41,53,83,.18)';
+  ctx.shadowColor = 'rgba(72,58,30,.18)';
   ctx.shadowBlur = 8;
   ctx.shadowOffsetY = 2;
   shape();
-  ctx.fillStyle = item.state === 'done' ? INK.done : userHold ? INK.gate : item.state === 'idle' ? '#fbfcfd' : '#ffffff';
+  ctx.fillStyle = item.state === 'done' ? INK.done : userHold ? INK.gate : item.state === 'idle' ? '#fdfbf6' : '#ffffff';
   ctx.fill();
   ctx.restore();
   ctx.save();
@@ -111,8 +111,8 @@ export function paintPipelineStatic(ctx: CanvasRenderingContext2D, geometry: Pip
   ctx.lineCap = 'round';
   for (let index = 0; index < points.length - 1; index++) {
     const next = stations[index + 1];
-    if (index === cursor) segment(ctx, points[index], points[index + 1], 2, '#8792a6', [2, 5]);
-    else if (next.state !== 'idle') segment(ctx, points[index], points[index + 1], 2.6, '#3d4450', []);
+    if (index === cursor) segment(ctx, points[index], points[index + 1], 2, '#978e7c', [2, 5]);
+    else if (next.state !== 'idle') segment(ctx, points[index], points[index + 1], 2.6, '#4d483d', []);
     else segment(ctx, points[index], points[index + 1], 1.6, INK.idle, [5, 6]);
   }
   ctx.restore();
@@ -174,10 +174,10 @@ export function paintContextStatic(ctx: CanvasRenderingContext2D, geometry: Cont
   const { center, rx, ry, radius, boxes } = geometry;
   const [cx, cy] = center;
   ctx.save();
-  ctx.strokeStyle = '#c3cbdb';
+  ctx.strokeStyle = '#cfc6b4';
   ctx.lineWidth = 1;
   ctx.beginPath(); ctx.ellipse(cx, cy, rx, ry, 0, 0, tau); ctx.stroke();
-  ctx.strokeStyle = '#c8d0de';
+  ctx.strokeStyle = '#d2c9b7';
   ctx.setLineDash([2, 5]);
   ctx.beginPath(); ctx.ellipse(cx, cy, rx * 0.62, ry * 0.62, 0, 0, tau); ctx.stroke();
   ctx.setLineDash([]);
@@ -190,7 +190,7 @@ export function paintContextStatic(ctx: CanvasRenderingContext2D, geometry: Cont
     const nx = Math.cos(angle) * ry;
     const ny = Math.sin(angle) * rx;
     const unit = Math.hypot(nx, ny) || 1;
-    ctx.strokeStyle = major ? '#98a4bc' : '#b9c2d3';
+    ctx.strokeStyle = major ? '#a79e8b' : '#c4bba8';
     ctx.lineWidth = major ? 1.2 : 1;
     ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + nx / unit * length, y + ny / unit * length); ctx.stroke();
   }
@@ -225,19 +225,19 @@ export function paintContextStatic(ctx: CanvasRenderingContext2D, geometry: Cont
   });
   const plan = paintTopologyStatic(ctx, links, routes, { focus: options.focus, now: options.now, scale: options.scale, density: options.density, endcap: 'socket' });
   ctx.save();
-  ctx.shadowColor = 'rgba(41,53,83,.22)';
+  ctx.shadowColor = 'rgba(72,58,30,.22)';
   ctx.shadowBlur = 22;
   ctx.shadowOffsetY = 6;
   const disc = ctx.createRadialGradient(cx, cy - radius * 0.3, 0, cx, cy, radius);
   disc.addColorStop(0, '#ffffff');
-  disc.addColorStop(1, '#eef2f8');
+  disc.addColorStop(1, '#f6f2e9');
   ctx.fillStyle = disc;
   ctx.beginPath(); ctx.arc(cx, cy, radius, 0, tau); ctx.fill();
   ctx.shadowColor = 'transparent';
-  ctx.strokeStyle = '#aab5ca';
+  ctx.strokeStyle = '#b5ab96';
   ctx.lineWidth = 1;
   ctx.stroke();
-  ctx.strokeStyle = '#cfd6e2';
+  ctx.strokeStyle = '#d9d1c0';
   ctx.beginPath(); ctx.arc(cx, cy, Math.max(4, radius - 7), 0, tau); ctx.stroke();
   if (options.held) {
     ctx.strokeStyle = INK.gate;
@@ -253,7 +253,7 @@ export function paintContextDynamic(ctx: CanvasRenderingContext2D, geometry: Con
   const [cx, cy] = geometry.center;
   const start = -time * 0.35 - Math.PI / 2;
   ctx.save();
-  ctx.strokeStyle = '#8a93a8';
+  ctx.strokeStyle = '#978e7c';
   ctx.lineWidth = 2;
   ctx.lineCap = 'round';
   ctx.beginPath();

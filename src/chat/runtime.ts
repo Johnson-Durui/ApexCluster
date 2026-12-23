@@ -246,6 +246,8 @@ const milestoneVerifyInput = z.object({ milestoneId: z.string().min(1).max(80) }
 const RECOVERY_FAILED = '重启后没能接着处理这个聊天';
 const resultReadCandidate = Symbol('resultReadCandidate');
 const toolTerminalCommitUnknown = Symbol('toolTerminalCommitUnknown');
+/** 同样只停到下次启动，那时按硬盘上的记录重新判断。 */
+const NOT_SAVED = '调用状态无法保存';
 type ResultReadCandidate = ResultReadPage & { digest: string; legacyDigest: string; runnerEvidenceCandidate?: RunnerEvidenceMetadata };
 type RuntimeToolReply = CapabilityReply & { [resultReadCandidate]?: ResultReadCandidate };
 const runnerEvidenceZ = z.object({
@@ -1839,10 +1841,15 @@ export class ChatRuntime {
     chat.invocations.push(invocation); task.invocationIds.push(invocation.id); task.status = 'running';
     latchExecutionReview(chat, task);
     const active: Active = { chat, task, invocation, controller: new AbortController(), toolController: new AbortController(), progress: this.progress(chat, task), done: Promise.resolve() };
-    this.active.set(invocation.id, active); this.jobs.set(invocation.id, active); this.update(chat, task);
-    active.done = this.execute(active).catch(error => {
+    this.active.set(invocation.id, active); this.jobs.set(invocation.id, active);
+    active.done = (async () => {
+      // 派发在微任务里进行，从那里抛出（例如磁盘满）会结束整个服务。这时什么都还没启动，把这一步收回来。
+      try { this.update(chat, task); }
+      catch (error) { chat.invocations.pop(); task.invocationIds.pop(); task.segment--; task.status = 'queued'; throw error; }
+      await this.execute(active);
+    })().catch(error => {
       // 无法持久化状态时先中止进程；不能让日志异常把调用悄悄遗留在后台。
-      active.controller.abort(); chat.blockedReason = `调用状态无法保存：${error instanceof Error ? error.message : String(error)}`;
+      active.controller.abort(); chat.blockedReason = `${NOT_SAVED}：${error instanceof Error ? error.message : String(error)}。请检查磁盘空间和数据目录，然后重新启动工作台。`;
     }).finally(() => {
       this.finishing.delete(active.done); this.active.delete(invocation.id); this.jobs.delete(invocation.id);
       if (chat.apiRoster && task.status === 'queued') this.schedule();
@@ -3348,14 +3355,18 @@ export class ChatRuntime {
   }
   cancel(id: string): ChatRecord {
     const chat = this.get(id);
-    for (const task of chat.tasks) if (!terminalTask(task.status)) { this.looks.get(task.id)?.abort(); task.status = 'cancelled'; this.update(chat, task); }
-    for (const ticket of chat.tickets) if (ticket.status === 'pending') { ticket.status = 'cancelled'; this.emit(chat, 'ticket_updated', ticket, chat.tasks.find(t => t.id === ticket.taskId)); }
+    const tasks = chat.tasks.filter(task => !terminalTask(task.status)), tickets = chat.tickets.filter(ticket => ticket.status === 'pending');
+    for (const task of tasks) { this.looks.get(task.id)?.abort(); task.status = 'cancelled'; }
+    for (const ticket of tickets) ticket.status = 'cancelled';
+    // 先停下，再记录：磁盘写满时也要停得下来。
     for (const active of this.jobs.values()) if (active.chat.id === id) { this.release(active, 'cancel'); active.controller.abort(); active.toolController.abort(); }
     for (const cleanup of this.stopExecJobs(chat)) {
       const tracked = cleanup.catch(() => { chat.blockedReason ??= '后台作业的退出回执无法保存'; })
         .finally(() => { this.finishing.delete(tracked); });
       this.finishing.add(tracked);
     }
+    for (const task of tasks) this.update(chat, task);
+    for (const ticket of tickets) this.emit(chat, 'ticket_updated', ticket, chat.tasks.find(t => t.id === ticket.taskId));
     this.emit(chat, 'state', { cancelled: true }); return chat;
   }
   revokeWorkspace(workspaceId: string) { for (const chat of this.chats.values()) if (chat.workspaceId === workspaceId) { this.cancel(chat.id); this.emit(chat, 'workspace_revoked', { workspaceId }); } }
@@ -3550,7 +3561,7 @@ export class ChatRuntime {
     // 一个聊天出问题只停那一个，其余照常恢复。
     for (const id of this.store.ids()) try {
       const chat = this.get(id); let changed = false;
-      if (chat.blockedReason?.startsWith(RECOVERY_FAILED)) { delete chat.blockedReason; changed = true; }
+      if ([RECOVERY_FAILED, NOT_SAVED].some(reason => chat.blockedReason?.startsWith(reason))) { delete chat.blockedReason; changed = true; }
       if (Boolean(chat.apiRoster) !== Boolean(this.options.api)) continue;
       if (this.reconcilePipelineMirror(chat)) changed = true;
       for (const root of chat.tasks.filter(task => !task.parentTaskId && task.executionPolicyVersion === 1)) {
@@ -3609,7 +3620,8 @@ export class ChatRuntime {
   async idle(timeoutMs = 10_000) { const start = Date.now(); while (this.active.size || this.pumping || this.finishing.size) { if (Date.now() - start > timeoutMs) throw new Error('等待聊天运行结束超时'); await new Promise(resolve => setTimeout(resolve, 5)); } }
   async shutdown(timeoutMs = 8000) {
     this.stopping = true;
-    for (const chat of this.chats.values()) if (chat.tasks.some(t => !terminalTask(t.status))) this.cancel(chat.id);
+    let unsaved: unknown; // 一个聊天记不下来，其余的照样要停。
+    for (const chat of this.chats.values()) if (chat.tasks.some(t => !terminalTask(t.status))) try { this.cancel(chat.id); } catch (error) { unsaved ??= error; }
     const pending = [...this.finishing];
     let timer: NodeJS.Timeout | undefined;
     try { await Promise.race([Promise.all(pending), new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error('聊天模型进程尚未确认退出')), timeoutMs); })]); }
@@ -3618,5 +3630,6 @@ export class ChatRuntime {
       await Promise.allSettled([this.options.bots?.dispose(), this.options.capabilities?.close?.()]);
     }
     if ([...this.chats.values()].some(c => c.invocations.some(i => i.status === 'exit_unknown') || c.unsafeProcesses?.length)) throw new Error('存在未确认退出的聊天调用或测试进程');
+    if (unsaved) throw unsaved;
   }
 }

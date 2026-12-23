@@ -14,6 +14,7 @@ import { EFFORT_LEVELS } from './scene-router.js';
 import type { ChatRuntime } from './runtime.js';
 import { chatTeamInputSchema } from './team.js';
 import { ReceiptDesk } from '../receipts/desk.js';
+import { installedAgents } from '../receipts/agents.js';
 import { TerminalManager } from './terminal.js';
 import { createV2Routes } from './v2-routes.js';
 import type { WorkspaceGrant, WorkspaceRegistry } from './workspace.js';
@@ -148,7 +149,7 @@ export function createChatHttp(options: ChatHttpOptions) {
         apiConfiguration: options.runtime?.apiConfiguration?.(exec),
         teamConfiguration: options.runtime?.teamConfiguration?.(),
         runner: options.runner ?? { available: false, reason: '测试runner尚未验证' }, nativePicker: options.picker?.available ?? false,
-        dataRoot: options.dataRoot, unavailableReason: options.unavailableReason });
+        dataRoot: options.dataRoot, unavailableReason: options.unavailableReason, installed: installedAgents() });
       return true;
     }
     if (pathname === '/api/chat-settings') {

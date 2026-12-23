@@ -1,5 +1,5 @@
 /* The front page: a warm, light desk, a till, and paper. The receipt itself comes from receipt/src/paper.css. */
-@font-face { font-family: "Receipt Headline"; font-weight: 900; font-display: swap; src: url("headline.woff2") format("woff2"); }
+@font-face { font-family: "Receipt Headline"; font-weight: 900; font-display: swap; src: url("../../src/styles/headline.woff2") format("woff2"); }
 
 :root {
   --desk: #e7e2d6; --light: rgb(255 253 246 / 0.62); --ink: #2a2823; --soft: #5b5549; --line: #cbc3b1; --sheet: #f6f2e8;

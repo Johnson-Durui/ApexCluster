@@ -1,6 +1,5 @@
-// Sidebar: Worktree-first Attention Triage Rail & Navigation for ApexCluster v2.0.
-// Preserves all existing nav, accessibility, and ChatList contracts while adding unified ApexCluster branding,
-// Cmd/Ctrl+K command jump button, Needs-You triage banner, Workspaces & Git branch/diff status, and bottom utility strip.
+// The side bar: start something, what waits for you, the pages, the project folders and the recent chats. On a phone it is
+// the bar at the bottom (shell.css).
 import { useEffect, useMemo, useRef, useState, type Ref } from 'react';
 import { api } from '../../lib/api';
 import { chatApi, type ChatSummary, type WorkspaceGrant } from '../../lib/chat-api';
@@ -10,25 +9,28 @@ import { useTheme } from '../../lib/theme';
 import { getGitStatus, type GitStatusResponse } from '../../lib/v2-api';
 import type { RunSummary } from '../../lib/types';
 import { chatStatusKind, chatStatusLabel, parseChatHash } from '../../pages/chat/chatNavigation';
+import { dispatchOpenFolderPicker, onChatPage } from '../../pages/chat/surfaces/types';
 import { dispatchApexEvent, OPEN_PALETTE_EVENT } from '../palette/CommandPalette';
-import { OPEN_QUICK_SETUP_EVENT } from '../onboarding/QuickSetupModal';
 import { BrandMark, Icon, Modal, Status, Tag, type IconName } from '../ui';
 import { setReachability } from './ShellSlots';
 
-export type NavKey = 'chat' | 'history' | 'new' | 'environment';
+/** Shown beside the name; Sidebar.test.tsx compares it with package.json. */
+export const VERSION = '3.0';
+
+export type NavKey = 'chat' | 'history' | 'environment';
 export const NAV_ITEMS: ReadonlyArray<{ key: NavKey; label: string; labelEn: string; href: string; icon: IconName }> = [
-  { key: 'chat', label: '聊天', labelEn: 'Chat', href: '#/', icon: 'message' },
-  { key: 'history', label: '任务历史', labelEn: 'History', href: '#/history', icon: 'history' },
-  { key: 'new', label: '新建评审', labelEn: 'New Review', href: '#/new', icon: 'review' },
-  { key: 'environment', label: '环境与连接', labelEn: 'Settings', href: '#/environment', icon: 'settings' },
+  { key: 'chat', label: '聊天', labelEn: 'Chats', href: '#/', icon: 'message' },
+  { key: 'history', label: '评审', labelEn: 'Reviews', href: '#/history', icon: 'review' },
+  { key: 'environment', label: '设置', labelEn: 'Settings', href: '#/environment', icon: 'settings' },
 ];
 const CHAT_LIMIT = 20;
+/** With fewer chats than this the list is quicker to read than to filter. */
+const FILTER_FROM = 7;
 
 export function navCurrent(key: NavKey, route: string): 'page' | 'true' | undefined {
   const path = route.split('?')[0] || '/';
   if (key === 'chat') return path === '/' ? (parseChatHash(route).chatId ? 'true' : 'page') : undefined;
-  if (key === 'history') return path === '/history' ? 'page' : /^\/runs\/[^/]+$/.test(path) ? 'true' : undefined;
-  if (key === 'new') return path === '/new' ? 'page' : undefined;
+  if (key === 'history') return path === '/history' ? 'page' : path === '/new' || /^\/runs\/[^/]+$/.test(path) ? 'true' : undefined;
   return path === '/environment' ? 'page' : undefined;
 }
 
@@ -59,26 +61,6 @@ export function filterChats(chats: ChatSummary[], query: string): ChatSummary[] 
   return chats.filter(chat => !needle || `${chat.title} ${chat.id} ${chatStatusLabel(chat.status)}`.toLowerCase().includes(needle)).slice(0, CHAT_LIMIT);
 }
 
-function chatLabPills(chat: ChatSummary): string[] {
-  const rec = chat as unknown as {
-    activeLabs?: string[];
-    labs?: string[];
-    teamConfiguration?: { members?: Array<{ model?: string; label?: string }> };
-    fabel?: boolean;
-  };
-  if (Array.isArray(rec.activeLabs) && rec.activeLabs.length) return rec.activeLabs.slice(0, 3);
-  if (Array.isArray(rec.labs) && rec.labs.length) return rec.labs.slice(0, 3);
-  if (Array.isArray(rec.teamConfiguration?.members) && rec.teamConfiguration.members.length) {
-    return rec.teamConfiguration.members.map(m => (m.label || m.model || '').split(/[-/\s]/)[0]).filter(Boolean).slice(0, 3);
-  }
-  return [];
-}
-
-function hasFabelTag(chat: ChatSummary): boolean {
-  const rec = chat as unknown as { orchestration?: string; fabelEnabled?: boolean; scene?: string };
-  return Boolean(rec.fabelEnabled || rec.orchestration === 'fabel' || rec.scene === 'fabel');
-}
-
 function workspaceShortName(ws: WorkspaceGrant): string {
   if (ws.name?.trim()) return ws.name.trim();
   const clean = ws.path.replace(/[\\/]+$/, '');
@@ -95,36 +77,25 @@ export function ChatList({ chats, route, query, loading, error, onRetry, onNavig
   const showLoading = loading && !chats.length && !error;
   const empty = !visible.length && !error && !showLoading && (!loading || !!query.trim());
   return <div className="side-chats">
-    {visible.length ? <ul>{visible.map(chat => {
-      const labs = chatLabPills(chat);
-      const isFabel = hasFabelTag(chat);
-      const isWorking = chat.status === 'running' || chat.status === 'waiting_children';
-      const isWaiting = chat.status === 'waiting_user';
-      return <li key={chat.id}>
-        <a href={`#/?chat=${encodeURIComponent(chat.id)}`} aria-current={chat.id === current ? 'page' : undefined} title={chat.title} onClick={onNavigate}>
-          <span className="side-chat-head">
-            <span className={`side-attn-dot${isWorking ? ' is-working' : isWaiting ? ' is-needs' : chat.status === 'completed' ? ' is-done' : ''}`} aria-hidden="true" />
-            <b>{chat.title}</b>
-          </span>
-          <span className="side-chat-meta">
-            <Status kind={chatStatusKind(chat.status)}>{chatStatusLabel(chat.status, locale)}</Status>
-            {isFabel ? <span className="side-mini-pill is-fabel">Fabel</span> : null}
-            {labs.map(lab => <span key={lab} className="side-mini-pill">{lab}</span>)}
-            {isFixedDemoId(chat.id) ? <Tag tone="mock">▷ 演示</Tag> : null}
-          </span>
-        </a>
-      </li>;
-    })}</ul> : null}
+    {visible.length ? <ul>{visible.map(chat => <li key={chat.id}>
+      <a href={`#/?chat=${encodeURIComponent(chat.id)}`} aria-current={chat.id === current ? 'page' : undefined} title={chat.title} onClick={onNavigate}>
+        <b>{chat.title}</b>
+        <span className="side-chat-meta">
+          <Status kind={chatStatusKind(chat.status)}>{chatStatusLabel(chat.status, locale)}</Status>
+          {isFixedDemoId(chat.id) ? <Tag tone="mock">{t('▷ 演示', '▷ example')}</Tag> : null}
+        </span>
+      </a>
+    </li>)}</ul> : null}
     {error ? <div className="side-error" role="alert"><span>{error}</span><button type="button" className="btn sm" onClick={onRetry}>{t('重试', 'Retry')}</button></div> : null}
-    {showLoading ? <p className="side-note" role="status">{t('正在读取记录…', 'Loading sessions…')}</p>
-      : empty ? <p className="side-note">{query.trim() ? t('没有匹配的聊天', 'No matching chats') : t('你的聊天会保存在这里。', 'Your missions will appear here.')}</p> : null}
+    {showLoading ? <p className="side-note" role="status">{t('正在读取记录…', 'Loading…')}</p>
+      : empty ? <p className="side-note">{query.trim() ? t('没有匹配的聊天', 'No matching chats') : t('你的聊天会保存在这里。', 'Your chats are kept here.')}</p> : null}
   </div>;
 }
 
 function ChatSearch({ value, onChange, inputRef }: { value: string; onChange(value: string): void; inputRef?: Ref<HTMLInputElement> }) {
   const { t } = useI18n();
-  return <label className="side-search"><span className="side-prompt" aria-hidden="true">&gt;</span>
-    <input ref={inputRef} type="search" aria-label={t('搜索聊天', 'Search chats')} placeholder={t('筛选会话…', 'Filter sessions…')} value={value} onChange={event => onChange(event.target.value)} />
+  return <label className="side-search">
+    <input ref={inputRef} type="search" aria-label={t('搜索聊天', 'Search chats')} placeholder={t('找一段聊天…', 'Find a chat…')} value={value} onChange={event => onChange(event.target.value)} />
   </label>;
 }
 
@@ -168,7 +139,7 @@ export default function Sidebar({ route }: { route: string }) {
     setLoading(true);
     chatApi.list(controller.signal)
       .then(value => { if (!live()) return; setChats(value); setError(''); setReachability('ok'); })
-      .catch(cause => { if (!live()) return; setError(cause instanceof Error && cause.message ? cause.message : '聊天记录读取失败'); setReachability('offline'); })
+      .catch(cause => { if (!live()) return; setError(cause instanceof Error && cause.message ? cause.message : t('聊天记录读不出来', 'The chats could not be read')); setReachability('offline'); })
       .finally(() => { if (live()) setLoading(false); });
     api.get<RunSummary[]>('/api/runs', controller.signal).then(value => { if (live()) setRuns(value); }).catch(() => undefined);
     chatApi.workspaces(controller.signal)
@@ -184,7 +155,7 @@ export default function Sidebar({ route }: { route: string }) {
       })
       .catch(() => undefined);
     return () => controller.abort();
-  }, [route, revision]);
+  }, [route, revision, t]);
 
   const counts = useMemo(() => waitingCounts(chats, runs), [chats, runs]);
   const firstWaitingChat = useMemo(() => chats.find(c => c.status === 'waiting_user'), [chats]);
@@ -193,27 +164,12 @@ export default function Sidebar({ route }: { route: string }) {
   const isMac = typeof navigator !== 'undefined' && /Mac/i.test(navigator.userAgent);
 
   return <aside className="app-side" aria-label={t('工作区', 'Workspace')}>
-    <div className="side-brand">
-      <BrandMark size={24} />
-      <b>ApexCluster</b>
-      <small>v2.0</small>
-    </div>
+    <div className="side-brand"><BrandMark size={22} /><b>ApexCluster</b><small>{VERSION}</small></div>
 
-    <div className="side-top-actions">
-      <button
-        type="button"
-        className="btn-reset side-cmd-trigger"
-        onClick={() => dispatchApexEvent(OPEN_PALETTE_EVENT)}
-        aria-label={t('打开全局跳转与指令面板', 'Open command palette')}
-      >
-        <Icon name="search" size={14} />
-        <span>{t('跳转或派发…', 'Jump or Dispatch…')}</span>
-        <kbd className="kbd">{isMac ? '⌘K' : 'Ctrl K'}</kbd>
-      </button>
-      <a className="btn primary side-new" href="#/?new=1">
-        <Icon name="plus" size={15} /><span>{t('新聊天', 'New Mission')}</span>
-      </a>
-    </div>
+    <a className="btn primary side-new" href="#/?new=1"><Icon name="plus" size={15} /><span>{t('新聊天', 'New chat')}</span></a>
+    <button type="button" className="btn-reset side-find" onClick={() => dispatchApexEvent(OPEN_PALETTE_EVENT)}>
+      <Icon name="search" size={15} /><span>{t('搜索', 'Search')}</span><kbd>{isMac ? '⌘K' : 'Ctrl K'}</kbd>
+    </button>
 
     {counts.chat > 0 && firstWaitingChat ? (
       <a
@@ -223,7 +179,7 @@ export default function Sidebar({ route }: { route: string }) {
       >
         <span className="side-needs-dot" aria-hidden="true" />
         <span className="side-needs-text">
-          <b>{t('等你处理', 'Needs You')}</b>
+          <b>{t('等你回答', 'Waiting for you')}</b>
           <small>{firstWaitingChat.title}</small>
         </span>
         <span className="side-needs-badge mono">{counts.chat}</span>
@@ -232,108 +188,45 @@ export default function Sidebar({ route }: { route: string }) {
 
     <SidebarNav route={route} counts={counts} />
 
-    <section className="side-workspaces" aria-label={t('工作区与工作树', 'Workspaces & Worktrees')}>
+    <section className="side-workspaces" aria-label={t('项目', 'Projects')}>
       <div className="side-sec-head">
-        <span>{t('工作区', 'Workspaces')}</span>
-        <button
-          type="button"
-          className="icon-btn side-mini-btn"
-          aria-label={t('绑定工作区或新建 Worktree', 'Bind workspace or create worktree')}
-          title={t('绑定工作区 / Worktree', 'Bind folder / Worktree')}
-          onClick={() => dispatchApexEvent('apex:open-folder-picker')}
-        >
-          <Icon name="plus" size={13} />
+        <span>{t('项目', 'Projects')}</span>
+        <button type="button" className="icon-btn side-mini-btn" aria-label={t('加一个项目文件夹', 'Add a project folder')} title={t('加一个项目文件夹', 'Add a project folder')} onClick={() => onChatPage(dispatchOpenFolderPicker)}>
+          <Icon name="plus" size={14} />
         </button>
       </div>
-      {workspaces.length === 0 ? (
-        <button
-          type="button"
-          className="btn-reset side-ws-empty"
-          onClick={() => dispatchApexEvent('apex:open-folder-picker')}
-        >
-          <Icon name="folder" size={13} />
-          <span>{t('绑定本机目录 / Worktree', 'Bind local folder / worktree')}</span>
-        </button>
-      ) : (
-        <ul className="side-ws-list">
-          {workspaces.slice(0, 4).map(ws => {
-            const git = gitByWs[ws.id];
-            return (
-              <li key={ws.id} className="side-ws-item" title={ws.path}>
-                <button
-                  type="button"
-                  className="btn-reset side-ws-row"
-                  onClick={() => {
-                    window.location.hash = '/';
-                    dispatchApexEvent('apex:switch-surface', { surface: 'diff', workspaceId: ws.id });
-                  }}
-                >
-                  <Icon name="folder" size={13} className="side-ws-icon" />
-                  <span className="side-ws-name">{workspaceShortName(ws)}</span>
-                  {git?.isGitRepo ? (
-                    <span className="side-ws-git mono">
-                      <span className="side-ws-branch">{git.branch}</span>
-                      {(git.totalAdded > 0 || git.totalDeleted > 0) ? (
-                        <span className="side-ws-diff">
-                          {git.totalAdded > 0 ? <em className="is-add">+{git.totalAdded}</em> : null}
-                          {git.totalDeleted > 0 ? <em className="is-del">-{git.totalDeleted}</em> : null}
-                        </span>
-                      ) : null}
-                    </span>
-                  ) : null}
-                </button>
-              </li>
-            );
-          })}
-        </ul>
-      )}
+      {workspaces.length ? <ul>{workspaces.slice(0, 4).map(ws => {
+        const git = gitByWs[ws.id];
+        return <li key={ws.id}>
+          <a className="side-project" href={`#/?new=1&folder=${encodeURIComponent(ws.id)}`} title={git?.isGitRepo ? `${ws.path} · ${git.branch}` : ws.path}>
+            <Icon name="folder" size={15} /><span>{workspaceShortName(ws)}</span>
+            {git?.isGitRepo && git.totalAdded + git.totalDeleted > 0 ? <small className="mono" aria-label={t(`${git.totalAdded} 行新增，${git.totalDeleted} 行删除`, `${git.totalAdded} lines added, ${git.totalDeleted} removed`)}>
+              {git.totalAdded ? <em className="is-add">+{git.totalAdded}</em> : null}{git.totalDeleted ? <em className="is-del">−{git.totalDeleted}</em> : null}
+            </small> : null}
+          </a>
+        </li>;
+      })}</ul> : <p className="side-note">{t('还没有选过项目文件夹。', 'No project folder yet.')}</p>}
     </section>
 
-    <button type="button" className="btn-reset side-tile side-recent-tile" aria-haspopup="dialog" aria-expanded={recentOpen} onClick={() => setRecentOpen(true)}>
-      <Icon name="search" size={16} /><span>{t('最近聊天', 'Recent')}</span>
+    <button type="button" className="btn-reset side-tile" aria-haspopup="dialog" aria-expanded={recentOpen} onClick={() => setRecentOpen(true)}>
+      <Icon name="history" size={16} /><span>{t('最近', 'Recent')}</span>
+      {counts.chat ? <span className="side-count" aria-hidden="true">{counts.chat}</span> : null}
     </button>
 
     <section className="side-recent" aria-labelledby="side-recent-title">
-      <div className="side-recent-head"><span id="side-recent-title">{t('活跃任务', 'Active Missions')}</span>
-        <button type="button" className="icon-btn side-refresh" aria-label={t('刷新聊天列表', 'Refresh chats')} disabled={loading} onClick={retry}><Icon name="refresh" size={13} /></button>
+      <div className="side-sec-head"><span id="side-recent-title">{t('最近聊天', 'Recent chats')}</span>
+        <button type="button" className="icon-btn side-mini-btn" aria-label={t('刷新聊天列表', 'Refresh the chats')} title={t('刷新', 'Refresh')} disabled={loading} onClick={retry}><Icon name="refresh" size={13} /></button>
       </div>
-      <ChatSearch value={query} onChange={setQuery} />
+      {chats.length >= FILTER_FROM || query ? <ChatSearch value={query} onChange={setQuery} /> : null}
       <ChatList {...listProps} />
     </section>
 
     <div className="side-foot">
-      <button
-        type="button"
-        className="btn-reset side-foot-btn"
-        onClick={() => dispatchApexEvent(OPEN_QUICK_SETUP_EVENT)}
-        title={t('6-Lab 健康矩阵与快速配置', '6-Lab Health Matrix & Quick Setup')}
-      >
-        <Icon name="layers" size={14} />
-        <span>{t('6-Lab 矩阵', '6-Lab Matrix')}</span>
-      </button>
-      <div className="side-foot-controls">
-        <button
-          type="button"
-          className="icon-btn side-util-btn"
-          onClick={toggleTheme}
-          aria-label={theme === 'dark' ? t('切换到浅色主题', 'Switch to light theme') : t('切换到深色主题', 'Switch to dark theme')}
-          title={theme === 'dark' ? t('浅色主题', 'Light theme') : t('深色主题', 'Dark theme')}
-        >
-          <span aria-hidden="true" className="mono">{theme === 'dark' ? '☀' : '☾'}</span>
-        </button>
-        <button
-          type="button"
-          className="icon-btn side-util-btn mono"
-          onClick={toggleLocale}
-          aria-label={locale === 'zh' ? 'Switch to English' : '切换到简体中文'}
-          title={locale === 'zh' ? 'Switch to English' : '切换到简体中文'}
-        >
-          {locale === 'zh' ? 'EN' : '中'}
-        </button>
-      </div>
+      <button type="button" className="btn-reset" onClick={toggleTheme}>{theme === 'dark' ? t('浅色', 'Light') : t('深色', 'Dark')}</button>
+      <button type="button" className="btn-reset" lang={locale === 'zh' ? 'en' : 'zh'} onClick={toggleLocale}>{locale === 'zh' ? 'English' : '中文'}</button>
     </div>
 
-    {recentOpen ? <Modal title={t('最近聊天', 'Recent Missions')} size="sm" className="side-recent-dialog" initialFocus={dialogSearch} onClose={() => setRecentOpen(false)}>
+    {recentOpen ? <Modal title={t('最近聊天', 'Recent chats')} size="sm" className="side-recent-dialog" initialFocus={dialogSearch} onClose={() => setRecentOpen(false)}>
       <ChatSearch value={query} onChange={setQuery} inputRef={dialogSearch} />
       <ChatList {...listProps} onNavigate={() => setRecentOpen(false)} />
     </Modal> : null}

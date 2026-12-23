@@ -362,7 +362,11 @@ export function createApp(deps: AppDeps) {
     const rel = decodePath(urlPath).replace(/^\/+/, '');
     let file = path.resolve(root, rel || 'index.html');
     if (!file.startsWith(root + path.sep) && file !== root) file = index;
-    if (!existsSync(file) || statSync(file).isDirectory()) file = index; // 单页应用回退
+    if (!existsSync(file) || statSync(file).isDirectory()) {
+      // 页面重新生成以后，旧页面还会来要旧文件；给它一页 HTML，浏览器只会报一个看不懂的错。
+      if (path.extname(file)) return send(res, 404, { error: '没有这个文件。页面可能更新过，请刷新。' });
+      file = index; // 单页应用回退
+    }
     const ext = path.extname(file).toLowerCase();
     res.writeHead(200, { ...SECURITY_HEADERS, 'Content-Type': MIME[ext] ?? 'application/octet-stream', ...(ext === '.html' ? { 'Content-Security-Policy': HTML_CSP, 'Cache-Control': 'no-store' } : {}) });
     res.end(readFileSync(file));
