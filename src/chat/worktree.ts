@@ -287,7 +287,7 @@ export async function createWorktree(
 ): Promise<{ worktree: WorktreeEntry; workspace: WorkspaceGrant; setupImported: string[]; notices?: string[] }> {
   const name = input.name.trim();
   if (!SLUG_RE.test(name) || name === '.' || name === '..' || name.includes('..')) {
-    throw new Error('Worktree 名称只允许字母、数字、点、横线或下划线（1-64 字符）');
+    throw new Error('工作副本的名字只能用字母、数字、点、横线和下划线，最多 64 个字符');
   }
   const branch = (input.branch?.trim() || `apex/${name}`).replace(/^refs\/heads\//, '');
   if (!BRANCH_RE.test(branch) || branch.includes('..') || branch.endsWith('/') || branch.endsWith('.lock')) {
@@ -299,7 +299,7 @@ export async function createWorktree(
   }
 
   const git = await openRepository(registry.assert(workspaceId).path);
-  if (!git) throw new Error('当前工作区不是 Git 仓库，无法创建 Git Worktree');
+  if (!git) throw new Error('这个文件夹不是 Git 仓库，不能建工作副本');
 
   const repoRoot = realpathSync.native(git.top);
   const repoParent = path.dirname(repoRoot);
@@ -308,7 +308,7 @@ export async function createWorktree(
   mkdirSync(worktreesBase, { recursive: true });
   const destPath = path.join(worktreesBase, name);
   if (existsSync(destPath)) {
-    throw new Error(`Worktree 目标路径已存在：${destPath}`);
+    throw new Error(`这个位置已经有东西了：${destPath}`);
   }
 
   const commitOf = async (ref: string) => {
@@ -326,7 +326,7 @@ export async function createWorktree(
       ? ['worktree', 'add', destPath, branch]
       : ['worktree', 'add', '-b', branch, destPath, ...(baseRef ? [baseRef] : [])], { cwd: repoRoot, timeoutMs: 10 * 60_000 });
   } catch (error) {
-    throw new Error(`创建 Git Worktree 失败：${error instanceof GitError && error.stderr.trim() ? error.stderr.trim() : (error as Error).message}`);
+    throw new Error(`工作副本没有建成：${error instanceof GitError && error.stderr.trim() ? error.stderr.trim() : (error as Error).message}`);
   }
   const missingLargeFiles = await fillLargeFiles(git, destPath);
 
@@ -365,12 +365,12 @@ export async function removeWorktree(
   if (!git) throw new Error('当前工作区不是 Git 仓库');
   const list = await listWorktrees(registry, workspaceId);
   const target = list.worktrees.find((wt) => wt.id === worktreeId);
-  if (!target) throw new Error(`未找到 Worktree：${worktreeId}`);
+  if (!target) throw new Error(`找不到这个工作副本：${worktreeId}`);
   if (target.isMain) throw new Error('不能移除主仓库工作树');
   try {
     await runGit(git, ['worktree', 'remove', ...(force ? ['--force'] : []), target.path], { cwd: list.rootPath, timeoutMs: 10 * 60_000 });
   } catch (error) {
-    throw new Error(`移除 Git Worktree 失败：${error instanceof GitError && error.stderr.trim() ? error.stderr.trim() : (error as Error).message}`);
+    throw new Error(`工作副本没有删掉：${error instanceof GitError && error.stderr.trim() ? error.stderr.trim() : (error as Error).message}`);
   }
   if (target.workspaceId) {
     try {

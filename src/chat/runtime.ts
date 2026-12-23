@@ -180,7 +180,7 @@ function parseDirectBotPrefix(text: string): { botId: BotId; prompt: string } | 
 }
 function renderFabelKickoffFromPlan(plan: FabelWorkflowPlan, promptAddendum?: string): string {
   const lines = [
-    '# Fabel Rapid Workflow Plan',
+    '# Team plan',
     '',
     `- **Scene**: \`${plan.scene}\``,
     `- **Summary**: ${plan.summary}`,
@@ -507,7 +507,7 @@ export class ChatRuntime {
     if (input.createChat) {
       const sceneProfile = sceneRouteToProfile(scene);
       chat = this.create({
-        title: input.title ?? (input.prompt.trim().slice(0, 40) || 'Fabel 工作流'),
+        title: input.title ?? (input.prompt.trim().slice(0, 40) || '一起做的任务'),
         workspaceId: input.workspaceId,
         ...(this.options.api ? { team: result.team } : {}),
         fabelPlan: result.plan,

@@ -156,9 +156,9 @@ function extractJsonObject(rawText: string): unknown {
     const end = candidate.lastIndexOf('}');
     if (start >= 0 && end > start) {
       try { return JSON.parse(candidate.slice(start, end + 1)); }
-      catch (cause) { throw new FabelOrchestrationError('INVALID_PLAN', 'Fabel returned malformed JSON workflow plan', { cause }); }
+      catch (cause) { throw new FabelOrchestrationError('INVALID_PLAN', 'The model that plans the work returned broken JSON', { cause }); }
     }
-    throw new FabelOrchestrationError('INVALID_PLAN', 'Fabel response did not contain a JSON workflow plan');
+    throw new FabelOrchestrationError('INVALID_PLAN', 'The model that plans the work did not return a plan');
   }
 }
 
@@ -206,6 +206,9 @@ function buildHeuristicPlan(
   classification: SceneClassification,
   cfg: FabelOrchestratorConfig,
 ): { plan: FabelWorkflowPlan; promptAddendum?: string } {
+  // The person reads this plan before the work starts: in the language of the message, and in everyday words.
+  const chinese = /[\u3400-\u9fff]/.test(prompt);
+  const t = (zh: string, en: string) => chinese ? zh : en;
   const needsEdit = /实现|编写|修改|创建|重构|修复|代码|脚本|落盘|生成|制作|设计|写一篇|撰写|\b(?:implement|build|create|write|edit|refactor|fix|generate|design|draft)\b/i.test(prompt);
   const needsDebug = /bug|报错|异常|失败|排查|调试|崩溃|\b(?:debug|error|failing|crash|stack\s*trace)\b/i.test(prompt);
 
@@ -217,20 +220,21 @@ function buildHeuristicPlan(
     const writer = selectFirst(pool, ['claude-sonnet-5-5', 'gpt-6.2-sol', 'grok-4.7'], used);
     if (writer) used.add(writer.id);
     const reviewer = selectFirst(pool, ['gpt-6.2-astra', 'gemini-4-carbon', 'deepseek-v4-pro'], used);
+    const designer = t('设计', 'Design'), builder = t('制作', 'Build'), critic = t('检查', 'Check');
     const members: FabelAgentSpec[] = [
-      ...(writer ? [{ model: writer.id, label: 'Design Builder', effort: pickEffort(writer, ['high', 'medium']), role: 'writer' as const, responsibility: `Build concrete ${route.subtype} deliverables, markup, styles, or slide artifacts.` }] : []),
-      ...(reviewer ? [{ model: reviewer.id, label: 'Design Reviewer', effort: pickEffort(reviewer, ['high', 'max', 'medium']), role: 'reviewer' as const, responsibility: 'Independently verify visual hierarchy, contrast, responsiveness, and rendering evidence.' }] : []),
+      ...(writer ? [{ model: writer.id, label: builder, effort: pickEffort(writer, ['high', 'medium']), role: 'writer' as const, responsibility: t('把设计做成能打开、能用的文件。', 'Turns the design into files that open and work.') }] : []),
+      ...(reviewer ? [{ model: reviewer.id, label: critic, effort: pickEffort(reviewer, ['high', 'max', 'medium']), role: 'reviewer' as const, responsibility: t('只看不改：看主次、对比度、各种屏幕宽度下的样子。', 'Looks, changes nothing: order, contrast, and how it looks at other widths.') }] : []),
     ];
     const plan = fabelWorkflowPlanSchema.parse({
-      summary: `Claude Design rapid ${route.subtype} workflow with dedicated build and independent visual review.`,
+      summary: t('一个设计，一个制作，另一个检查。', 'One designs, one builds, another one checks.'),
       scene: 'design', delegation: members.length ? 'proactive' : 'none', allowLeadWrite: !writer, requireAcceptanceReview: Boolean(reviewer),
-      lead: { model: leadSpec.id, label: 'Claude Design', effort: pickEffort(leadSpec, ['max', 'xhigh', 'high']), role: 'lead', responsibility: `Own ${route.subtype} creative direction, design tokens, hierarchy, and final delivery.` },
+      lead: { model: leadSpec.id, label: designer, effort: pickEffort(leadSpec, ['max', 'xhigh', 'high']), role: 'lead', responsibility: t('定方向、颜色和版式，最后交付。', 'Sets the direction, colours and layout, and delivers.') },
       members,
       steps: chainSteps([
-        { title: 'Define visual brief & design system', owner: 'Claude Design', mode: 'read', deliverable: 'Target audience, hierarchy, palette, typography, and layout outline' },
-        { title: `Produce ${route.subtype} deliverable`, owner: writer ? 'Design Builder' : 'Claude Design', mode: 'edit', deliverable: `Executable or exportable ${route.subtype} artifact files` },
-        ...(reviewer ? [{ title: 'Independent visual & UX review', owner: 'Design Reviewer', mode: 'verify' as const, deliverable: 'Structured review report covering hierarchy, contrast, and defects' }] : []),
-        { title: 'Polish & deliver final design', owner: 'Claude Design', mode: 'read', deliverable: 'Verified final design summary and artifact links' },
+        { title: t('先定方向', 'Set the direction'), owner: designer, mode: 'read', deliverable: t('给谁看、先看什么、颜色、字体和版式', 'Who it is for, what comes first, colours, type and layout') },
+        { title: t('做出来', 'Build it'), owner: writer ? builder : designer, mode: 'edit', deliverable: t('能打开的文件', 'Files that open') },
+        ...(reviewer ? [{ title: t('另一个来检查', 'Another one checks it'), owner: critic, mode: 'verify' as const, deliverable: t('发现的问题，写明在哪里', 'What is wrong, and where') }] : []),
+        { title: t('修好，交付', 'Fix and deliver'), owner: designer, mode: 'read', deliverable: t('成品和说明', 'The result and a short note') },
       ]),
       recommendedSkills: route.recommendedSkills,
     });
@@ -244,25 +248,26 @@ function buildHeuristicPlan(
     const revInput = route.team.members[0];
     const revModel = typeof revInput === 'string' ? revInput : revInput?.model;
     const revSpec = revModel ? pool.get(revModel) : undefined;
-    const revLabel = typeof revInput === 'object' && revInput?.label ? revInput.label : 'Academic Reviewer';
+    const revLabel = typeof revInput === 'object' && revInput?.label ? revInput.label : t('审稿', 'Referee');
     const revEffort = typeof revInput === 'object' && revInput?.effort ? revInput.effort as EffortLevel : revSpec ? pickEffort(revSpec, ['max', 'high']) : undefined;
     const collab = selectFirst(pool, ['gemini-4-carbon', 'claude-fable-5-2', 'deepseek-v4-pro'], new Set([leadSpec.id, ...(revSpec ? [revSpec.id] : [])]));
-    const leadLabel = route.team.leadLabel ?? 'Claude Science';
+    const leadLabel = route.team.leadLabel ?? t('主笔', 'Author');
+    const librarian = t('查资料', 'Sources');
     const members: FabelAgentSpec[] = [
-      ...(collab ? [{ model: collab.id, label: 'Literature & Data Analyst', effort: pickEffort(collab, ['high', 'medium']), role: 'collaborator' as const, responsibility: 'Organize related work taxonomy, check citations, and flag missing evidence.' }] : []),
-      ...(revSpec ? [{ model: revSpec.id, label: revLabel, effort: revEffort, role: 'reviewer' as const, responsibility: 'Perform cross-family methodological, mathematical/statistical, and citation integrity peer review.' }] : []),
+      ...(collab ? [{ model: collab.id, label: librarian, effort: pickEffort(collab, ['high', 'medium']), role: 'collaborator' as const, responsibility: t('整理相关研究，核对引用，标出缺证据的地方。', 'Sorts the related work, checks citations, marks what lacks evidence.') }] : []),
+      ...(revSpec ? [{ model: revSpec.id, label: revLabel, effort: revEffort, role: 'reviewer' as const, responsibility: t('只审不写：方法、数学和统计、引用。', 'Reviews, does not write: method, mathematics and statistics, citations.') }] : []),
     ];
     const plan = fabelWorkflowPlanSchema.parse({
-      summary: `Cross-family academic (${route.subtype}) workflow pairing Astra 6.2 Max and Claude Science for traceable rigor.`,
+      summary: revSpec ? t('一个写，另一家的模型来审，每条引用都要查得到。', 'One writes, a model from another vendor reviews, every citation can be traced.') : t('边写边核对，每条引用都要查得到。', 'Written and checked step by step, every citation can be traced.'),
       scene: 'academic', delegation: members.length ? 'proactive' : 'none', allowLeadWrite: true, requireAcceptanceReview: Boolean(revSpec),
-      lead: { model: leadSpec.id, label: leadLabel, effort: (route.team.leadEffort as EffortLevel | undefined) ?? pickEffort(leadSpec, ['max', 'high']), role: 'lead', responsibility: `Lead ${route.subtype} structure, scientific rigor, and final manuscript synthesis.` },
+      lead: { model: leadSpec.id, label: leadLabel, effort: (route.team.leadEffort as EffortLevel | undefined) ?? pickEffort(leadSpec, ['max', 'high']), role: 'lead', responsibility: t('定结构，写正文，最后定稿。', 'Sets the structure, writes the text, finishes it.') },
       members,
       steps: chainSteps([
-        { title: 'Scope research question & evidence criteria', owner: leadLabel, mode: 'read', deliverable: 'Research framing, venue constraints, and citation verification checklist' },
-        ...(collab ? [{ title: 'Synthesize literature & data matrix', owner: 'Literature & Data Analyst', mode: 'read' as const, deliverable: 'Structured comparison table with verified vs. [citation needed] markers' }] : []),
-        { title: `Draft ${route.subtype} manuscript & analysis`, owner: leadLabel, mode: 'edit', deliverable: `Traceable ${route.subtype} draft, formulas, or LaTeX/stats artifact` },
-        ...(revSpec ? [{ title: 'Cross-family peer & statistical review', owner: revLabel, mode: 'verify' as const, deliverable: 'Independent peer-review verdict on soundness, math/stats, and citations' }] : []),
-        { title: 'Incorporate revisions & finalize', owner: leadLabel, mode: 'read', deliverable: 'Final peer-reviewed academic deliverable' },
+        { title: t('说清问题和证据要求', 'Say what is asked and what counts as evidence'), owner: leadLabel, mode: 'read', deliverable: t('问题、篇幅和格式要求、引用核对单', 'The question, length and format, a list for checking citations') },
+        ...(collab ? [{ title: t('整理资料', 'Sort the sources'), owner: librarian, mode: 'read' as const, deliverable: t('对照表，没核实的标出来', 'A table that marks what is not verified') }] : []),
+        { title: t('写初稿', 'Write the draft'), owner: leadLabel, mode: 'edit', deliverable: t('初稿、公式和计算', 'The draft, formulas and calculations') },
+        ...(revSpec ? [{ title: t('另一家来审', 'Another vendor reviews'), owner: revLabel, mode: 'verify' as const, deliverable: t('审稿意见：方法、数学和统计、引用', 'A review: method, mathematics and statistics, citations') }] : []),
+        { title: t('按意见改好，定稿', 'Work the review in and finish'), owner: leadLabel, mode: 'read', deliverable: t('定稿', 'The final text') },
       ]),
       recommendedSkills: route.recommendedSkills,
     });
@@ -278,23 +283,24 @@ function buildHeuristicPlan(
   const collab = selectFirst(pool, ['gemini-4-hydrogen', 'deepseek-v4-pro', 'gemini-4-carbon', 'grok-4.7'], used);
   if (collab) used.add(collab.id);
   const reviewer = selectFirst(pool, ['gpt-6.2-astra', 'claude-opus-5-5', 'deepseek-v4-pro'], used);
+  const lead = t('负责人', 'Lead'), analyst = t('分析', 'Analysis'), builder = t('动手', 'Changes'), checker = t('检查', 'Check');
   const members: FabelAgentSpec[] = [
-    ...(collab ? [{ model: collab.id, label: 'Specialist Analyst', effort: pickEffort(collab, ['medium', 'high', 'low']), role: 'collaborator' as const, responsibility: 'Analyze context, dependencies, edge cases, and technical trade-offs.' }] : []),
-    ...(writer ? [{ model: writer.id, label: 'Implementation Builder', effort: pickEffort(writer, ['high', 'max', 'medium']), role: 'writer' as const, responsibility: 'Apply minimal, verified workspace edits and execute targeted checks.' }] : []),
-    ...(reviewer ? [{ model: reviewer.id, label: 'Independent Reviewer', effort: pickEffort(reviewer, ['high', 'max', 'medium']), role: 'reviewer' as const, responsibility: 'Perform independent evidence-based verification and regression review.' }] : []),
+    ...(collab ? [{ model: collab.id, label: analyst, effort: pickEffort(collab, ['medium', 'high', 'low']), role: 'collaborator' as const, responsibility: t('看清现状、依赖和容易出错的地方。', 'Finds out how things are, what depends on what, and where it can go wrong.') }] : []),
+    ...(writer ? [{ model: writer.id, label: builder, effort: pickEffort(writer, ['high', 'max', 'medium']), role: 'writer' as const, responsibility: t('只改需要改的，并运行相关的检查。', 'Changes only what is needed and runs the checks for it.') }] : []),
+    ...(reviewer ? [{ model: reviewer.id, label: checker, effort: pickEffort(reviewer, ['high', 'max', 'medium']), role: 'reviewer' as const, responsibility: t('只看不改：对照要求核对，看有没有弄坏别的地方。', 'Changes nothing: compares the work with the request and looks for what it broke.') }] : []),
   ];
   const steps = chainSteps([
-    { title: 'Decompose goal & acceptance criteria', owner: 'Fabel Orchestrator', mode: 'read', deliverable: 'Scoped plan with explicit boundaries and verification criteria' },
-    ...(collab ? [{ title: 'Analyze architecture & constraints', owner: 'Specialist Analyst', mode: 'read' as const, deliverable: 'Structured technical findings and risk checklist' }] : []),
-    ...(writer ? [{ title: 'Execute implementation & local checks', owner: 'Implementation Builder', mode: 'edit' as const, deliverable: 'Applied edits with command and test receipts' }] : []),
-    ...(reviewer ? [{ title: 'Independent verification review', owner: 'Independent Reviewer', mode: 'verify' as const, deliverable: 'Evidence-backed pass/fail verification report' }] : []),
-    { title: 'Synthesize & deliver final response', owner: 'Fabel Orchestrator', mode: 'read', deliverable: 'Verified final summary with remaining risks' },
+    { title: t('说清要做什么、怎样算做完', 'Say what to do and when it is done'), owner: lead, mode: 'read', deliverable: t('范围、不碰的部分、怎样检查', 'What is in, what is left alone, how it is checked') },
+    ...(collab ? [{ title: t('看清现状', 'Look at how things are'), owner: analyst, mode: 'read' as const, deliverable: t('发现和风险', 'Findings and risks') }] : []),
+    ...(writer ? [{ title: t('动手改，自己先检查', 'Make the change and run the checks'), owner: builder, mode: 'edit' as const, deliverable: t('改动，和检查的结果', 'The change and what the checks said') }] : []),
+    ...(reviewer ? [{ title: t('另一个来检查', 'Another one checks it'), owner: checker, mode: 'verify' as const, deliverable: t('通过或不通过，写明依据', 'Passed or not, and why') }] : []),
+    { title: t('收到一起，交付', 'Bring it together and deliver'), owner: lead, mode: 'read', deliverable: t('结果，和还没解决的事', 'The result, and what is still open') },
   ]);
   const plan = fabelWorkflowPlanSchema.parse({
-    summary: `Fabel rapid multi-agent workflow with ${1 + members.length} agent(s) and ${steps.length} ordered steps.`,
+    summary: members.length ? t(`${1 + members.length} 个模型一起做，分 ${steps.length} 步。`, `${1 + members.length} models work on it, in ${steps.length} steps.`) : t(`一个模型来做，分 ${steps.length} 步。`, `One model works on it, in ${steps.length} steps.`),
     scene: 'general', delegation: members.length ? 'proactive' : 'none',
     allowLeadWrite: needsEdit && !writer, requireAcceptanceReview: Boolean(reviewer),
-    lead: { model: leadSpec.id, label: 'Fabel Orchestrator', effort: leadSpec.efforts.includes(cfg.effort) ? cfg.effort : pickEffort(leadSpec, ['low', 'medium', 'high']), role: 'lead', responsibility: 'Rapidly decompose requirements, coordinate specialists, and synthesize final delivery.' },
+    lead: { model: leadSpec.id, label: lead, effort: leadSpec.efforts.includes(cfg.effort) ? cfg.effort : pickEffort(leadSpec, ['low', 'medium', 'high']), role: 'lead', responsibility: t('拆开任务，分给别人，把结果收到一起。', 'Splits the task, hands out the parts, brings the result together.') },
     members, steps, recommendedSkills: ['workflow-planning', ...(needsDebug ? ['systematic-debugging'] : [])],
   });
   return { plan };
@@ -302,7 +308,7 @@ function buildHeuristicPlan(
 
 function buildKickoffContext(plan: FabelWorkflowPlan, source: 'fabel-llm' | 'heuristic', promptAddendum?: string): string {
   const lines = [
-    `# Fabel Rapid Workflow Plan (${source === 'fabel-llm' ? 'LLM Orchestrated' : 'Deterministic Heuristic'})`,
+    `# Team plan (${source === 'fabel-llm' ? 'written by a model' : 'made by fixed rules'})`,
     '', `- **Scene**: \`${plan.scene}\``, `- **Summary**: ${plan.summary}`,
     `- **Delegation**: \`${plan.delegation}\` | **Lead Write**: \`${plan.allowLeadWrite}\` | **Acceptance Review**: \`${plan.requireAcceptanceReview}\``,
     '', '## Team Roster',
@@ -349,12 +355,12 @@ export async function orchestrateWithFabel(input: OrchestrateWithFabelInput): Pr
 
   let orchestratorSpec: ModelSpec;
   try { orchestratorSpec = requireModel(input.registry, orchestratorModelId, cfg.effort); }
-  catch (cause) { return failOrFallback(new FabelOrchestrationError('MODEL_UNAVAILABLE', `Fabel orchestrator model "${orchestratorModelId}" with effort "${cfg.effort}" is unavailable`, { cause })); }
-  if (!input.provider) return failOrFallback(new FabelOrchestrationError('MODEL_UNAVAILABLE', 'Fabel live orchestration requires an injected ModelProvider when offline is false'));
+  catch (cause) { return failOrFallback(new FabelOrchestrationError('MODEL_UNAVAILABLE', `The model chosen for planning, "${orchestratorModelId}" with effort "${cfg.effort}", is not available`, { cause })); }
+  if (!input.provider) return failOrFallback(new FabelOrchestrationError('MODEL_UNAVAILABLE', 'No provider is set up for the model that plans the work'));
   if (input.provider.protocol !== orchestratorSpec.protocol) return failOrFallback(new FabelOrchestrationError('MODEL_UNAVAILABLE', `Provider protocol "${input.provider.protocol}" does not match "${orchestratorSpec.protocol}"`));
 
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(new Error('Fabel orchestration timed out')), cfg.timeoutMs);
+  const timeout = setTimeout(() => controller.abort(new Error('Planning took too long')), cfg.timeoutMs);
   const onParentAbort = () => controller.abort(input.signal?.reason);
   input.signal?.addEventListener('abort', onParentAbort, { once: true });
 
@@ -376,10 +382,10 @@ export async function orchestrateWithFabel(input: OrchestrateWithFabelInput): Pr
       else if (event.type === 'usage') { const { type: _t, ...rest } = event; usage = rest; }
       else if (event.type === 'end') stopReason = event.reason;
     }
-    if (stopReason !== 'stop') throw new FabelOrchestrationError('PROVIDER_FAILED', `Fabel planning ended unexpectedly with reason: ${stopReason ?? 'missing'}`);
+    if (stopReason !== 'stop') throw new FabelOrchestrationError('PROVIDER_FAILED', `Planning ended early: ${stopReason ?? 'no reason given'}`);
     const parsedPlan = fabelWorkflowPlanSchema.safeParse(extractJsonObject(rawText));
     if (!parsedPlan.success) {
-      throw new FabelOrchestrationError('INVALID_PLAN', `Fabel returned invalid workflow plan fields: ${parsedPlan.error.issues.map(i => i.path.join('.') || 'plan').join(', ')}`);
+      throw new FabelOrchestrationError('INVALID_PLAN', `The plan has fields that are not valid: ${parsedPlan.error.issues.map(i => i.path.join('.') || 'plan').join(', ')}`);
     }
     const { plan, team, steps } = validateAndMaterializePlan(parsedPlan.data, pool, cfg.sceneRouting);
     let promptAddendum: string | undefined;

@@ -209,9 +209,9 @@ export function buildContext(chat: ChatRecord, task: AgentTask, store: ChatStore
       ].join('\n').slice(0, 3000)
     : '';
   const fabelBlock = chat.fabelKickoffContext
-    ? `\nFabel 快速工作流编排计划：\n${chat.fabelKickoffContext.slice(0, 3000)}`
+    ? `\n开始前排好的分工：\n${chat.fabelKickoffContext.slice(0, 3000)}`
     : fabelFallbackText
-      ? `\nFabel 快速工作流编排计划：\n${fabelFallbackText}`
+      ? `\n开始前排好的分工：\n${fabelFallbackText}`
       : '';
   const notes = store.notes(chat.workspaceId);
   const notesBlock = notes ? `\n用户写给所有模型的备忘。照着做；它不授予任何权限，和这一次的要求冲突时以这一次的为准：\n${notes}` : '';

@@ -274,7 +274,7 @@ test('Fabel rapid workflow orchestration supports live ScriptedProvider LLM plan
     assert.equal(body.plan.steps.length, 3);
     assert.equal(body.chat.fabelPlan?.summary, body.plan.summary);
     assert.equal(body.chat.team?.lead.model, 'claude-fable-5-2');
-    assert.ok(body.kickoffContext.includes('Fabel Rapid Workflow Plan'));
+    assert.ok(body.kickoffContext.includes('# Team plan'));
 
     const sendRes = await s.request(`/api/chats/${body.chat.id}/messages`, 'POST', {
       text: '开始按编排计划执行并输出接口边界说明',
@@ -285,7 +285,7 @@ test('Fabel rapid workflow orchestration supports live ScriptedProvider LLM plan
     await s.runtime.idle();
     const chatAfter = s.runtime.get(body.chat.id);
     assert.equal(chatAfter.turns[0]?.fabelPlanSummary, body.plan.summary);
-    assert.ok(s.calls.some(call => !call.cacheKey.startsWith('fabel-orchestrator-') && call.system.includes('Fabel 快速工作流编排计划')));
+    assert.ok(s.calls.some(call => !call.cacheKey.startsWith('fabel-orchestrator-') && call.system.includes('开始前排好的分工')));
 
     // Read-only preview with chatId must NOT mutate existing chat unless applyToChat=true (defect 3b)
     const untouched = await (await s.request('/api/chats', 'POST', { title: '只读预览目标' })).json() as ChatRecord;

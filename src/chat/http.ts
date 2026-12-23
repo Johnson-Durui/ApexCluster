@@ -193,7 +193,7 @@ export function createChatHttp(options: ChatHttpOptions) {
       return true;
     }
     if (pathname === '/api/fabel/orchestrate') {
-      if (method !== 'POST') throw new HttpError(405, 'Fabel 编排接口只接受POST');
+      if (method !== 'POST') throw new HttpError(405, '分工接口只接受 POST');
       const input = z.object({
         prompt: z.string().trim().min(1).max(100_000),
         chatId: z.string().min(1).max(100).optional(),
