@@ -139,9 +139,7 @@ export function startWorkbench(options: WorkbenchOptions = {}): WorkbenchRuntime
     chats.registry?.settleIntegrations();
     chats.runtime?.recover();
     if (options.onListening) { options.onListening(); return; }
-    console.log(`双模型架构工作台：http://${config.host}:${config.port}`);
-    console.log(`数据目录：${config.dataDir}`);
-    console.log(`Sol 工作区：${config.workspacesRoot}`);
+    console.log(`\n  ApexCluster  http://${config.host}:${config.port}\n\n  数据保存在 ${config.dataDir}\n  按 Ctrl-C 结束\n`);
   });
 
   const runtime = { server, orchestrator, chats: chats.runtime, bots: chats.bots, terminals: chats.terminals, receipts: chats.receipts, directoryPicker: chats.picker, workspaces: chats.registry };

@@ -23,6 +23,7 @@
     "node": ">=22.12"
   },
   "scripts": {
+    "prestart": "node scripts/prepare.mjs",
     "start": "tsx src/server/main.ts",
     "dev": "tsx watch src/server/main.ts",
     "dev:web": "npm --prefix web run dev",
@@ -33,6 +34,7 @@
     "probe": "tsx src/cli/probe.ts",
     "models:verify": "tsx scripts/models-verify.ts",
     "pipeline": "tsx scripts/pipeline.ts",
+    "predemo": "node scripts/prepare.mjs",
     "demo": "tsx scripts/demo.ts",
     "demo:offline": "tsx scripts/demo-offline.ts",
     "smoke:live": "tsx scripts/smoke-live.ts",
