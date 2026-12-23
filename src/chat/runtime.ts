@@ -137,6 +137,8 @@ export interface ChatRoutePreviewResult {
   guard: IncomingTurnInspection;
   recommendedSkills: string[];
   recommendedSkillDetails: BuiltinSkillEntry[];
+  /** The scene has a team of its own, but not on this computer: why the default team takes the message. */
+  teamNote?: string;
 }
 export interface FabelOrchestrateRequest {
   prompt: string;
@@ -472,7 +474,8 @@ export class ChatRuntime {
       ...(scene.matched ? scene.recommendedSkills : []),
       ...recommendedSkillDetails.map(entry => entry.id),
     ])];
-    return { scene, guard, recommendedSkills, recommendedSkillDetails };
+    const teamNote = this.sceneTeamNote(scene);
+    return { scene, guard, recommendedSkills, recommendedSkillDetails, ...(teamNote ? { teamNote } : {}) };
   }
   async orchestrateFabel(input: FabelOrchestrateRequest): Promise<FabelOrchestrateResponse> {
     const registry = this.modelRegistry();
@@ -644,16 +647,20 @@ export class ChatRuntime {
     this.store.save(chat);
     return chat;
   }
+  private sceneTeamNote(route: SceneRouteResult): string | undefined {
+    if (!route.matched || !this.options.api) return undefined;
+    const reachable = this.availableApiModelIds();
+    const missing = [route.team.leadModel, ...route.team.members.map(member => typeof member === 'string' ? member : member.model)].filter(model => !reachable?.has(model));
+    return missing.length ? `这类任务推荐的分工里，${missing.join('、')} 在这台电脑上不能用，所以由默认的分工来做` : undefined;
+  }
   /** A team that the program picks by itself needs everybody in it. Else the default team follows the rules of the scene. */
   private sceneFor(prompt: string): { sceneProfile?: ChatSceneProfile; team?: ChatTeamInput } {
     const route = resolveSceneRoute(prompt, this.modelRegistry(), this.resolvedSceneRoutingConfig());
     const sceneProfile = sceneRouteToProfile(route);
     if (!route.matched || !sceneProfile) return {};
     if (!this.options.api) return { sceneProfile };
-    const reachable = this.availableApiModelIds();
-    const missing = [route.team.leadModel, ...route.team.members.map(member => typeof member === 'string' ? member : member.model)].filter(model => !reachable?.has(model));
-    if (!missing.length) return { sceneProfile, team: route.team };
-    return { sceneProfile: { ...sceneProfile, teamNote: `这类任务推荐的分工里，${missing.join('、')} 在这台电脑上不能用，所以由默认的分工来做` } };
+    const teamNote = this.sceneTeamNote(route);
+    return teamNote ? { sceneProfile: { ...sceneProfile, teamNote } } : { sceneProfile, team: route.team };
   }
   private arrange(input: ChatCreateInput) {
     if (this.stopping) throw new HttpError(503, '工作台正在关闭');

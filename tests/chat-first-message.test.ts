@@ -92,6 +92,10 @@ test('a team that a scene picks by itself is used only when everybody in it can 
   const fx = bench(t, () => say('好的。'), { offline: allBut('openai'), fillSeats: true });
   const call = await serve(t, fx);
   const wish = { autoSceneRoute: true, autoScenePrompt: '帮我设计一个产品落地页' };
+  const preview = await call<{ teamNote?: string }>('/api/chat-route/preview', { prompt: wish.autoScenePrompt });
+  assert.match(preview.teamNote ?? '', /claude-opus-5-5/, 'the composer can say it before the message is sent');
+  const complete = bench(t, () => say('好的。'), { fillSeats: true });
+  assert.equal((await complete.runtime.previewRoute({ prompt: wish.autoScenePrompt })).teamNote, undefined);
   const created = await call<ChatRecord>('/api/chats', wish);
   const later = await call<ChatRecord>('/api/chats', {});
   await call(`/api/chats/${later.id}/messages`, { text: wish.autoScenePrompt, clientMessageId: 'first', confirmCost: true, autoSceneRoute: true });

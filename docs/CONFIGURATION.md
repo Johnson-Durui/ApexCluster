@@ -146,7 +146,7 @@ Automatically classifies prompts into **art/design** (`ppt`, `web`, `software`, 
 - Optional SSRF-checked URL overrides: `claudeDesignBaseUrl` (`CLAUDEDESIGN_BASE_URL`) and `claudeScienceBaseUrl` (`CLAUDE_SCIENCE_BASE_URL`) accept public `https://` or loopback `http://127.0.0.1|localhost|[::1]` without embedded credentials, query strings, or fragments.
 - Model env overrides: `CLAUDEDESIGN_MODEL` and `CLAUDE_SCIENCE_MODEL`.
 - Preview live routing without creating a chat via `POST /api/chat-route/preview` (`{ prompt, chatId?, hasAttachments?, explicitTeamOrBot? }`), or enable automatic routing on `POST /api/chats` / `POST /api/chats/:id/messages` with `autoSceneRoute: true` and optional `autoScenePrompt`.
-- The team of a scene is used when all of its models can be reached. Otherwise the default team does the work with the instructions of the scene, and `sceneProfile.teamNote` says which models were missing. The preview always shows the scene's own team.
+- The team of a scene is used when all of its models can be reached. Otherwise the default team does the work with the instructions of the scene, and `teamNote` in the preview and in `sceneProfile` says which models were missing.
 
 ### 2. Team plan before sending (`fabelOrchestrator`)
 

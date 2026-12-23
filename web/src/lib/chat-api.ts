@@ -174,6 +174,8 @@ export interface ChatRoutePreviewResponse {
   scene: SceneRoutePreview;
   guard: IncomingTurnInspection;
   recommendedSkills: string[];
+  /** The scene has a team of its own, but not on this computer: why the default team takes the message. */
+  teamNote?: string;
 }
 
 export interface FabelOrchestrateRequest {
