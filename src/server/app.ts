@@ -25,7 +25,7 @@ import { saveReferenceArchive, saveReferenceArchiveStream } from '../orchestrato
 import { liveProbe, probeEnvironment } from '../probe.js';
 import { cursorAvailability } from '../core/cursor-capabilities.js';
 import { cursorWriteAvailability } from '../adapters/cursor-writer.js';
-import { checkRequest, HTML_CSP, SECURITY_HEADERS } from './security.js';
+import { checkRequest, HTML_CSP, pagePolicy, SECURITY_HEADERS } from './security.js';
 import { deliveryArchive, listDeliverables, openArtifact } from './deliverables.js';
 
 type Params = Record<string, string>;
@@ -368,8 +368,9 @@ export function createApp(deps: AppDeps) {
       file = index; // 单页应用回退
     }
     const ext = path.extname(file).toLowerCase();
-    res.writeHead(200, { ...SECURITY_HEADERS, 'Content-Type': MIME[ext] ?? 'application/octet-stream', ...(ext === '.html' ? { 'Content-Security-Policy': HTML_CSP, 'Cache-Control': 'no-store' } : {}) });
-    res.end(readFileSync(file));
+    const body = readFileSync(file);
+    res.writeHead(200, { ...SECURITY_HEADERS, 'Content-Type': MIME[ext] ?? 'application/octet-stream', ...(ext === '.html' ? { 'Content-Security-Policy': pagePolicy(body.toString('utf8')), 'Cache-Control': 'no-store' } : {}) });
+    res.end(body);
   };
 
   return async (req: IncomingMessage, res: ServerResponse) => {
