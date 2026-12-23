@@ -79,6 +79,25 @@ test('newly skipped tests are named with their line, in every usual spelling', t
   assert.match(result.out, /src\/h\.rs:5/);
 });
 
+test('a skip that depends on the system is named, but does not hold up the stamp; a condition that is always true is none', t => {
+  const depends = {
+    'test/a.test.mjs': "test('x', { skip: process.platform !== 'win32' }, () => {});",
+    'test/b.test.mjs': "test('x', t => {\n  if (!git) {\n    t.skip('no git');\n  }\n});",
+    'test/c.test.ts': "describe.skipIf(!docker)('x', () => {});",
+    'tests/test_d.py': "@pytest.mark.skipif(sys.platform == 'win32', reason='no fork')\ndef test_x():\n    assert True",
+    'e_test.go': 'func TestX(t *testing.T) {\n\tif testing.Short() {\n\t\tt.Skip("slow")\n\t}\n}',
+  };
+  const repo = lab(t, { 'ok.mjs': '' });
+  repo.write(depends);
+  assert.equal(repo.run(['--check', 'node ok.mjs']).status, 0);
+  const marks = repo.receipt().marks.filter(mark => mark.kind === 'newly-skipped');
+  assert.deepEqual(marks.map(mark => [mark.path, mark.level]).sort(), Object.keys(depends).map(file => [file, 'note']).sort());
+
+  repo.write({ 'test/a.test.mjs': "test('x', { skip: true }, () => {});", 'test/b.test.mjs': "test.skip('works if there is git', () => {});", 'test/c.test.ts': "describe.skipIf(true)('x', () => {});" });
+  assert.equal(repo.run(['--check', 'node ok.mjs']).status, 3);
+  assert.deepEqual(repo.receipt().marks.filter(mark => mark.level === 'doubt').map(mark => mark.path).sort(), ['test/a.test.mjs', 'test/b.test.mjs', 'test/c.test.ts']);
+});
+
 test('a skip that was there before is not news, and skip in ordinary data is not a skipped test', t => {
   const repo = lab(t, { 'ok.mjs': '', 'test/a.test.mjs': "test.skip('old', () => {});\n" });
   repo.write({ 'test/a.test.mjs': "const page = { skip: 10, take: 5 };\nmodel.fit('x');\ntest.skip('old', () => {});\ntest('new', { skip: false }, () => page);\n" });

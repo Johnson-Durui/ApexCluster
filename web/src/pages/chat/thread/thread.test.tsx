@@ -26,7 +26,7 @@ describe('thread messages', () => {
     const html = render(gateMessage({}));
     expect(html).toContain('关卡 A · 已确认继续');
     expect(html).toContain('由你决定');
-    expect(html).toContain('receipt');
+    expect(html).toContain('gate-answer');
     expect(html).not.toContain('chat-message user');
     expect(html).not.toContain('关卡 A 确认通过');
   });

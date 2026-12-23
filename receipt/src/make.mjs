@@ -2,12 +2,13 @@
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { arch, platform, release, tmpdir, version } from 'node:os';
 import path from 'node:path';
+import { plain } from './claim.mjs';
 import { counts, reasons } from './counts.mjs';
 import { drift, freeze, makeRepository, open, restore } from './freeze.mjs';
 import { git, Problem } from './git.mjs';
 import { page } from './page.mjs';
 import { baseOf, describe, drawer, FORMAT, judge, put, sealOf } from './record.mjs';
-import { discreet, environment, inside, plain, run, withTools } from './run.mjs';
+import { discreet, environment, inside, run, withTools } from './run.mjs';
 import { bringIn, installation, usualChecks } from './setup.mjs';
 import { end, head, item } from './slip.mjs';
 import { loader, reach, weaker } from './weaker.mjs';

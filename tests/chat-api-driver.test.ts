@@ -90,8 +90,8 @@ test('API driver returns tool receipts, streams text, and records exact usage', 
   const request = input(); request.onText = delta => seen.push(delta); request.onContext = value => contexts.push(value);
   request.callTool = async (name, args) => { assert.equal(name, 'read'); assert.deepEqual(args, { path: 'a' }); return { text: 'receipt' }; };
   const answer = await driver.invoke(request);
-  assert.deepEqual(answer, { text: '查完', exitConfirmed: true, contextWindow: 10_000, contextUsed: 62, finishReason: 'completed' });
-  assert.deepEqual(seen, ['查', '完']); assert.deepEqual(contexts, [{ window: 10_000, used: 45 }, { window: 10_000, used: 62 }]);
+  assert.deepEqual(answer, { text: '查\n\n完', exitConfirmed: true, contextWindow: 10_000, contextUsed: 62, finishReason: 'completed' });
+  assert.deepEqual(seen, ['查', '\n\n完']); assert.deepEqual(contexts, [{ window: 10_000, used: 45 }, { window: 10_000, used: 62 }]);
   assert.deepEqual(request.invocation.usage, { input: 55, cachedInput: 10, output: 7 }); assert.equal(request.invocation.peakUsed, 62);
 });
 

@@ -5,7 +5,7 @@ import { readSource, sourceCoverageIssues, sourcePlan } from './source-context.j
 import type { SessionFiles } from './session-files.js';
 import type { ChatStore } from './store.js';
 import { taskSeat } from './roster.js';
-import { CHAT_LIMITS, terminalTask, type AgentTask, type ChatArtifact, type ChatEvent, type ChatRecord, type ExecutionReviewAttempt, type ExecutionReviewOutcome, type ResultReadPage } from './types.js';
+import { CHAT_LIMITS, terminalTask, type AgentTask, type ChatArtifact, type ChatEvent, type ChatRecord, type CheckGap, type ExecutionReviewAttempt, type ExecutionReviewOutcome, type ResultReadPage } from './types.js';
 
 const HASH = /^[a-f0-9]{64}$/;
 export const NON_COMPLETION_TOOLS = [
@@ -15,6 +15,8 @@ export const NON_COMPLETION_TOOLS = [
 ] as const;
 const QUERY_TOOLS = new Set<string>(NON_COMPLETION_TOOLS);
 const READ_TOOLS = new Set(['document_read', 'image_read', 'session_file_read']);
+/** Looking again, or running a command again, changes nothing that was checked. A command that changes files raises the source revision. */
+const CHANGES_NOTHING = new Set([...READ_TOOLS, 'file_read', 'file_search', 'workspace_changes', 'web_search', 'exec', 'job_start', 'job_output', 'job_stop', 'test_submit']);
 const REVIEW_OUTCOMES = ['passed', 'failed', 'insufficient'] as const;
 
 const reviewSchema = z.object({
@@ -93,7 +95,8 @@ export function latchExecutionReview(chat: ChatRecord, task: AgentTask): void {
   const excluded = reviewerIds(chat, root);
   const nonReviewDescendant = descendants(chat, root.id).some(item => !excluded.has(item.id));
   const ownSteps = (chat.todos ?? []).filter(step => step.taskId === root.id);
-  const formalArtifact = chat.artifacts.some(artifact => !excluded.has(artifact.taskId) && workTasks(chat, root).some(item => item.id === artifact.taskId));
+  // The diff and test records that the program attaches say nothing about the size of the work.
+  const formalArtifact = chat.artifacts.some(artifact => !['workspace', 'runner'].includes(artifact.provenance ?? '') && !excluded.has(artifact.taskId) && workTasks(chat, root).some(item => item.id === artifact.taskId));
   const generatedFile = (chat.attachments ?? []).some(file => file.source === 'generated' && file.taskId && !excluded.has(file.taskId)
     && workTasks(chat, root).some(item => item.id === file.taskId));
   if (ownSteps.length >= 2 || nonReviewDescendant || formalArtifact || generatedFile || root.segment >= 3) root.executionReviewRequired = true;
@@ -110,10 +113,11 @@ export function reviewReadinessIssues(chat: ChatRecord, root: AgentTask, store: 
   if (executionRoot(chat, root)?.id !== root.id) return ['执行契约根任务无效'];
   const steps = workSteps(chat, root);
   const issues: string[] = [];
-  if (!steps.length) issues.push('至少需要一个实际工作步骤');
+  // A pipeline is checked step by step. Elsewhere a change can be checked without a plan for it.
+  if (!steps.length && chat.pipeline) issues.push('至少需要一个实际工作步骤');
   const rootDescendants = new Set(descendants(chat, root.id).map(task => task.id));
   for (const step of steps) {
-    if (step.status !== 'completed') issues.push(`工作步骤尚未完成：${step.id}`);
+    if (step.status !== 'completed' && (chat.pipeline || step.status !== 'failed')) issues.push(`工作步骤尚未完成：${step.id}${!chat.pipeline && step.status === 'pending' ? '（不需要了就用 plan_update 的 drop 撤掉）' : ''}`);
     for (const linkedId of step.linkedTaskIds) {
       const linked = chat.tasks.find(task => task.id === linkedId);
       if (linkedId === root.id || !linked || !rootDescendants.has(linkedId) || isExecutionReviewTask(chat, linked)) issues.push(`工作步骤绑定无效：${step.id}:${linkedId}`);
@@ -152,8 +156,16 @@ export interface ExecutionView {
   unresolvedEvidenceRefs: string[];
 }
 
-export function materializeExecutionView(chat: ChatRecord, root: AgentTask, store: ChatStore): ExecutionView {
+/** What a check covered: the records in the view it was bound to. */
+function coveredBy(chat: ChatRecord, attempt: ExecutionReviewAttempt, store: ChatStore): Set<string> {
+  const { evidence } = JSON.parse(readRegisteredBlob(store, chat, attempt.viewRef, attempt.viewHash).toString('utf8')) as { evidence: { artifacts: { id: string }[]; receipts: { ref: string }[] } };
+  return new Set([...evidence.artifacts.map(item => item.id), ...evidence.receipts.map(item => item.ref)]);
+}
+
+/** With `since`, later records that changed nothing are left out, so that the hashes differ only when the work does. */
+export function materializeExecutionView(chat: ChatRecord, root: AgentTask, store: ChatStore, since?: ExecutionReviewAttempt): ExecutionView {
   if (executionRoot(chat, root)?.id !== root.id) throw new HttpError(409, '执行契约根任务无效');
+  const covered = since && coveredBy(chat, since, store);
   const tasks = workTasks(chat, root); const taskIds = new Set(tasks.map(task => task.id));
   const steps = workSteps(chat, root);
   const sources = sourcePlan(chat, root, store).sources.map(source => ({ id: source.id, hash: source.hash, kind: source.kind, length: source.length, pages: source.pages }));
@@ -173,13 +185,14 @@ export function materializeExecutionView(chat: ChatRecord, root: AgentTask, stor
       role: task.role, goal: task.goal, mode: task.mode })),
   };
   const artifacts = chat.artifacts.filter(artifact => taskIds.has(artifact.taskId)
-    && artifact.id !== chat.pipeline?.implementation?.trace?.artifactId).map(artifact => ({ id: artifact.id, taskId: artifact.taskId,
+    && artifact.id !== chat.pipeline?.implementation?.trace?.artifactId
+    && (!covered || artifact.provenance !== 'runner' || covered.has(artifact.id))).map(artifact => ({ id: artifact.id, taskId: artifact.taskId,
     name: artifact.name, relativePath: artifact.relativePath, hash: artifact.hash, bytes: artifact.bytes, kind: artifact.kind,
     provenance: artifact.provenance ?? null, fileId: artifact.fileId ?? null, mime: artifact.mime ?? null, inputHashes: sortedSet(artifact.inputHashes ?? []),
     binding: artifact.binding ? { beforeSnapshotId: artifact.binding.beforeSnapshotId, afterSnapshotId: artifact.binding.afterSnapshotId } : null,
     projectExport: artifact.projectExport ?? null }));
   for (const artifact of artifacts) if (!artifact.fileId && artifact.relativePath.startsWith('blobs/')) readRegisteredBlob(store, chat, artifact.relativePath, artifact.hash, artifact.bytes);
-  const receipts = relevantReceipts(chat, taskIds).map(item => {
+  const receipts = relevantReceipts(chat, taskIds).filter(item => !covered || !CHANGES_NOTHING.has(item.name ?? '') || covered.has(item.ref)).map(item => {
     if (item.ref.startsWith('blobs/')) readRegisteredBlob(store, chat, item.ref, item.hash, item.bytes);
     return { taskId: item.taskId, ref: item.ref, hash: item.hash, bytes: item.bytes, name: item.name ?? null, provenance: item.provenance ?? 'tool' };
   });
@@ -223,7 +236,7 @@ export function materializeExecutionView(chat: ChatRecord, root: AgentTask, stor
     catch { throw new HttpError(409, '既有执行视图内容校验失败'); }
     if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
   }
-  return { contractHash, evidenceHash, viewRef, viewHash, viewBytes: Buffer.byteLength(viewText), viewText, stepIds: steps.map(step => step.id), requiredRefs, sourceInputs, unresolvedEvidenceRefs };
+  return { contractHash, evidenceHash, viewRef, viewHash, viewBytes: Buffer.byteLength(viewText), viewText, stepIds: steps.filter(step => chat.pipeline || step.status !== 'failed').map(step => step.id), requiredRefs, sourceInputs, unresolvedEvidenceRefs };
 }
 
 function allEvents(store: ChatStore, chatId: string): ChatEvent[] {
@@ -421,7 +434,7 @@ function acceptedReviewIssues(chat: ChatRecord, root: AgentTask, reviewer: Agent
   const issues: string[] = [];
   const verdictIds = review.stepVerdicts.map(item => item.stepId); const expected = [...view.stepIds].sort();
   if (new Set(verdictIds).size !== verdictIds.length || canonical([...verdictIds].sort()) !== canonical(expected)) issues.push('逐步骤 verdict 必须唯一且精确覆盖全部工作步骤');
-  if ((review.outcome === 'passed') !== review.stepVerdicts.every(item => item.outcome === 'passed')) issues.push('总体 verdict 与逐步骤 verdict 不一致');
+  if (expected.length && (review.outcome === 'passed') !== review.stepVerdicts.every(item => item.outcome === 'passed')) issues.push('总体 verdict 与逐步骤 verdict 不一致');
   const report = actualReport(chat, reviewer, review.reportArtifactId, store); if (report.issue) issues.push(report.issue);
   if (report.artifact && review.reportHash && report.artifact.hash !== review.reportHash) issues.push('评审报告哈希已变化');
   const events = allEvents(store, chat.id);
@@ -450,11 +463,11 @@ export function submitExecutionReview(chat: ChatRecord, reviewer: AgentTask, raw
     throw new HttpError(403, chat.team ? '仅绑定的独立验收评审任务可提交执行评审' : '仅绑定的 Astra verify 评审任务可提交执行评审');
   }
   const input = reviewSchema.parse(raw); const issues = reviewReadinessIssues(chat, root, store);
-  let view: ExecutionView;
-  try { view = materializeExecutionView(chat, root, store); }
-  catch { return rejection(['当前执行视图或登记证据校验失败']); }
   const attempt = (root.executionReviewAttempts ?? []).find(item => item.taskId === reviewer.id);
   if (!attempt) return rejection(['当前评审任务没有固定的执行评审尝试']);
+  let view: ExecutionView;
+  try { view = materializeExecutionView(chat, root, store, attempt); }
+  catch { return rejection(['当前执行视图或登记证据校验失败']); }
   if (attempt.contractHash !== input.contractHash || attempt.evidenceHash !== input.evidenceHash || attempt.viewRef !== view.viewRef || attempt.viewHash !== view.viewHash
     || view.contractHash !== input.contractHash || view.evidenceHash !== input.evidenceHash) issues.push('执行契约或证据已变化，请重新读取当前视图');
   const accepted = acceptedReviewIssues(chat, root, reviewer, view, input, store, files, authority);
@@ -471,12 +484,59 @@ export function submitExecutionReview(chat: ChatRecord, reviewer: AgentTask, raw
   return { accepted: true };
 }
 
-function safeReviewer(chat: ChatRecord, reviewer: AgentTask): boolean {
-  return reviewer.status === 'completed' && reviewer.disposition === 'adopted' && reviewer.invocationIds.length > 0 && reviewer.invocationIds.every(id => {
+function finishedSafely(chat: ChatRecord, reviewer: AgentTask): boolean {
+  return reviewer.status === 'completed' && reviewer.invocationIds.length > 0 && reviewer.invocationIds.every(id => {
     const invocation = chat.invocations.find(item => item.id === id); return !!invocation && invocation.status === 'exited' && invocation.exitConfirmed === true;
   });
 }
 
+/** What keeps a verdict from counting: the checker has not ended, its records do not add up, or the root has not adopted and read its report. */
+function verdictIssues(chat: ChatRecord, root: AgentTask, attempt: ExecutionReviewAttempt, view: ExecutionView, store: ChatStore, files: SessionFiles,
+  authority: (task: AgentTask) => string): { unfinished: string[]; unread: string[] } {
+  const reviewer = attemptReviewer(chat, root, attempt); const unfinished: string[] = []; const unread: string[] = [];
+  const finished = Boolean(reviewer && finishedSafely(chat, reviewer));
+  if (!finished || reviewer?.disposition !== 'adopted') {
+    (finished ? unread : unfinished).push(chat.team
+      ? (reviewer ? `独立评审席位（${reviewer.role}）评审任务尚未安全完成并由根任务采用` : '独立评审任务尚未安全完成并由根任务采用')
+      : 'Astra 评审任务尚未安全完成并由根任务采用');
+  }
+  if (reviewer && attempt.review) {
+    const accepted = acceptedReviewIssues(chat, root, reviewer, view, attempt.review, store, files, authority);
+    unfinished.push(...accepted.issues);
+    if (accepted.report && !hasFullPageChain(root, accepted.report.relativePath, accepted.report.hash, authority(root), accepted.events)) unread.push('根任务尚未完整读取当前评审报告');
+  }
+  return { unfinished, unread };
+}
+
+/** What another seat has said about the work as it stands now. */
+export type CheckStanding =
+  | { kind: 'passed'; checker: AgentTask; outcome?: undefined; issues: string[] }
+  | { kind: 'failed' | CheckGap; outcome?: ExecutionReviewOutcome; issues: string[] };
+
+export function checkStanding(chat: ChatRecord, root: AgentTask, store: ChatStore, files: SessionFiles, authority: (task: AgentTask) => string): CheckStanding {
+  const attempt = root.executionReviewAttempts?.at(-1);
+  if (!attempt) return { kind: 'none', issues: [] };
+  const checker = attemptReviewer(chat, root, attempt); const outcome = attempt.review?.outcome;
+  if (!checker || !outcome) return { kind: 'unfinished', issues: [] };
+  let view: ExecutionView;
+  try { view = materializeExecutionView(chat, root, store, attempt); }
+  catch { return { kind: 'unfinished', outcome, issues: ['检查时登记的记录读不出来，或者和现在的对不上'] }; }
+  if (view.contractHash !== attempt.contractHash || view.evidenceHash !== attempt.evidenceHash) return { kind: 'outdated', outcome, issues: [] };
+  if (outcome !== 'passed') return { kind: outcome, issues: [] };
+  const { unfinished, unread } = verdictIssues(chat, root, attempt, view, store, files, authority);
+  if (unfinished.length) return { kind: 'unfinished', issues: bounded(unfinished) };
+  return unread.length ? { kind: 'unread', issues: bounded(unread) } : { kind: 'passed', checker, issues: [] };
+}
+
+/** Whether the turn left something behind that somebody else could check. */
+export function hasProduct(chat: ChatRecord, root: AgentTask): boolean {
+  if (chat.sourceRevisions?.[root.turnId]) return true;
+  const authors = new Set(workTasks(chat, root).map(task => task.id));
+  return chat.artifacts.some(artifact => artifact.provenance !== 'runner' && authors.has(artifact.taskId))
+    || (chat.attachments ?? []).some(file => file.source === 'generated' && file.taskId !== undefined && authors.has(file.taskId));
+}
+
+/** The strict form for pipelines and old turns: without an adopted, passing review of exactly this state nothing is complete. */
 export function executionCompletionIssues(chat: ChatRecord, task: AgentTask, store: ChatStore, files: SessionFiles,
   authority: (task: AgentTask) => string): string[] {
   const root = executionRoot(chat, task);
@@ -493,16 +553,6 @@ export function executionCompletionIssues(chat: ChatRecord, task: AgentTask, sto
   if (!attempt?.review || attempt.contractHash !== view.contractHash || attempt.evidenceHash !== view.evidenceHash) return bounded([...issues, '当前执行契约尚无评审结果']);
   if (attempt.viewRef !== view.viewRef || attempt.viewHash !== view.viewHash) issues.push('当前评审视图已失效');
   if (attempt.review.outcome !== 'passed') issues.push('当前执行评审未通过');
-  const reviewer = attemptReviewer(chat, root, attempt);
-  if (!reviewer || !safeReviewer(chat, reviewer)) {
-    issues.push(chat.team
-      ? (reviewer ? `独立评审席位（${reviewer.role}）评审任务尚未安全完成并由根任务采用` : '独立评审任务尚未安全完成并由根任务采用')
-      : 'Astra 评审任务尚未安全完成并由根任务采用');
-  }
-  if (reviewer) {
-    const accepted = acceptedReviewIssues(chat, root, reviewer, view, attempt.review, store, files, authority);
-    issues.push(...accepted.issues);
-    if (accepted.report && !hasFullPageChain(root, accepted.report.relativePath, accepted.report.hash, authority(root), accepted.events)) issues.push('根任务尚未完整读取当前评审报告');
-  }
-  return bounded(issues);
+  const { unfinished, unread } = verdictIssues(chat, root, attempt, view, store, files, authority);
+  return bounded([...issues, ...unfinished, ...unread]);
 }

@@ -1,7 +1,7 @@
 import { GoogleGenAI, type Interactions } from '@google/genai';
 import { readApiKey, withRedactedErrors } from './redact.js';
 import { fetchSingleAttempt, ProviderTransportError } from './retry.js';
-import { cloneSessionInit, createProviderSession, type NativeSessionAdapter, type NativeTurn } from './session.js';
+import { cloneSessionInit, createProviderSession, parseToolArguments, type NativeSessionAdapter, type NativeTurn } from './session.js';
 import type { ModelListTarget, ModelProvider, ProviderInput, ProviderSession, ProviderSessionInit, ProviderUsage } from './types.js';
 
 type Step = Interactions.Step;
@@ -64,9 +64,9 @@ function applyDelta(step: Step, delta: Interactions.StepDelta['delta'], argument
 function finishStep(step: Step, argumentsText: Map<number, string>, index: number): Step {
   const text = argumentsText.get(index);
   if (text !== undefined && step.type === 'function_call') {
-    const parsed: unknown = JSON.parse(text);
-    if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) throw new Error('Invalid Google function arguments');
-    step.arguments = parsed as Record<string, unknown>;
+    const parsed = parseToolArguments(text);
+    // The history accepts only an object here. An empty one makes the tool name what is missing.
+    step.arguments = typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed) ? parsed as Record<string, unknown> : {};
   }
   return step;
 }

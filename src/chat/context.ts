@@ -178,7 +178,7 @@ export function buildContext(chat: ChatRecord, task: AgentTask, store: ChatStore
   const reviewerNames = chat.team ? (chatRoster(chat).seats.filter(item => item.can.acceptance).map(item => item.id).join('/') || '验收席位') : 'Astra';
   const executionHint = !executionSubject || (chat.team && !chat.team.requireAcceptanceReview) ? '' : task.executionReviewOfTaskId
     ? `\n执行评审契约v1：${JSON.stringify({ rootTaskId: executionSubject.id, contractHash: ownReview?.contractHash, evidenceHash: ownReview?.evidenceHash, viewRef: ownReview?.viewRef })}。先execution_read，再result_read完整view与要求的原始证据；正式文档/图片亲自document_read/image_read检查。逐工作步骤评审，发布自己的kind:report报告，再execution_submit_review提交passed/failed/insufficient及精确stepVerdicts。负面评审可正常交付；契约已过期或目标确实不能完成时保存报告后task_fail，不能原样重跑。`
-    : `\n执行契约v1：长任务独立评审${executionSubject.executionReviewRequired ? '已成为必须门禁' : '由多步计划、委派、正式产物或第3段触发'}。继续实际执行；先完成公开计划全部工作步骤、收口普通子任务，再agent_submit ${reviewerNames} mode:verify purpose:execution_review。该独立评审在工作计划之外，不关联为PlanStep，也不能充当原工作证据。使用execution_read恢复契约和评审状态。评审完成后亲自result_read完整报告，grok_disposition采用真实通过结果，最后task_complete；相同证据不能重复送审或覆盖失败。`;
+    : `\n执行契约v1：独立评审${executionSubject.executionReviewRequired ? '已成为必须门禁' : '由多步计划、委派、正式产物或第3段触发'}${chat.pipeline ? '' : '；没有它也能结束，但会记为未经检查'}。先完成公开计划全部工作步骤、收口普通子任务，再agent_submit ${reviewerNames} mode:verify purpose:execution_review。评审在工作计划之外，不要列成步骤，也不能充当原工作证据。使用execution_read恢复契约和评审状态。评审完成后亲自result_read完整报告，grok_disposition采用真实通过结果，最后task_complete；相同证据不能重复送审或覆盖失败。`;
   const renderedExecutionHint = chat.apiRoster ? executionHint.replaceAll('grok_disposition', 'task_disposition') : executionHint;
   const pipeline = chat.pipeline;
   const pipelineFacts = pipeline ? `\n流水线状态：${JSON.stringify({

@@ -98,11 +98,12 @@ export default defineConfig({
   cacheDir: `${webRoot}/node_modules/.vite-demo`,
   plugins: [demoOverrides(), react()],
   define: { __DEMO__: 'true' },
-  server: { port: 5180, strictPort: true, fs: { allow: ['..'] } },
+  server: { port: 5180, strictPort: true, fs: { allow: ['../..'] } },
   build: {
     outDir: '../dist-demo',
     emptyOutDir: true,
     chunkSizeWarningLimit: 1000,
     sourcemap: false,
+    rollupOptions: { input: ['index.html', 'en/index.html', 'workbench.html'].map(page => `${demoRoot}/${page}`) },
   },
 });

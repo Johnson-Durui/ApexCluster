@@ -12,12 +12,15 @@ import { SessionFiles } from './session-files.js';
 import { PlanCompletionError, safePlanFeedback, updatePlan, planCompletionIssues, planCompletionDetails, settlePlans } from './plans.js';
 import { professionalProfiles, profileAllows } from './profiles.js';
 import type { ProjectExport, ProjectOutputStore } from '../artifacts/project-output.js';
-import { executionRoot, hasFullPageChain, isExecutionReviewTask, latchExecutionReview, reviewerCanReadTask, reviewReadinessIssues, materializeExecutionView, executionCompletionIssues, submitExecutionReview } from './execution.js';
+import { checkStanding, executionRoot, hasFullPageChain, hasProduct, isExecutionReviewTask, latchExecutionReview, reviewerCanReadTask, reviewReadinessIssues, materializeExecutionView, executionCompletionIssues, submitExecutionReview } from './execution.js';
+import { acceptanceOf, checkReminder, failedCheck, type CheckFacts } from './acceptance.js';
 import { CHAT_LIMITS, terminalTask, type AgentTask, type ChatDriver, type ChatEvent, type ChatMessage, type ChatRecord, type ChatRole, type ChatSceneProfile, type ChatTurn, type DriverInput, type Invocation, type ProgramDiffArtifact, type ResultReadPage, type RunnerEvidenceMetadata, type ToolDefinition, type ToolReceiptDelivery, type ToolReply, type WaitTicket } from './types.js';
 import { allowedDelegateSeats, canDelegateByWeight, chatRoster, CLI_ROSTER, freezeApiRoster, phaseSchema, resolvePool, resolveSeat, seatIdSchema, taskSeat, type ApiChatBinding, type PhaseId, type ResolvedSeat, type Roster } from './roster.js';
 import { buildApiTeamConfiguration, buildCliTeamConfiguration, synthesizeApiTeamRoster, synthesizeCliTeamRoster, type ChatTeamConfiguration, type ChatTeamInput } from './team.js';
 import { contextPolicy } from './window.js';
+import { FILE_CHANGE_TOOLS } from './file-changes.js';
 import { buildHandoff, immutableBlob } from './handoff.js';
+import { explainToolFailure, isRefusal, keepExplanation, pageReply, recoveryKey, tidyToolInput } from './tool-feedback.js';
 import { apiBudgetPatch, estimateUsageUsd, parseApiRunSettings, reserveUsageUsd, type ApiRunSettings } from './api-run-settings.js';
 import { ModelThrottle } from './model-throttle.js';
 import { modelProviderFor } from '../providers/factory.js';
@@ -27,8 +30,8 @@ import type { ExtensionConfig } from './extensions/config.js';
 import { builtinSkillCategorySchema, getDefaultBuiltinSkillsDir, getRecommendedBuiltinSkills, listBuiltinSkills, readBuiltinSkillContent, type BuiltinSkillCategory, type BuiltinSkillEntry, type BuiltinSkillFrontmatter } from './extensions/builtin-skills.js';
 import { parseSceneRoutingConfig, resolveSceneRoute, sceneRoutingConfigFromEnv, type EffortLevel, type SceneRouteResult, type SceneRoutingConfig } from './scene-router.js';
 import { FabelOrchestrationError, fabelOrchestratorConfigFromEnv, fabelOrchestratorConfigSchema, orchestrateWithFabel, type FabelOrchestrationResult, type FabelOrchestratorConfig, type FabelWorkflowPlan } from './fabel-orchestrator.js';
-import { resolveSmallModelGuardConfig, selectSmallModelSpec, type DuplicateCandidate, type IncomingTurnInspection, type SmallModelGuardConfig, type SubtaskCandidate } from './small-model-config.js';
-import { evaluateSubtaskDuplicate, inspectIncomingTurn, SmallModelGuard } from './small-model-guard.js';
+import { resolveSmallModelGuardConfig, selectSmallModelSpec, type IncomingTurnInspection, type SmallModelGuardConfig, type SubtaskCandidate, type TrivialTopicDecision } from './small-model-config.js';
+import { evaluateSubtaskDuplicate, evaluateTrivialTopic } from './small-model-guard.js';
 import { BotClientError, BotDeployManager, defaultBotsConfig, sendBotDirectMessage, type BotChatMessage, type BotDeployOverrides, type BotDirectMessageResult, type BotId, type BotsConfig, type BotStatusSnapshot } from './bots/index.js';
 import { collectSchema, createFanoutGroup, dispositionSchema, fanoutGoals, fanoutSubmitSchema, mechanicalCollect, selectChildTasks, selectForDisposition, workerReportSchema, workerSubmitSchema, type FanoutGroup } from './fanout.js';
 import { execDefinitions, execJobInput, type ExecTools } from '../exec/tools.js';
@@ -51,13 +54,15 @@ import { PipelineMirrorCoordinator } from '../pipeline/mirror.js';
 
 type DemoRepairPlan = { fromRevision: number; goal: string; reportRef: string };
 type FailedOutcome = { reason: string; result?: string; demoRepair?: DemoRepairPlan };
-type Active = { chat: ChatRecord; task: AgentTask; invocation: Invocation; controller: AbortController; toolController: AbortController; reason?: 'wait' | 'rotate' | 'cancel'; timer?: NodeJS.Timeout; done: Promise<void>; complete?: string; failedOutcome?: FailedOutcome; failureSubtree?: Promise<void>[]; progress: string; explicitCheckpoint?: boolean; pendingTools?: Set<Promise<ToolReply>>; toolFailures?: Map<string, { name: string; toolCallIds: Set<string> }>; receiptAcks?: Map<string, () => void> };
+type Active = { chat: ChatRecord; task: AgentTask; invocation: Invocation; controller: AbortController; toolController: AbortController; reason?: 'wait' | 'rotate' | 'cancel'; timer?: NodeJS.Timeout; done: Promise<void>; complete?: string; failedOutcome?: FailedOutcome; failureSubtree?: Promise<void>[]; progress: string; explicitCheckpoint?: boolean; pendingTools?: Set<Promise<ToolReply>>; toolFailures?: Map<string, { name: string; toolCallIds: Set<string>; named?: boolean }>; receiptAcks?: Map<string, () => void> };
 export interface WorkspaceToolHost {
   definitions: ToolDefinition[];
   assertWorkspace: (workspaceId: string, version?: number) => { version: number; name?: string };
   call: (name: string, args: unknown, identity: WorkspaceToolIdentity) => Promise<ToolReply>;
   afterInvocation?: (identity: WorkspaceToolIdentity, exitConfirmed: boolean) => Promise<{ ticketId: string; reply: ToolReply }[]>;
   completionIssues?: (chat: ChatRecord, task: AgentTask) => string[];
+  changesSoFar?: (identity: WorkspaceToolIdentity) => ProgramDiffArtifact[];
+  checkerRuns?: (chat: ChatRecord, checker: AgentTask) => NonNullable<CheckFacts['runs']>;
   takeArtifacts?: (identity: WorkspaceToolIdentity) => Promise<ProgramDiffArtifact[]>;
   commandInfo?: () => RunnerCommandInfo[];
   resultReadBaseline?: (chat: ChatRecord, task: AgentTask) => { authority: string; sourceRevision: number };
@@ -84,7 +89,6 @@ export interface ChatRuntimeOptions {
   executionPolicyVersion?: 1;
   projectOutputs?: ProjectOutputStore;
   bots?: BotDeployManager;
-  smallModelGuard?: SmallModelGuard;
   /** Optional provider resolver for Fabel orchestration and small-model guard (tests inject ScriptedProvider). */
   resolveModelProvider?: (model: ModelSpec) => ModelProvider | undefined;
   builtinSkillsDir?: string;
@@ -120,7 +124,6 @@ export interface ChatSendAsyncResult {
   message: ChatMessage;
   assistantMessage?: ChatMessage;
   turn?: ChatTurn;
-  guard?: IncomingTurnInspection;
   botResult?: BotDirectMessageResult;
 }
 export interface ChatRoutePreviewInput {
@@ -239,8 +242,6 @@ const { $schema: _implDraft, ...implementationPlanInput } = z.toJSONSchema(imple
 const { $schema: _refinementDraft, ...refinementInput } = z.toJSONSchema(milestoneRefinementSchema);
 const { $schema: _reviewDraft, ...pipelineReviewInput } = z.toJSONSchema(pipelineReviewSchema);
 const milestoneVerifyInput = z.object({ milestoneId: z.string().min(1).max(80) }).strict();
-const canonical = (value: unknown): unknown => Array.isArray(value) ? value.map(canonical) : value && typeof value === 'object' ? Object.fromEntries(Object.entries(value).sort(([left], [right]) => left.localeCompare(right)).map(([key, item]) => [key, canonical(item)])) : value;
-const toolFailureKey = (name: string, args: unknown) => createHash('sha256').update(JSON.stringify([name, canonical(args)])).digest('hex');
 /** 恢复出错的聊天还能看，但不再派发；下次启动会重新尝试恢复。 */
 const RECOVERY_FAILED = '重启后没能接着处理这个聊天';
 const resultReadCandidate = Symbol('resultReadCandidate');
@@ -277,7 +278,7 @@ const definitions: ToolDefinition[] = [
   { name: 'plan_read', description: '读取当前任务的公开计划、revision和证据。计划是执行清单，不是隐式思维过程。', inputSchema: objectSchema({}, []) },
   { name: 'execution_read', description: '恢复长任务契约、当前哈希、完整viewRef和评审状态。section:steps/evidence按offset/next分页恢复工作定义或证据元数据，换段后无需猜ID；这些元数据不代替result_read完整viewRef及实际证据，不能验收工作。', inputSchema: objectSchema({ section: { type: 'string', enum: ['overview','steps','evidence'] }, offset: { type: 'integer', minimum: 0 }, limit: { type: 'integer', minimum: 1, maximum: 20 } }, []) },
   { name: 'execution_submit_review', description: '仅指定Astra独立评审者提交当前契约的逐步骤评审。先完整读取execution_read的viewRef与证据，发布自己kind:report的真实报告。outcome为passed/failed/insufficient，stepVerdicts精确覆盖全部工作步骤；评审在工作计划之外。', inputSchema: objectSchema({ contractHash: str, evidenceHash: str, outcome: { type: 'string', enum: ['passed','failed','insufficient'] }, stepVerdicts: { type: 'array', maxItems: 32, items: objectSchema({ stepId: str, outcome: { type: 'string', enum: ['passed','failed','insufficient'] } }, ['stepId','outcome']) }, reportArtifactId: str }, ['contractHash','evidenceHash','outcome','stepVerdicts','reportArtifactId']) },
-  { name: 'plan_update', description: '按revision逐步骤更新公开计划。pending可改草稿和补设验收；开始后text/dependsOn/verification锁定，不能退回pending；关联子任务和证据只可追加，省略数组保留原值。completed/failed为不可改写的终态，失败重试须另建任务。verification只能是artifact+准确name、真实工作tool+toolName或task+真实linkedTaskIds；task_evidence、result_read、task_state、file_list等协调/取证查询不能验收工作。完成时引用各自真实证据，例如child用task+linkedTaskIds，根集成/测试用integrate_edit或test_submit及其实际ref；不得重复用一条证据完成不同步骤。', inputSchema: objectSchema({ revision: { type: 'integer', minimum: 0 }, steps: { type: 'array', maxItems: 32, items: objectSchema({ id: str, text: str, status: { type: 'string', enum: ['pending','in_progress','completed','failed'] }, dependsOn: { type: 'array', items: str }, linkedTaskIds: { type: 'array', items: str }, evidenceRefs: { type: 'array', items: str }, verification: objectSchema({ kind: { type: 'string', enum: ['artifact','tool','task'] }, name: str, toolName: str }, ['kind']) }, ['id','text','status']) } }, ['revision','steps']) },
+  { name: 'plan_update', description: '按revision逐步骤更新公开计划。pending可改草稿和补设验收；开始后text/dependsOn/verification锁定，不能退回pending；关联子任务和证据只可追加，省略数组保留原值。completed/failed为不可改写的终态，失败重试须另建任务，失败的步骤会写进这一轮的结果。没开始又不需要的步骤放进drop撤掉（流水线除外）。verification只能是artifact+准确name、真实工作tool+toolName或task+真实linkedTaskIds；task_evidence、result_read、task_state、file_list等协调/取证查询不能验收工作。完成时引用各自真实证据，例如child用task+linkedTaskIds，根集成/测试用integrate_edit或test_submit及其实际ref；不得重复用一条证据完成不同步骤。', inputSchema: objectSchema({ revision: { type: 'integer', minimum: 0 }, steps: { type: 'array', maxItems: 32, items: objectSchema({ id: str, text: str, status: { type: 'string', enum: ['pending','in_progress','completed','failed'] }, dependsOn: { type: 'array', items: str }, linkedTaskIds: { type: 'array', items: str }, evidenceRefs: { type: 'array', items: str }, verification: objectSchema({ kind: { type: 'string', enum: ['artifact','tool','task'] }, name: str, toolName: str }, ['kind']) }, ['id','text','status']) }, drop: { type: 'array', maxItems: 32, items: str } }, ['revision','steps']) },
   { name: 'session_file_list', description: '列出本聊天已发送附件和生成文件，返回不可变ID/名称/哈希。与授权项目文件分开。', inputSchema: objectSchema({ offset: { type: 'integer', minimum: 0 } }, []) },
   { name: 'session_file_read', description: '按fileId分页读取文本附件。Office/PDF用document_read，图片用image_read；路径文字不代表图像已传入。', inputSchema: objectSchema({ fileId: str, offset: { type: 'integer', minimum: 0 } }, ['fileId']) },
   { name: 'session_file_write', description: '在本聊天输出目录生成新的文本文件；不覆盖原项目。程序保存字节与哈希并发布下载。', inputSchema: objectSchema({ name: str, text: str }, ['name','text']) },
@@ -305,6 +306,8 @@ export class ChatRuntime {
   private readonly unreadable = new Map<string, string>();
   private readonly active = new Map<string, Active>();
   private readonly finishing = new Set<Promise<void>>();
+  /** Opening messages that a small model is reading. Their lead waits for it. */
+  private readonly looks = new Map<string, AbortController>();
   private readonly jobs = new Map<string, Active>();
   private readonly listeners = new Map<string, Set<(event: ChatEvent) => void>>();
   private stopping = false;
@@ -402,15 +405,10 @@ export class ChatRuntime {
       ? fabelOrchestratorConfigSchema.parse({ ...configured, sceneRouting: configured.sceneRouting ?? sceneRouting })
       : fabelOrchestratorConfigFromEnv();
   }
+  /** Undefined unless it is switched on, in the settings or for this one message. */
   private resolvedSmallModelGuardConfig(explicitToggle?: boolean): SmallModelGuardConfig | undefined {
-    if (explicitToggle === false) return undefined;
-    const injected = this.options.smallModelGuard?.config;
-    const fromSettings = this.extensionSettings().smallModelGuard;
-    if (!injected && !fromSettings) {
-      return explicitToggle === true ? resolveSmallModelGuardConfig({ enabled: true }) : undefined;
-    }
-    const merged = resolveSmallModelGuardConfig(fromSettings, injected);
-    return explicitToggle === true ? { ...merged, enabled: true } : merged;
+    const config = resolveSmallModelGuardConfig(this.extensionSettings().smallModelGuard);
+    return explicitToggle ?? config.enabled ? config : undefined;
   }
   private resolveLiveProvider(model: ModelSpec): ModelProvider | undefined {
     if (this.options.resolveModelProvider) return this.options.resolveModelProvider(model);
@@ -427,26 +425,6 @@ export class ChatRuntime {
   }
   private builtinSkillsDirectory(): string {
     return this.options.builtinSkillsDir ?? getDefaultBuiltinSkillsDir();
-  }
-  private turnCandidatesForChat(chat: ChatRecord): DuplicateCandidate[] {
-    const firstUserByTurn = new Map<string, string>();
-    for (const message of this.store.messages(chat.id, { limit: 50 }).items) {
-      if (message.role === 'user' && message.turnId && !firstUserByTurn.has(message.turnId)) {
-        firstUserByTurn.set(message.turnId, message.text);
-      }
-    }
-    return chat.turns
-      .filter(turn => !turn.directBot && turn.guardOutcome !== 'cancel_duplicate' && turn.guardOutcome !== 'direct_answer')
-      .map(turn => {
-        const root = chat.tasks.find(item => item.id === turn.rootTaskId);
-        const createdAt = Date.parse(turn.createdAt);
-        return {
-          id: turn.id,
-          text: firstUserByTurn.get(turn.id) ?? root?.goal ?? '',
-          status: turn.status,
-          ...(Number.isFinite(createdAt) ? { createdAt } : {}),
-        };
-      });
   }
   builtinSkillsCatalog(): BuiltinSkillsCatalogResponse {
     const cfg = this.extensionSettings().builtinSkills ?? { enabled: true, disabledIds: [] };
@@ -482,16 +460,13 @@ export class ChatRuntime {
   async previewRoute(input: ChatRoutePreviewInput): Promise<ChatRoutePreviewResult> {
     const registry = this.modelRegistry();
     const scene = resolveSceneRoute(input.prompt, registry, this.resolvedSceneRoutingConfig());
-    const candidates = input.chatId ? this.turnCandidatesForChat(this.get(input.chatId)) : [];
-    const guardCfg = this.resolvedSmallModelGuardConfig() ?? resolveSmallModelGuardConfig({ enabled: true });
-    const guard = await inspectIncomingTurn({
-      text: input.prompt,
-      candidates,
-      hasAttachments: input.hasAttachments,
-      explicitTeamOrBot: input.explicitTeamOrBot,
-      sceneHint: scene.scene,
-      config: { ...guardCfg, useLlmWhenAvailable: false },
+    const config = input.chatId && this.get(input.chatId).turns.length ? undefined : this.resolvedSmallModelGuardConfig();
+    const decision = config && await evaluateTrivialTopic({
+      text: input.prompt, hasAttachments: input.hasAttachments, explicitTeamOrBot: input.explicitTeamOrBot,
+      sceneHint: scene.scene, config: { ...config, useLlmWhenAvailable: false },
     });
+    const guard: IncomingTurnInspection = decision?.action === 'direct_answer' ? { outcome: 'direct_answer', decision }
+      : { outcome: 'proceed', reason: decision?.reason ?? 'The small model does not look at this message' };
     const recommendedSkillDetails = getRecommendedBuiltinSkills(scene.scene, scene.matched ? scene.subtype : undefined, this.builtinSkillsDirectory());
     const recommendedSkills = [...new Set([
       ...(scene.matched ? scene.recommendedSkills : []),
@@ -991,52 +966,8 @@ export class ChatRuntime {
       return { ...recorded, botResult };
     }
     if (Boolean(chat.apiRoster) !== Boolean(this.options.api)) throw new HttpError(409, '请切换到该聊天创建时使用的驱动模式再继续');
-    const guardCfg = !input.bypassSmallModelGuard && !chat.pipeline ? this.resolvedSmallModelGuardConfig(input.smallModelGuard) : undefined;
-    if (guardCfg?.enabled) {
-      const registry = this.modelRegistry();
-      const sceneHint = chat.sceneProfile?.scene ?? (input.autoSceneRoute || this.resolvedSceneRoutingConfig().enabled
-        ? resolveSceneRoute(text, registry, this.resolvedSceneRoutingConfig()).scene : undefined);
-      const modelSpec = selectSmallModelSpec(registry, guardCfg.model);
-      const provider = modelSpec ? this.resolveLiveProvider(modelSpec) : undefined;
-      const candidates = this.turnCandidatesForChat(chat);
-      const inspect = this.options.smallModelGuard
-        ? this.options.smallModelGuard.inspectIncomingTurn({
-            text, candidates, hasAttachments: attachmentIds.length > 0,
-            explicitTeamOrBot: Boolean(chat.team || chat.pipeline || input.fabelOrchestrate),
-            sceneHint, config: guardCfg, ...(provider ? { provider } : {}), ...(modelSpec ? { modelSpec } : {}),
-          })
-        : inspectIncomingTurn({
-            text, candidates, hasAttachments: attachmentIds.length > 0,
-            explicitTeamOrBot: Boolean(chat.team || chat.pipeline || input.fabelOrchestrate),
-            sceneHint, config: guardCfg, ...(provider ? { provider } : {}), ...(modelSpec ? { modelSpec } : {}),
-          });
-      const inspection = await inspect;
-      if (inspection.outcome === 'cancel_duplicate') {
-        const d = inspection.decision;
-        const guardModel = d.modelUsed ?? modelSpec?.id ?? guardCfg.model;
-        const explanation = `小模型（${guardModel}）已自动取消重复/相似问题（相似度 ${(d.similarity * 100).toFixed(0)}%）：${d.reason}${d.matchedId ? `（匹配轮次 ${d.matchedId}）` : ''}。如需强制重新执行，请选择“忽略去重并发送”。`;
-        const recorded = this.recordSyntheticTurn(chat, {
-          displayText: text, clientMessageId, attachmentIds,
-          taskRole: this.rootRole(chat), taskStatus: 'cancelled', assistantText: explanation,
-          errorCode: 'DUPLICATE_CANCELLED', error: d.reason,
-          turnMeta: { guardOutcome: 'cancel_duplicate', guardReason: d.reason, ...(d.matchedId ? { guardMatchedId: d.matchedId } : {}), guardModel },
-        });
-        this.emit(chat, 'guard_decision', { outcome: 'cancel_duplicate', ...d, guardModel }, undefined);
-        return { ...recorded, guard: inspection };
-      }
-      if (inspection.outcome === 'direct_answer') {
-        const d = inspection.decision;
-        const guardModel = d.modelUsed ?? modelSpec?.id ?? guardCfg.model;
-        const recorded = this.recordSyntheticTurn(chat, {
-          displayText: text, clientMessageId, attachmentIds,
-          taskRole: this.rootRole(chat), taskStatus: 'completed', assistantText: d.answer ?? '',
-          turnMeta: { guardOutcome: 'direct_answer', guardReason: d.reason, guardModel },
-        });
-        this.emit(chat, 'guard_decision', { outcome: 'direct_answer', ...d, guardModel }, undefined);
-        return { ...recorded, guard: inspection };
-      }
-    }
-    if (chat.turns.length === 0 && !chat.team && !chat.pipeline) {
+    const opensChat = chat.turns.length === 0;
+    if (opensChat && !chat.team && !chat.pipeline) {
       if (input.fabelOrchestrate && !chat.fabelPlan) {
         const orchestrated = await this.orchestrateFabel({ prompt: text, chatId: chat.id, applyToChat: true });
         if (this.options.api) {
@@ -1060,7 +991,41 @@ export class ChatRuntime {
     }
     const sent = this.send(id, { text, clientMessageId, confirmCost: input.confirmCost, attachmentIds });
     const latestTurn = sent.message.turnId ? sent.chat.turns.find(t => t.id === sent.message.turnId) : undefined;
+    if (opensChat && latestTurn) this.lookFirst(chat, latestTurn, text, input);
     return { ...sent, ...(latestTurn ? { turn: latestTurn } : {}) };
+  }
+  /**
+   * Opt-in: a small model may answer a greeting or a one-line question, so that no team starts for it. It looks only at the
+   * message that opens a chat, which is stored and shown by then; in a conversation even "yes" or a repeat means something.
+   * A second message or the stop button ends the look, and without an answer of its own the lead starts as usual.
+   */
+  private lookFirst(chat: ChatRecord, turn: ChatTurn, text: string, input: ChatSendAsyncInput) {
+    const config = input.bypassSmallModelGuard || chat.pipeline ? undefined : this.resolvedSmallModelGuardConfig(input.smallModelGuard);
+    const root = chat.tasks.find(task => task.id === turn.rootTaskId);
+    if (!config || root?.status !== 'queued') return;
+    const registry = this.modelRegistry(); const routing = this.resolvedSceneRoutingConfig();
+    const modelSpec = selectSmallModelSpec(registry, config.model);
+    const provider = modelSpec ? this.resolveLiveProvider(modelSpec) : undefined;
+    const sceneHint = chat.sceneProfile?.scene ?? (input.autoSceneRoute || routing.enabled ? resolveSceneRoute(text, registry, routing).scene : undefined);
+    const controller = new AbortController(); this.looks.set(root.id, controller);
+    const look = evaluateTrivialTopic({
+      text, hasAttachments: Boolean(input.attachmentIds?.length), explicitTeamOrBot: Boolean(chat.team || input.fabelOrchestrate),
+      sceneHint, config, ...(provider ? { provider } : {}), ...(modelSpec ? { modelSpec } : {}), signal: controller.signal,
+    }).then(decision => {
+      if (controller.signal.aborted || root.status !== 'queued') return;
+      const answers = decision.action === 'direct_answer';
+      if (answers || decision.modelUsed) this.emit(chat, 'guard_decision', { outcome: answers ? 'direct_answer' : 'proceed', ...decision }, root);
+      if (answers) this.answerFirst(chat, turn, root, decision);
+    }).catch(() => undefined).finally(() => { this.looks.delete(root.id); this.finishing.delete(look); this.schedule(); });
+    this.finishing.add(look);
+  }
+  private answerFirst(chat: ChatRecord, turn: ChatTurn, root: AgentTask, decision: TrivialTopicDecision) {
+    const message = this.store.appendMessage(chat, { role: 'assistant', text: decision.answer ?? '', turnId: turn.id, taskId: root.id });
+    turn.guardOutcome = 'direct_answer';
+    turn.guardReason = decision.modelUsed ? '小模型直接回答，没有启动团队' : '程序按固定的话直接回复，没有调用模型';
+    if (decision.modelUsed) turn.guardModel = decision.modelUsed;
+    root.result = message.text; root.status = 'completed';
+    this.emit(chat, 'message', message, root); this.update(chat, root);
   }
   private acceptMessage(chat: ChatRecord, message: ChatMessage) {
     if (message.role !== 'user' || !message.turnId) throw new HttpError(409, '消息缺少可恢复的轮次身份');
@@ -1094,6 +1059,7 @@ export class ChatRuntime {
     if (chat.title === '新聊天') chat.title = message.text.trim().slice(0,40);
     try { this.store.save(chat); } catch (error) { Object.assign(chat,before); throw error; } // Binding, turn and root task commit together, before dispatch.
     if (existing && !terminalTask(root.status)) {
+      this.looks.get(root.id)?.abort();
       for (const active of this.active.values()) if (active.chat.id === chat.id && active.task.id === root.id) this.release(active,'rotate');
       if (root.status === 'waiting_user') { const ticket = chat.tickets.find(ticket => ticket.taskId === root!.id && ticket.type === 'user' && !ticket.budget && ticket.status === 'pending'); if (ticket) this.resolveTicket(chat,ticket,message.text,message.id); }
       this.emit(chat,'steering',{messageId:message.id},root);
@@ -1408,7 +1374,6 @@ export class ChatRuntime {
           const candidate = this.options.pipelineWorkspace!.freezeMilestoneCandidate(chat, author);
           const issues = milestonePathIssues(definition.paths, candidate.changes);
           if (issues.length) { this.recordAuthorDrift(chat, author, issues); throw new Error(issues.join('；')); }
-          if (definition.owner === 'opus' && candidate.changes.deleted.length) throw new Error('Opus 集成要求保留既有文件；请把删除操作交给 Sol 并重新互签计划');
           if (Object.values(candidate.changes).every(paths => !paths.length)) throw new Error('未产生可评审改动');
           attempt.candidate = candidate;
           const subject = immutableBlob(this.store, chat.id, `milestone-${author.id}.json`, JSON.stringify(candidate));
@@ -1524,7 +1489,7 @@ export class ChatRuntime {
     if (!progress || !attempt?.candidate || !definition || definition.owner !== 'opus' || attempt.review?.outcome !== 'passed') {
       throw new HttpError(409, '仅能集成经过交叉评审的本轮 Opus 冻结候选');
     }
-    const changed = [...attempt.candidate.changes.created, ...attempt.candidate.changes.modified].sort();
+    const changed = Object.values(attempt.candidate.changes).flat().sort();
     if (JSON.stringify([...new Set(input.allowedFiles)].sort()) !== JSON.stringify(changed)) throw new HttpError(409, '集成路径须精确匹配评审过的候选改动');
     if (progress.status !== 'integrating' && !attempt.integration) throw new HttpError(409, '当前候选尚未进入集成阶段');
     this.requireStableMain(state);
@@ -1805,7 +1770,7 @@ export class ChatRuntime {
     for (const grok of [true, false]) {
       const max = grok ? CHAT_LIMITS.grokConcurrency : CHAT_LIMITS.agentConcurrency;
       let free = max - [...this.active.values()].filter(a => (taskSeat(a.chat, a.task)?.kind === 'worker') === grok).length;
-      const queued = [...this.chats.values()].filter(c => !c.blockedReason && Boolean(c.apiRoster) === Boolean(this.options.api)).flatMap(chat => chat.tasks.filter(t => t.status === 'queued' && (taskSeat(chat, t)?.kind === 'worker') === grok && ![...(chat.apiRoster ? this.jobs : this.active).values()].some(a => a.task.id === t.id)).map(task => ({ chat, task })));
+      const queued = [...this.chats.values()].filter(c => !c.blockedReason && Boolean(c.apiRoster) === Boolean(this.options.api)).flatMap(chat => chat.tasks.filter(t => t.status === 'queued' && !this.looks.has(t.id) && (taskSeat(chat, t)?.kind === 'worker') === grok && ![...(chat.apiRoster ? this.jobs : this.active).values()].some(a => a.task.id === t.id)).map(task => ({ chat, task })));
       while (free-- > 0 && queued.length) {
         let index = grok ? queued.findIndex(q => q.task.parentTaskId !== this.lastGrokParent) : 0; if (index < 0) index = 0;
         const item = queued.splice(index, 1)[0]!;
@@ -1831,7 +1796,7 @@ export class ChatRuntime {
     }
     const queues = [...this.chats.values()]
       .filter(chat => chat.apiRoster && !chat.blockedReason && !this.pendingBudget(chat))
-      .flatMap(chat => chat.tasks.filter(task => task.status === 'queued' && !busy.has(task.id))
+      .flatMap(chat => chat.tasks.filter(task => task.status === 'queued' && !busy.has(task.id) && !this.looks.has(task.id))
         .map(task => ({ chat, task, ...this.taskCapacity(chat, task), key: task.parentTaskId ?? task.id })));
     for (;;) {
       let candidate: (typeof queues)[number] | undefined;
@@ -2034,7 +1999,7 @@ export class ChatRuntime {
       const children = this.children(chat, task); const pending = children.filter(t => !terminalTask(t.status));
       if (pending.length) this.wait(active, { type: 'children', childIds: pending.map(t => t.id) });
       else if (children.some(t => !t.disposition)) { task.status = 'queued'; checkpoint(chat, task, invocation, '核对子任务结果，并声明采用/参考/拒绝后再完成'); task.noProgressSegments++; if (task.noProgressSegments >= CHAT_LIMITS.noProgress) { task.status = 'failed'; task.error = '子任务结果未收口，已停止无进展续接'; } }
-      else this.complete(chat, task, active.complete ?? output);
+      else this.complete(chat, task, active.complete ?? output, active.complete !== undefined);
     }
     if (policy && exitConfirmed && !terminalTask(task.status)) {
       this.inspectAuthorDrift(chat, task);
@@ -2061,9 +2026,11 @@ export class ChatRuntime {
     this.active.delete(invocation.id); this.update(chat, task); this.wakeParents(chat); this.advancePipelineGate(chat); this.store.save(chat); this.schedule();
     if (chat.blockedReason) this.emit(chat, 'state', { blockedReason: chat.blockedReason }, task, invocation);
   }
-  private complete(chat: ChatRecord, task: AgentTask, result: string) {
+  private complete(chat: ChatRecord, task: AgentTask, result: string, submitted = false) {
     this.observePipelinePlan(chat, task);
-    const issues = [...sourceCoverageIssues(chat, task, this.store), ...planCompletionIssues(chat, task), ...(this.options.workspace?.completionIssues?.(chat, task) ?? []), ...this.executionIssues(chat, task), ...this.projectOutputIssues(chat, task), ...clusterReadIssues(chat, task, task.clusterId ? this.resultReadBaseline(chat, task).authority : ''), ...this.implementationCompletionIssues(chat, task)];
+    const facts = this.checkFacts(chat, task);
+    const reviewIssues = facts ? failedCheck(facts) : [...(this.options.workspace?.completionIssues?.(chat, task) ?? []), ...this.executionIssues(chat, task)];
+    const issues = [...sourceCoverageIssues(chat, task, this.store), ...planCompletionIssues(chat, task, Boolean(facts)), ...reviewIssues, ...this.projectOutputIssues(chat, task), ...clusterReadIssues(chat, task, task.clusterId ? this.resultReadBaseline(chat, task).authority : ''), ...this.implementationCompletionIssues(chat, task)];
     if (this.pendingExec(chat, task.id)) issues.push('请先查询或停止尚未收口的后台作业');
     if (issues.length) {
       task.noProgressSegments++; task.status = task.noProgressSegments >= CHAT_LIMITS.noProgress ? 'failed' : 'queued'; task.error = issues.join('；');
@@ -2071,8 +2038,16 @@ export class ChatRuntime {
       return;
     }
     if (!result.trim()) { task.status = 'failed'; task.error = '模型退出但没有提交结果'; return; }
+    const reminder = facts && !submitted ? this.remindOfCheck(task, facts) : undefined;
+    if (reminder) {
+      task.status = 'queued';
+      const invocation = chat.invocations.find(i => i.id === task.invocationIds.at(-1)); if (invocation) checkpoint(chat, task, invocation, '安排检查，或再交一次结果', reminder.join('\n'));
+      return;
+    }
+    const acceptance = facts && acceptanceOf(facts);
     const blob = this.store.putBlob(chat.id, `result-${task.id}-${task.segment}.txt`, result);
-    task.result = result.slice(0, CHAT_LIMITS.collectItemText); task.resultRef = blob.relativePath; task.resultHash = blob.hash; task.status = 'completed';
+    task.result = result.slice(0, CHAT_LIMITS.collectItemText); task.resultRef = blob.relativePath; task.resultHash = blob.hash; task.status = 'completed'; task.error = undefined;
+    if (acceptance) task.acceptance = acceptance;
     if (!task.parentTaskId) { const message = this.store.appendMessage(chat, { role: 'assistant', text: result, turnId: task.turnId, taskId: task.id }); const invocation = chat.invocations.find(i => i.id === task.invocationIds.at(-1)); this.emit(chat, 'message', message, task, invocation); }
   }
   private failTask(chat: ChatRecord, task: AgentTask, outcome: FailedOutcome) {
@@ -2342,15 +2317,15 @@ export class ChatRuntime {
       if (!task.workspaceId) return false;
       if (!api) {
         if (cliRoster) {
-          if (tool.name === 'file_write') return task.mode === 'edit' && (can.writeMain || can.writeIsolated);
+          if (FILE_CHANGE_TOOLS.has(tool.name)) return task.mode === 'edit' && (can.writeMain || can.writeIsolated);
           if (tool.name === 'integrate_edit') return task.mode === 'edit' && can.integrate;
           if (tool.name === 'test_submit') return can.exec && task.mode !== 'read';
           return true;
         }
-        return !['file_write', 'integrate_edit'].includes(tool.name) || can.writeMain || (can.writeIsolated && task.mode === 'edit');
+        return !(FILE_CHANGE_TOOLS.has(tool.name) || tool.name === 'integrate_edit') || can.writeMain || (can.writeIsolated && task.mode === 'edit');
       }
       if (tool.name === 'test_submit') return !this.options.executor && can.exec && task.mode !== 'read' && Boolean(this.options.workspace?.commandInfo?.().length);
-      if (tool.name === 'file_write') return task.mode === 'edit' && (can.writeMain || can.writeIsolated);
+      if (FILE_CHANGE_TOOLS.has(tool.name)) return task.mode === 'edit' && (can.writeMain || can.writeIsolated);
       if (tool.name === 'integrate_edit') return task.mode === 'edit' && can.integrate;
       return true;
     });
@@ -2360,7 +2335,7 @@ export class ChatRuntime {
       .filter(t => t.name !== 'ask_user' || (can.askUser && task.role === this.rootRole(chat) && !task.parentTaskId && chat.pipeline?.gates.clarify !== 'auto'))
       .filter(t => t.name !== 'execution_read' || task.executionPolicyVersion === 1 || !!task.executionReviewOfTaskId)
       .filter(t => t.name !== 'execution_submit_review' || (can.acceptance && task.mode === 'verify' && !!task.executionReviewOfTaskId))
-      .filter(t => work !== 'implementation-sol' || !['file_write', 'exec', 'job_start', 'job_output', 'job_stop'].includes(t.name))
+      .filter(t => work !== 'implementation-sol' || !(FILE_CHANGE_TOOLS.has(t.name) || ['exec', 'job_start', 'job_output', 'job_stop'].includes(t.name)))
       .filter(t => t.name !== 'plan_update' || !work)
       .filter(t => t.name !== 'plan_update' || (!isExecutionReviewTask(chat, task) && chat.pipeline?.architectureTaskId !== task.id))
       .map(tool => tool.name === 'exec' && work === 'product-review' ? { ...tool,
@@ -2374,6 +2349,27 @@ export class ChatRuntime {
     latchExecutionReview(chat, task);
     return [...executionCompletionIssues(chat, task, this.store, this.files, candidate => this.resultReadBaseline(chat, candidate).authority),
       ...this.architectureSourceIssues(chat, task)];
+  }
+  /** Outside the pipeline a turn ends as what it is: checked by somebody else, or marked as not checked. Pipelines and old turns keep their strict gate. */
+  private checkFacts(chat: ChatRecord, task: AgentTask): CheckFacts | undefined {
+    if (chat.pipeline || task.parentTaskId || task.executionPolicyVersion !== 1) return undefined;
+    latchExecutionReview(chat, task);
+    const standing = checkStanding(chat, task, this.store, this.files, candidate => this.resultReadBaseline(chat, candidate).authority);
+    const changed = Boolean(chat.sourceRevisions?.[task.turnId]);
+    const failedSteps = (chat.todos ?? []).filter(step => step.taskId === task.id && step.status === 'failed').map(step => step.text);
+    return { product: hasProduct(chat, task), standing, failedSteps, seats: this.checkers(chat, task),
+      ...(changed && standing.kind === 'passed' ? { runs: this.options.workspace?.checkerRuns?.(chat, standing.checker) ?? { tests: 'none' as const, drifted: [] } } : {}) };
+  }
+  private checkers(chat: ChatRecord, task: AgentTask): CheckFacts['seats'] {
+    const roster = chatRoster(chat); const phase = chat.apiRoster ? task.phase ?? 'architecture' : undefined; const lead = taskSeat(chat, task);
+    if (!lead || lead.binding.delegation === 'none') return [];
+    return allowedDelegateSeats(roster, lead).filter(role => resolveSeat(roster, role, phase)?.can.acceptance)
+      .map(role => ({ role, available: this.driverFor(chat, role, phase)?.capability.available === true }));
+  }
+  private remindOfCheck(task: AgentTask, facts: CheckFacts): string[] | undefined {
+    const reminder = task.executionReviewRequired ? checkReminder(facts, task.checkReminders ?? []) : undefined;
+    if (reminder) (task.checkReminders ??= []).push(reminder.gap);
+    return reminder?.issues;
   }
   private projectOutputIssues(chat: ChatRecord, task: AgentTask): string[] {
     if (!this.options.projectOutputs || task.parentTaskId) return [];
@@ -2414,11 +2410,14 @@ export class ChatRuntime {
   private async performTool(chatId: string, invocationId: string, name: string, args: unknown): Promise<ToolReply> {
     const active = this.active.get(invocationId);
     if (!active || active.chat.id !== chatId || active.reason || active.complete || active.failedOutcome || active.controller.signal.aborted || terminalTask(active.task.status)) throw new HttpError(409, '该调用段已结束或等待中');
-    if (!this.tools(active.chat, active.task).some(t => t.name === name)) throw new HttpError(403, '此角色没有该工具权限');
     const { chat, task, invocation } = active;
+    const policy = this.apiPolicy(chat, task);
+    const tools = this.tools(chat, task);
+    const offered = tools.some(tool => tool.name === name);
+    if (!offered && !policy) throw new HttpError(403, '此角色没有该工具权限');
     if (chat.blockedReason || this.stopping) throw new HttpError(409, '工作台已停止派发');
     if (task.workspaceId) this.options.workspace!.assertWorkspace(task.workspaceId, task.workspaceVersion);
-    const policy = this.apiPolicy(chat, task);
+    args = tidyToolInput(name, args);
     const actionLimit = policy ? policy.maxToolActions : CHAT_LIMITS.toolActions;
     if (actionLimit !== null && invocation.toolCount >= actionLimit) {
       if (policy) invocation.rotationReason = 'actions';
@@ -2427,11 +2426,14 @@ export class ChatRuntime {
     }
     const toolNumber = ++invocation.toolCount;
     const toolCallId = `${invocation.id}:${toolNumber}`;
-    const failureKey = toolFailureKey(name, args);
-    const retryingFailureIds = new Set(active.toolFailures?.get(failureKey)?.toolCallIds ?? []);
+    const failureKey = policy ? undefined : recoveryKey(name, args);
+    const retryingFailureIds = new Set(failureKey ? active.toolFailures?.get(failureKey)?.toolCallIds ?? [] : []);
+    let ran = false;
     this.emit(chat, 'tool_started', { name, toolCallId }, task, invocation);
     try {
+      if (!offered) throw new HttpError(403, `没有名为 ${name.slice(0, 80)} 的工具，或者当前任务不能使用它。可用的工具：${tools.map(tool => tool.name).join('、')}。`);
       let reply: RuntimeToolReply = await this.dispatch(active, name, args, toolCallId);
+      ran = true;
       if (active.controller.signal.aborted || active.reason === 'cancel' || terminalTask(task.status)) throw new HttpError(409, '调用已取消，迟到工具结果不会继续执行');
       if (task.workspaceId) this.options.workspace!.assertWorkspace(task.workspaceId, task.workspaceVersion);
       if (task.executionReviewOfTaskId && ['document_read', 'image_read', 'session_file_read'].includes(name)) {
@@ -2454,7 +2456,7 @@ export class ChatRuntime {
         reply.data = { result: reply.data ?? reply.text, files: produced };
         reply.text = JSON.stringify(reply.data); delete reply.files;
       }
-      const objectiveReceipt = ['file_read', 'file_search', 'file_list', 'file_write', 'integrate_edit', 'workspace_changes'].includes(name);
+      const objectiveReceipt = FILE_CHANGE_TOOLS.has(name) || ['file_read', 'file_search', 'file_list', 'integrate_edit', 'workspace_changes'].includes(name);
       const longReply = reply.text.length > CHAT_LIMITS.toolText;
       let toolBlob: ReturnType<ChatStore['putBlob']> | undefined;
       if (!['task_state', 'task_evidence', 'result_read', 'plan_read', 'plan_update', 'execution_read', 'execution_submit_review'].includes(name) ||
@@ -2463,7 +2465,7 @@ export class ChatRuntime {
         (chat.toolResults ??= []).push({ taskId: task.id, invocationId: invocation.id, name, toolNumber, provenance: objectiveReceipt ? 'workspace' : 'tool', ref: blob.relativePath, hash: blob.hash, bytes: blob.bytes });
         if (longReply) { reply.text = `${reply.text.slice(0, 3600)}\n完整结果引用：${blob.relativePath}`; reply.data = { ref: blob.relativePath }; }
       }
-      if (['file_read', 'file_search', 'file_list', 'file_write', 'integrate_edit', 'workspace_changes'].includes(name)) this.evidence(task, { name, data: reply.data ?? reply.text });
+      if (objectiveReceipt) this.evidence(task, { name, data: reply.data ?? reply.text });
       const candidate = reply[resultReadCandidate]; delete reply[resultReadCandidate]; let registered: ResultReadPage | undefined; let registeredDigest: string | undefined;
       let readPage: Record<string, unknown> | undefined;
       let bindRunnerEvidence: ((page: ResultReadPage) => void) | undefined;
@@ -2493,11 +2495,7 @@ export class ChatRuntime {
       }
       let delivery: ToolReceiptDelivery | undefined;
       if (policy) {
-        if (actionLimit !== null && invocation.toolCount >= actionLimit && !active.reason && !active.complete) {
-          checkpoint(chat, task, invocation, `${actionLimit}次工具动作后继续`);
-          active.explicitCheckpoint = true;
-          invocation.rotationReason = 'actions'; this.release(active, 'rotate'); reply.stop = 'rotate';
-        }
+        if (this.rotateAfterLastAction(active, actionLimit)) reply.stop = 'rotate';
         const blob = toolBlob ?? this.store.putBlob(chat.id, `api-receipt-${invocation.id}-${toolNumber}.txt`, reply.text);
         delivery = { id: toolCallId, name, ref: blob.relativePath, hash: blob.hash, bytes: blob.bytes, ...(reply.stop ? { terminal: true } : {}) };
         (invocation.toolReceiptDeliveries ??= []).push(delivery);
@@ -2543,8 +2541,8 @@ export class ChatRuntime {
         if (!policy) { try { this.store.save(chat); } catch { /* CLI recovery reconciles the durable tool_result */ } }
         for (const fn of this.listeners.get(chat.id) ?? []) { try { fn(event); } catch { /* 客户端断开不改变任务结果。 */ } }
       } else this.emit(chat, 'tool_result', toolResultData, task, invocation);
-      const failures = active.toolFailures?.get(failureKey);
-      if (failures) { for (const id of retryingFailureIds) failures.toolCallIds.delete(id); if (!failures.toolCallIds.size) active.toolFailures!.delete(failureKey); }
+      const failures = failureKey ? active.toolFailures?.get(failureKey) : undefined;
+      if (failures && failureKey) { for (const id of retryingFailureIds) failures.toolCallIds.delete(id); if (!failures.toolCallIds.size) active.toolFailures!.delete(failureKey); }
       if (!policy && invocation.toolCount >= CHAT_LIMITS.toolActions && !active.reason && !active.complete) { checkpoint(chat, task, invocation, '12次工具动作后继续'); this.release(active, 'rotate'); reply.stop = 'rotate'; }
       return reply;
     } catch (error) {
@@ -2552,8 +2550,9 @@ export class ChatRuntime {
         chat.blockedReason = '工具结果事件提交状态未知，已停止派发；核对事件日志后再恢复'; task.status = 'interrupted'; this.release(active, 'cancel'); active.controller.abort(); active.toolController.abort(); throw error;
       }
       // Failed control/state queries remain visible in the trace; they do not invalidate work already produced.
-      if (!['task_complete','task_fail','task_state','task_evidence','result_read','plan_update','plan_read','execution_read','execution_submit_review'].includes(name)) {
-        const failures = active.toolFailures ??= new Map(); const entry = failures.get(failureKey) ?? { name, toolCallIds: new Set<string>() }; entry.toolCallIds.add(toolCallId); failures.set(failureKey, entry);
+      if (failureKey) {
+        const failures = active.toolFailures ??= new Map(); const entry = failures.get(failureKey) ?? { name, toolCallIds: new Set<string>() };
+        entry.toolCallIds.add(toolCallId); entry.named = false; failures.set(failureKey, entry);
       }
       if (error && typeof error === 'object' && (error as { exitConfirmed?: boolean }).exitConfirmed === false) {
         chat.blockedReason = '扩展工具进程退出状态未知，已停止派发；核实残留进程后再恢复';
@@ -2562,9 +2561,40 @@ export class ChatRuntime {
         this.emit(chat, 'state', { blockedReason: chat.blockedReason }, task, invocation);
       }
       const planFeedback = safePlanFeedback(error, name);
-      this.emit(chat, 'tool_error', { name, error: error instanceof Error ? error.message : String(error), toolCallId,
-        ...(planFeedback ? { planError: { code: planFeedback.code, details: planFeedback.details } } : {}) }, task, invocation); throw error;
+      // A result that could not be recorded is the workbench's own failure. Everything else is the answer to this call.
+      const explanation = (!ran || error instanceof HttpError) && this.windowOpen(active) ? explainToolFailure(name, args, error, tools) : undefined;
+      const answer = explanation && policy ? this.failedReply(active, toolCallId, toolNumber, name, explanation, isRefusal(name, args, error), actionLimit) : undefined;
+      this.emit(chat, 'tool_error', { name, error: error instanceof Error ? error.message : String(error), toolCallId, ...(explanation ? { answer: explanation } : {}),
+        ...(planFeedback ? { planError: { code: planFeedback.code, details: planFeedback.details } } : {}) }, task, invocation);
+      if (answer) return answer;
+      if (explanation) keepExplanation(error, explanation);
+      throw error;
     }
+  }
+  /** False when the task is over, the window was handed over, the chat is blocked or the project is no longer granted. */
+  private windowOpen(active: Active): boolean {
+    const { chat, task } = active;
+    if (active.reason || active.complete || active.failedOutcome || active.controller.signal.aborted || active.toolController.signal.aborted
+      || task.status !== 'running' || chat.blockedReason || this.stopping) return false;
+    try { if (task.workspaceId) this.options.workspace!.assertWorkspace(task.workspaceId, task.workspaceVersion); }
+    catch { return false; }
+    return true;
+  }
+  private failedReply(active: Active, toolCallId: string, toolNumber: number, name: string, text: string, refused: boolean, actionLimit: number | null): ToolReply {
+    const { chat, invocation } = active;
+    const stop = this.rotateAfterLastAction(active, actionLimit) ? 'rotate' as const : undefined;
+    const blob = this.store.putBlob(chat.id, `api-receipt-${invocation.id}-${toolNumber}.txt`, text);
+    (invocation.toolReceiptDeliveries ??= []).push({ id: toolCallId, name, ref: blob.relativePath, hash: blob.hash, bytes: blob.bytes, failed: true });
+    return { text, isError: true, receiptId: toolCallId, ...(stop ? { stop } : {}), ...(refused ? { refused } : {}) };
+  }
+  private rotateAfterLastAction(active: Active, actionLimit: number | null): boolean {
+    const { chat, task, invocation } = active;
+    if (actionLimit === null || invocation.toolCount < actionLimit || active.reason || active.complete) return false;
+    checkpoint(chat, task, invocation, `${actionLimit}次工具动作后继续`);
+    active.explicitCheckpoint = true;
+    invocation.rotationReason = 'actions';
+    this.release(active, 'rotate');
+    return true;
   }
   private evidenceEntries(chat: ChatRecord, target: AgentTask): Record<string, unknown>[] {
     const entries: Record<string, unknown>[] = [];
@@ -2675,7 +2705,7 @@ export class ChatRuntime {
     defaultRole?: string,
   ): Promise<{ allowed: T[]; cancelled: Array<{ taskId: string; role: string; status: 'cancelled'; cancelled_duplicate: true; matchedTaskId?: string; similarity: number; reason: string }> }> {
     const guardCfg = this.resolvedSmallModelGuardConfig();
-    if (!guardCfg?.enabled || !guardCfg.dedupEnabled || !guardCfg.dedupCheckSubtasks) {
+    if (!guardCfg?.dedupEnabled || !guardCfg.dedupCheckSubtasks) {
       return { allowed: [...items], cancelled: [] };
     }
     const registry = this.modelRegistry();
@@ -2694,15 +2724,10 @@ export class ChatRuntime {
     const cancelled: Array<{ taskId: string; role: string; status: 'cancelled'; cancelled_duplicate: true; matchedTaskId?: string; similarity: number; reason: string }> = [];
     for (const item of items) {
       const role = item.role ?? defaultRole ?? 'worker';
-      const decision = await (this.options.smallModelGuard
-        ? this.options.smallModelGuard.evaluateSubtaskDuplicate({
-            goal: item.goal, role, mode: item.mode, existingSubtasks,
-            config: guardCfg, ...(provider ? { provider } : {}), ...(modelSpec ? { modelSpec } : {}), signal,
-          })
-        : evaluateSubtaskDuplicate({
-            goal: item.goal, role, mode: item.mode, existingSubtasks,
-            config: guardCfg, ...(provider ? { provider } : {}), ...(modelSpec ? { modelSpec } : {}), signal,
-          }));
+      const decision = await evaluateSubtaskDuplicate({
+        goal: item.goal, role, mode: item.mode, existingSubtasks,
+        config: guardCfg, ...(provider ? { provider } : {}), ...(modelSpec ? { modelSpec } : {}), signal,
+      });
       if (decision.isDuplicate && decision.action === 'cancel') {
         const duplicateTask = this.newTask(chat, role, item.goal, parent.turnId, parent, item.mode, parent.phase);
         duplicateTask.status = 'cancelled';
@@ -2805,7 +2830,8 @@ export class ChatRuntime {
       const root = executionRoot(chat, task); if (!root) throw new HttpError(403, '当前任务没有执行契约读取权限');
       latchExecutionReview(chat, root);
       let view: ReturnType<typeof materializeExecutionView>;
-      try { view = materializeExecutionView(chat, root, this.store); }
+      const bound = root.id === task.id ? (chat.pipeline ? undefined : root.executionReviewAttempts?.at(-1)) : root.executionReviewAttempts?.find(attempt => attempt.taskId === task.id);
+      try { view = materializeExecutionView(chat, root, this.store, bound); }
       catch { return this.executionFeedback('EXECUTION_VIEW_INVALID', ['当前执行契约或已登记证据校验失败；不能把缺失或变化的记录当作完成']); }
       if (!(chat.toolResults ??= []).some(receipt => receipt.taskId === task.id && receipt.name === name && receipt.ref === view.viewRef)) {
         chat.toolResults.push({ taskId: task.id, invocationId: invocation.id, name, toolNumber: Number(toolCallId.split(':').at(-1)), provenance: 'tool', ref: view.viewRef, hash: view.viewHash, bytes: view.viewBytes });
@@ -2829,10 +2855,9 @@ export class ChatRuntime {
       }
       const attempt = root.executionReviewAttempts?.at(-1);
       const report = attempt?.review ? chat.artifacts.find(artifact => artifact.id === attempt.review!.reportArtifactId) : undefined;
-      const workStepIds = (chat.todos ?? []).filter(step => step.taskId === root.id).map(step => step.id);
       return json({ policyVersion: 1, rootTaskId: root.id, reviewRequired: root.executionReviewRequired === true,
         contractHash: view.contractHash, evidenceHash: view.evidenceHash, viewRef: view.viewRef, viewHash: view.viewHash,
-        workStepIds, workStepCount: workStepIds.length,
+        workStepIds: view.stepIds, workStepCount: view.stepIds.length,
         attempt: attempt ? { taskId: attempt.taskId, contractHash: attempt.contractHash, evidenceHash: attempt.evidenceHash,
           status: chat.tasks.find(child => child.id === attempt.taskId)?.status, outcome: attempt.review?.outcome,
           ...(report ? { reportArtifactId: report.id, reportRef: report.relativePath, reportHash: report.hash } : {}) } : null,
@@ -2876,7 +2901,7 @@ export class ChatRuntime {
       const { metadata, bytes } = this.files.read(chat, input.fileId);
       if (!metadata.mime.startsWith('text/')) throw new HttpError(415, '该文件是二进制，请使用document_read或image_read');
       const text = bytes.toString('utf8'); const content = text.slice(input.offset, input.offset + 3500);
-      return json({ file: metadata, text: content, next: input.offset + content.length < text.length ? input.offset + content.length : null });
+      return pageReply({ file: metadata, text: content, next: input.offset + content.length < text.length ? input.offset + content.length : null }, input.offset);
     }
     if (name === 'session_file_write') {
       const input = z.object({ name: z.string().min(1).max(160), text: z.string().max(2_000_000) }).strict().parse(raw);
@@ -3055,6 +3080,7 @@ export class ChatRuntime {
           throw new HttpError(409, '实现层交回后须由 Astra 对成品独立验收');
         }
         if (task.parentTaskId || task.role !== this.rootRole(chat) || task.executionPolicyVersion !== 1 || !reviewerSeat?.can.acceptance || reviewer.mode !== 'verify') throw new HttpError(403, activeRoster ? '独立执行评审只能由新契约根任务委派具备验收权限的验证席位' : '独立执行评审只能由新契约根任务委派Astra verify');
+        for (const artifact of this.options.workspace?.changesSoFar?.({ chat, task, invocation, signal: active.toolController.signal }) ?? []) this.publishArtifact(chat, task, invocation, artifact, 'workspace');
         try {
           this.observePipelinePlan(chat, task);
           const issues = reviewReadinessIssues(chat, task, this.store);
@@ -3069,7 +3095,8 @@ export class ChatRuntime {
             const prior = chat.invocations.find(candidate => candidate.id === id); return prior?.status !== 'exited' || prior.exitConfirmed !== true || this.active.has(id);
           }) || chat.unsafeProcesses?.some(process => process.taskId === child.id)) return this.executionFeedback('EXECUTION_REVIEW_ATTEMPT_BLOCKED', ['前次独立评审尚未安全结束，不能重复派发']);
         }
-        if (task.executionReviewAttempts?.some(attempt => attempt.contractHash === view!.contractHash && attempt.evidenceHash === view!.evidenceHash)) return this.executionFeedback('EXECUTION_REVIEW_ATTEMPT_BLOCKED', ['相同契约和证据已送审；保留原结论，不能原样重跑']);
+        // A check that broke off without a verdict has decided nothing.
+        if (task.executionReviewAttempts?.some(attempt => attempt.review && attempt.contractHash === view!.contractHash && attempt.evidenceHash === view!.evidenceHash)) return this.executionFeedback('EXECUTION_REVIEW_ATTEMPT_BLOCKED', ['相同契约和证据已送审；保留原结论，不能原样重跑']);
       }
       const dedup = review
         ? { allowed: items, cancelled: [] }
@@ -3187,21 +3214,31 @@ export class ChatRuntime {
       if (this.pendingExec(chat, task.id)) throw new HttpError(409, '请先查询或停止尚未收口的后台作业');
       const memoIssues = clusterReadIssues(chat, task, task.clusterId ? this.resultReadBaseline(chat, task).authority : '');
       if (memoIssues.length) throw new HttpError(409, memoIssues.join('；'));
-      const outstandingFailures = [...(active.toolFailures ?? [])].filter(([key]) => key !== toolFailureKey(name, raw));
-      if (outstandingFailures.length) throw new HttpError(409, `工具失败尚未恢复：${[...new Set(outstandingFailures.map(([, item]) => item.name))].join('、')}`);
+      const unheard = (invocation.toolReceiptDeliveries ?? []).filter(item => item.failed && !item.delivered && item.name !== name);
+      if (unheard.length) throw new HttpError(409, `同一轮里还有调用没有成功：${[...new Set(unheard.map(item => item.name))].join('、')}。先读它们的原因，处理之后再提交结果；确实不影响时在结果里写明。`);
+      // Named once, so that nothing fails unnoticed. A model that hands in its result again has made up its mind.
+      const unnamed = [...(active.toolFailures?.values() ?? [])].filter(item => !item.named);
+      if (unnamed.length) {
+        unnamed.forEach(item => { item.named = true; });
+        throw new HttpError(409, `还有工具调用没有成功：${[...new Set(unnamed.map(item => item.name))].join('、')}。先解决原因再重试；确实不影响结果时，在结果里写明，再提交一次。`);
+      }
       if (this.pending(chat, task).length || this.children(chat, task).some(t => !terminalTask(t.status) || !t.disposition || (t.status === 'interrupted' && !t.interruptionSafe))) throw new HttpError(409, '子任务、待回答问题或采用声明尚未收口');
       this.observePipelinePlan(chat, task);
-      const sourceIssues = sourceCoverageIssues(chat, task, this.store); const planIssues = planCompletionIssues(chat, task); const workspaceIssues = this.options.workspace?.completionIssues?.(chat, task) ?? [];
+      const facts = this.checkFacts(chat, task);
+      const sourceIssues = sourceCoverageIssues(chat, task, this.store); const planIssues = planCompletionIssues(chat, task, Boolean(facts));
+      const workspaceIssues = facts ? [] : this.options.workspace?.completionIssues?.(chat, task) ?? [];
       workspaceIssues.push(...this.implementationCompletionIssues(chat, task));
       const issues = [...sourceIssues, ...planIssues, ...workspaceIssues];
       if (issues.length) {
-        if (planIssues.length && !sourceIssues.length && !workspaceIssues.length) throw new PlanCompletionError(planCompletionDetails(chat, task));
+        if (planIssues.length && !sourceIssues.length && !workspaceIssues.length) throw new PlanCompletionError(planCompletionDetails(chat, task, Boolean(facts)));
         throw new HttpError(409, issues.join('；'));
       }
       const outputIssues = this.projectOutputIssues(chat, task);
       if (outputIssues.length) return this.executionFeedback('PROJECT_OUTPUT_UNVERIFIED', outputIssues, task.executionPolicyVersion === 1 ? 'execution_read' : 'task_evidence');
-      const executionIssues = this.executionIssues(chat, task);
+      const failed = facts ? failedCheck(facts) : [];
+      const executionIssues = !facts ? this.executionIssues(chat, task) : failed.length ? failed : this.remindOfCheck(task, facts) ?? [];
       if (executionIssues.length) return this.executionFeedback('EXECUTION_REVIEW_REQUIRED', executionIssues);
+      active.toolFailures = undefined;
       active.complete = result; return { ...json({ submitted: true, completion: 'awaiting_process_exit' }), stop: 'completed' };
     }
     if (name === 'task_fail') {
@@ -3272,18 +3309,22 @@ export class ChatRuntime {
       return this.options.capabilities.call(name, raw, { chat, task, invocation, toolCallId, signal: active.toolController.signal });
     }
     if (!this.options.workspace) throw new HttpError(503, '本地文件能力不可用');
-    if (name === 'file_write' && task.pipelineWork?.kind === 'milestone-author') {
-      const input = z.object({ path: z.string().min(1).max(2_000) }).passthrough().parse(raw);
-      const issues = milestonePathIssues(task.pipelineWork.paths, { created: [], modified: [input.path.replaceAll('\\', '/')], deleted: [] });
+    const changesFiles = FILE_CHANGE_TOOLS.has(name);
+    if (changesFiles && task.pipelineWork?.kind === 'milestone-author') {
+      const input = z.object({ path: z.string().min(1).max(2_000), newPath: z.string().min(1).max(2_000).optional() }).passthrough().parse(raw);
+      const paths = [input.path, ...(input.newPath ? [input.newPath] : [])].map(file => file.replaceAll('\\', '/'));
+      const issues = milestonePathIssues(task.pipelineWork.paths, { created: [], modified: paths, deleted: [] });
       if (issues.length) {
         this.recordAuthorDrift(chat, task, issues);
         return json({ ok: false, code: 'MILESTONE_PATH_DRIFT', issues, next: 'task_yield' });
       }
     }
-    if (['file_write', 'integrate_edit', 'test_submit'].includes(name)) { const issues = sourceCoverageIssues(chat, task, this.store); if (issues.length) throw new HttpError(409, `必保用户原文尚未核对：${issues.join('；')}`); }
+    if (changesFiles || ['integrate_edit', 'test_submit'].includes(name)) { const issues = sourceCoverageIssues(chat, task, this.store); if (issues.length) throw new HttpError(409, `必保用户原文尚未核对：${issues.join('；')}`); }
     const reply = await this.options.workspace.call(name, raw, { chat, task, invocation, signal: active.toolController.signal });
-    if (task.pipelineWork?.kind === 'milestone-author' && (name === 'file_write' || name === 'integrate_edit')) task.pipelineWork.started = true;
+    if (task.pipelineWork?.kind === 'milestone-author' && (changesFiles || name === 'integrate_edit')) task.pipelineWork.started = true;
     if (reply.stop === 'wait' && reply.ticketId) { const saved = this.wait(active, { type: 'tool', externalId: reply.ticketId, processStatus: 'registered' }); return { ...saved, ticketId: reply.ticketId }; }
+    const page = name === 'file_read' ? reply.data as { text?: string; next?: number | null } | undefined : undefined;
+    if (typeof page?.text === 'string' && page.next !== undefined) return pageReply({ ...page, text: page.text, next: page.next }, (raw as { offset?: number }).offset ?? 0);
     return reply;
   }
   private resultReadBaseline(chat: ChatRecord, task: AgentTask): { authority: string; sourceRevision: number | null } {
@@ -3295,7 +3336,7 @@ export class ChatRuntime {
   cancel(id: string): ChatRecord {
     const chat = this.get(id);
     const tasks = chat.tasks.filter(task => !terminalTask(task.status)), tickets = chat.tickets.filter(ticket => ticket.status === 'pending');
-    for (const task of tasks) task.status = 'cancelled';
+    for (const task of tasks) { this.looks.get(task.id)?.abort(); task.status = 'cancelled'; }
     for (const ticket of tickets) ticket.status = 'cancelled';
     // 先停下，再记录：磁盘写满时也要停得下来。
     for (const active of this.jobs.values()) if (active.chat.id === id) { this.release(active, 'cancel'); active.controller.abort(); active.toolController.abort(); }

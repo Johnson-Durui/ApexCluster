@@ -38,8 +38,10 @@ export class ProjectOutputStore {
     let directory = root;
     for (const segment of [PROJECT_OUTPUT_DIRECTORY, input.chatId]) {
       directory = path.join(directory, segment);
-      mkdirSync(directory, { recursive: true });
+      const created = mkdirSync(directory, { recursive: true });
       assertDirectory(root, directory);
+      // Our files are not the person's change: git, reviews and receipts leave this folder out unless it is added on purpose.
+      if (created && segment === PROJECT_OUTPUT_DIRECTORY) writeFileSync(path.join(directory, '.gitignore'), '*\n', { flag: 'wx' });
     }
     const staging = path.join(directory, `.pending-${randomUUID()}`);
     const hash = digest(input.bytes);

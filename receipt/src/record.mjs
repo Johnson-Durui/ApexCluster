@@ -5,15 +5,11 @@ import path from 'node:path';
 import { difference } from './weaker.mjs';
 import { refs, treeOf } from './freeze.mjs';
 import { blobs, git, Problem } from './git.mjs';
-import { plain } from './run.mjs';
+import { covered, readIn } from './seal.mjs';
 
-export const FORMAT = 'apexcluster-receipt/1';
+export { FORMAT } from './seal.mjs';
 
-const sorted = value => Array.isArray(value) ? value.map(sorted)
-  : value && typeof value === 'object' ? Object.fromEntries(Object.keys(value).sort().map(key => [key, sorted(value[key])])) : value;
-
-/** A checksum over everything on the paper. It catches a changed number; it is not a signature. */
-export const sealOf = record => createHash('sha256').update(JSON.stringify(sorted({ ...record, seal: undefined }))).digest('hex');
+export const sealOf = record => createHash('sha256').update(covered(record)).digest('hex');
 
 export function judge(record) {
   const all = [...record.setup, ...record.reviews ?? [], ...record.checks];
@@ -80,17 +76,11 @@ export function put(file, text) {
   }
 }
 
-const cleaned = value => typeof value === 'string' ? plain(value) : Array.isArray(value) ? value.map(cleaned)
-  : value && typeof value === 'object' ? Object.fromEntries(Object.entries(value).map(([key, item]) => [key, cleaned(item)])) : value;
-
-/** Read a receipt back: the JSON file, or the page, which carries the same data inside. */
+/** Read a receipt back: the JSON file, or the page. */
 export function load(file) {
-  let record;
-  try {
-    const text = readFileSync(file, 'utf8');
-    record = JSON.parse(/<script type="application\/json" id="receipt-data">([\s\S]*?)<\/script>/.exec(text)?.[1] ?? text);
-  }
+  let found;
+  try { found = readIn(readFileSync(file, 'utf8')); }
   catch (error) { throw new Problem(error.code === 'ENOENT' ? 'no-receipt' : 'not-a-receipt', file); }
-  if (record?.format !== FORMAT || !record.code || !Array.isArray(record.checks)) throw new Problem('not-a-receipt', file);
-  return { record: cleaned(record), intact: record.seal === sealOf(record) };
+  if (!found) throw new Problem('not-a-receipt', file);
+  return { record: found.record, intact: found.raw.seal === sealOf(found.raw) };
 }

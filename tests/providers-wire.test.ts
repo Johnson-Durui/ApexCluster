@@ -279,3 +279,34 @@ test('Anthropic pause without continuation is reported as an interrupted turn', 
     await server.close();
   }
 });
+
+test('a call the model got wrong still reaches the tool, and the failure goes back to the model', async t => {
+  for (const [protocol, provider] of matrix.slice(0, 4)) {
+    await t.test(protocol, async () => {
+      // Never offered under this name, and the arguments are cut off in the middle.
+      const mistaken = wireReply(protocol, 'fake-model-001', 1, { googleTerminalSteps: false }).frames
+        .map(frame => frame.replaceAll('"echo"', '"ecko"').replaceAll('{\\"index\\":0}', '{\\"index\\":'));
+      const server = await fakeApi((_request, response) => {
+        stream(response, server.requests.length === 1 ? mistaken : wireReply(protocol, 'fake-model-001').frames);
+      });
+      try {
+        const session = openCase(server.url, protocol, provider);
+        const call = (await events(session, { text: 'Start' })).find(event => event.type === 'tool_call');
+        assert.equal(call?.name, 'ecko');
+        assert.deepEqual(call?.args, protocol.startsWith('openai') ? '{"index":' : {});
+        const text = 'ecko did not work: there is no such tool';
+        assert.deepEqual((await events(session, { toolResults: [{ callId: call!.callId, text, isError: true }] })).at(-1), { type: 'end', reason: 'stop' });
+        const { input, messages } = server.requests[1]!.body as { input?: object[]; messages?: { content: unknown }[] };
+        const sent = protocol === 'anthropic-messages' ? (messages!.at(-1)!.content as object[])[0] : input?.at(-1) ?? messages!.at(-1);
+        assert.deepEqual(sent, {
+          'anthropic-messages': { type: 'tool_result', tool_use_id: 'call-A', content: text, is_error: true },
+          'openai-responses': { type: 'function_call_output', call_id: 'call-A', output: text, status: 'completed' },
+          'google-genai': { type: 'function_result', call_id: 'call-A', result: text, is_error: true },
+          'openai-chat': { role: 'tool', tool_call_id: 'call-A', content: text },
+        }[protocol]);
+      } finally {
+        await server.close();
+      }
+    });
+  }
+});

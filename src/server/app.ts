@@ -104,12 +104,11 @@ const MIME: Record<string, string> = {
   '.ico': 'image/x-icon',
 };
 
-const PLACEHOLDER = `<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>双模型架构工作台</title>
-<body style="font-family:system-ui;max-width:720px;margin:40px auto;line-height:1.6">
-<h1>双模型架构工作台（API 已运行）</h1>
-<p>网页界面尚未构建（见 docs/TASKS.md 的 T2）。构建后运行 <code>npm run build:web</code>，本服务会自动提供 web/dist。</p>
-<p>可用接口：<code>GET /api/health</code>、<code>GET /api/config</code>、<code>GET /api/runs</code> …（完整清单见 docs/SPEC.md §13）。</p>
-<p>界面参考：<code>docs/wireframe.html</code>。</p></body></html>`;
+const PLACEHOLDER = `<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>ApexCluster</title>
+<body style="font-family:system-ui;max-width:640px;margin:15vh auto;padding:0 24px;line-height:1.7">
+<h1>还没有生成网页</h1>
+<p>服务已经在运行。在项目文件夹里执行 <code>npm run build:web</code>，然后刷新这一页。用 <code>npm start</code> 启动时会自动生成。</p>
+<p lang="en">The server is running, but its page has not been built. Run <code>npm run build:web</code> in the project folder and reload. <code>npm start</code> does this by itself.</p></body></html>`;
 
 export function createApp(deps: AppDeps) {
   const { config, orchestrator: orch, bus } = deps;

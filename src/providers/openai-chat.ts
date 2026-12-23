@@ -7,7 +7,7 @@ import type {
 import type { CompletionUsage } from 'openai/resources/completions';
 import { readApiKey, withRedactedErrors } from './redact.js';
 import { fetchSingleAttempt, ProviderTransportError } from './retry.js';
-import { cloneSessionInit, createProviderSession, type NativeTurn } from './session.js';
+import { cloneSessionInit, createProviderSession, parseToolArguments, type NativeTurn } from './session.js';
 import type { ModelListTarget, ModelProvider, ProviderInput, ProviderSession, ProviderSessionInit } from './types.js';
 
 function encode(input: ProviderInput): ChatCompletionMessageParam[] {
@@ -150,7 +150,7 @@ export class OpenAIChatProvider implements ModelProvider {
             type: 'tool_call',
             callId: call.id,
             name: call.function.name,
-            args: JSON.parse(call.function.arguments) as unknown,
+            args: parseToolArguments(call.function.arguments),
           })) : [],
           usage: normalizedUsage(usage),
           metadata: { type: 'response_metadata', ...(responseModel ? { modelId: responseModel } : {}) },

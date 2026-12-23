@@ -4,6 +4,7 @@ import { ScriptedProvider } from '../providers/scripted.js';
 import type { ModelProvider, ModelSpec, ProviderEvent, ProviderInput, ProviderUsage } from '../providers/types.js';
 import { providerSdkVersions, type ModelVerification } from '../providers/verification.js';
 import type { ApiChatBinding, ResolvedSeat, Roster } from './roster.js';
+import { FailedCallGuard, READ_ONLY_TOOLS } from './tool-feedback.js';
 import type { ChatDriver, DriverCapability, DriverInput, DriverResult, ToolReply } from './types.js';
 import { assessWindow, calibrateEstimate, contextPolicy, estimateTokens, resolveLimits, WINDOW_REMINDER, type ContextPolicy, type ContextSettings, type WindowLimits } from './window.js';
 
@@ -14,11 +15,6 @@ export interface ApiChatBindingOptions {
 }
 
 type SimulatedProvider = ModelProvider & { readonly simulated?: boolean };
-const PARALLEL_READ_TOOLS = new Set([
-  'file_list', 'file_read', 'file_search', 'workspace_changes',
-  'plan_read', 'execution_read', 'session_file_list', 'session_file_read',
-  'task_state', 'task_evidence', 'user_source_list', 'user_source_read', 'result_read',
-]);
 
 function hasUnknownExit(value: unknown): boolean {
   return !!value && typeof value === 'object' && (value as { exitConfirmed?: unknown }).exitConfirmed === false;
@@ -121,6 +117,7 @@ async function invokeProvider(provider: ModelProvider, model: ModelSpec, seat: R
   let pendingReceiptIds: string[] = [];
   let firstRequest = true;
   let previousInput = 0;
+  const failedCalls = new FailedCallGuard();
   try {
     while (true) {
       let estimatedDelta = initialEstimate;
@@ -145,9 +142,11 @@ async function invokeProvider(provider: ModelProvider, model: ModelSpec, seat: R
       const calls: Extract<ProviderEvent, { type: 'tool_call' }>[] = [];
       let reason: Extract<ProviderEvent, { type: 'end' }>['reason'] | undefined;
       let responseUsage: ProviderUsage | undefined;
+      // What a model says before and after its tool calls are separate paragraphs. An answer that was cut off goes on where it stopped.
+      let gap = next.toolResults && text && !text.endsWith('\n') ? '\n\n' : '';
       try {
         for await (const event of session.send(next, input.signal)) {
-          if (event.type === 'text') { text += event.delta; input.onText(event.delta); }
+          if (event.type === 'text') { const delta = event.delta && gap + event.delta; if (delta) gap = ''; text += delta; input.onText(delta); }
           else if (event.type === 'tool_call') calls.push(event);
           else if (event.type === 'usage') { responseUsage = event; input.invocation.usage = usageValue(event); }
           else if (event.type === 'end') reason = event.reason;
@@ -175,7 +174,7 @@ async function invokeProvider(provider: ModelProvider, model: ModelSpec, seat: R
       if (reason === 'tool_calls') {
         if (!calls.length) throw new Error('API 声明工具调用但没有提供调用内容');
         const replies: ToolReply[] = [];
-        if (calls.every(call => PARALLEL_READ_TOOLS.has(call.name))) {
+        if (calls.every(call => READ_ONLY_TOOLS.has(call.name))) {
           const settled = await Promise.allSettled(calls.map(call => input.callTool(call.name, call.args)));
           const unknown = settled.findIndex(item => item.status === 'rejected' ? hasUnknownExit(item.reason) : item.value.processExitConfirmed === false);
           if (unknown >= 0) {
@@ -183,9 +182,14 @@ async function invokeProvider(provider: ModelProvider, model: ModelSpec, seat: R
             if (outcome.status === 'rejected') throw outcome.reason;
             throw unknownToolExit(calls[unknown]!.name);
           }
+          if (input.signal.aborted) return result(text, model, used, 'cancelled');
+          // Calls that arrive after the window was handed over are turned away; the handover itself is the outcome.
+          const answered = settled.flatMap(item => item.status === 'fulfilled' ? [item.value] : []);
+          const handover = answered.find(reply => reply.stop);
+          if (handover?.stop) return result(text, model, used, handover.stop);
           const rejected = settled.find(item => item.status === 'rejected');
           if (rejected?.status === 'rejected') throw rejected.reason;
-          replies.push(...settled.map(item => (item as PromiseFulfilledResult<Awaited<ReturnType<DriverInput['callTool']>>>).value));
+          replies.push(...answered);
         } else {
           for (const call of calls) {
             if (input.signal.aborted) return result(text, model, used, 'cancelled');
@@ -196,9 +200,9 @@ async function invokeProvider(provider: ModelProvider, model: ModelSpec, seat: R
           }
         }
         if (input.signal.aborted) return result(text, model, used, 'cancelled');
-        const stopped = replies.find(reply => reply.stop);
-        if (stopped?.stop) return result(text, model, used, stopped.stop);
-        const toolResults = calls.map((call, index) => ({ callId: call.callId, text: replies[index]!.text }));
+        // The runtime answers a call that did not work and throws only when the task cannot go on.
+        failedCalls.review(calls, replies);
+        const toolResults = calls.map((call, index) => ({ callId: call.callId, text: replies[index]!.text, ...(replies[index]!.isError ? { isError: true } : {}) }));
         pendingReceiptIds = replies.flatMap(reply => reply.receiptId ? [reply.receiptId] : []);
         next = { toolResults };
         continue;

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
-import { claimIn } from '../src/hook.mjs';
+import { claimIn } from '../src/claim.mjs';
 import { lab } from './lab.mjs';
 
 const CLAUDE = { session_id: 'abc123', transcript_path: null, permission_mode: 'default', hook_event_name: 'Stop', stop_hook_active: false, last_assistant_message: "I've completed the change. All 214 tests pass.\n\nHere's a summary…", background_tasks: [], session_crons: [] };

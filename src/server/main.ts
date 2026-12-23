@@ -10,7 +10,7 @@ import { CursorAdapter } from '../adapters/cursor.js';
 import { CursorWslWriterAdapter } from '../adapters/cursor-writer.js';
 import { MockAdapter } from '../adapters/mock.js';
 import type { ModelAdapter } from '../adapters/types.js';
-import { loadConfig } from '../config.js';
+import { loadConfig, type WorkbenchConfig } from '../config.js';
 import type { ModelRole, Run } from '../core/types.js';
 import { randomToken } from '../core/util.js';
 import { EventBus } from '../orchestrator/events.js';
@@ -19,11 +19,12 @@ import { pruneUnusedReferenceArchives } from '../orchestrator/reference-store.js
 import { RunStore } from '../orchestrator/store.js';
 import { startProblem } from './start-problem.js';
 import { createApp } from './app.js';
-import { bootstrapChats } from '../chat/bootstrap.js';
+import { bootstrapChats, type BootstrapChatOverrides } from '../chat/bootstrap.js';
 import type { BotDeployManager } from '../chat/bots/index.js';
 import type { ChatRuntime } from '../chat/runtime.js';
 import type { NativeDirectorySelector } from '../chat/http.js';
 import type { TerminalManager } from '../chat/terminal.js';
+import type { WorkspaceRegistry } from '../chat/workspace.js';
 import type { ReceiptDesk } from '../receipts/desk.js';
 
 export interface WorkbenchRuntime {
@@ -34,7 +35,11 @@ export interface WorkbenchRuntime {
   terminals?: Pick<TerminalManager, 'dispose'>;
   receipts?: Pick<ReceiptDesk, 'dispose'>;
   directoryPicker?: NativeDirectorySelector;
+  workspaces?: WorkspaceRegistry;
 }
+
+/** `npm start` 不传任何选项；演示和测试用自己的目录、端口和模型。 */
+export interface WorkbenchOptions { config?: WorkbenchConfig; cwd?: string; staticDir?: string; chats?: BootstrapChatOverrides; onListening?(): void }
 
 interface ShutdownHooks {
   log: (message: string) => void;
@@ -89,8 +94,9 @@ export function createShutdownHandler(runtime: WorkbenchRuntime, hooks: Shutdown
   };
 }
 
-export function startWorkbench(): WorkbenchRuntime {
-  const config = loadConfig();
+export function startWorkbench(options: WorkbenchOptions = {}): WorkbenchRuntime {
+  const cwd = options.cwd ?? process.cwd();
+  const config = options.config ?? loadConfig();
   const store = new RunStore(config.dataDir);
   // 只有完整读取所有运行后才清理过期的未引用上传；保留所有历史快照的原件。
   try {
@@ -125,8 +131,8 @@ export function startWorkbench(): WorkbenchRuntime {
 
   const orchestrator = new Orchestrator({ config, store, bus, adapterFor });
   const token = randomToken();
-  const chats = bootstrapChats(config, randomToken());
-  const handler = createApp({ config, orchestrator, bus, token, chatHttp: chats.http, staticDir: path.join(process.cwd(), 'web', 'dist') });
+  const chats = bootstrapChats(config, randomToken(), cwd, undefined, options.chats);
+  const handler = createApp({ config, orchestrator, bus, token, chatHttp: chats.http, staticDir: options.staticDir ?? path.join(cwd, 'web', 'dist') });
   const server = createServer((req, res) => void handler(req, res));
   server.listen(config.port, config.host, () => {
     // 之后的错误只关系到某一个新连接（例如打开的文件太多），不该结束服务。
@@ -135,12 +141,11 @@ export function startWorkbench(): WorkbenchRuntime {
     orchestrator.recover();
     chats.registry?.settleIntegrations();
     chats.runtime?.recover();
-    console.log(`双模型架构工作台：http://${config.host}:${config.port}`);
-    console.log(`数据目录：${config.dataDir}`);
-    console.log(`Sol 工作区：${config.workspacesRoot}`);
+    if (options.onListening) { options.onListening(); return; }
+    console.log(`\n  ApexCluster  http://${config.host}:${config.port}\n\n  数据保存在 ${config.dataDir}\n  按 Ctrl-C 结束\n`);
   });
 
-  const runtime = { server, orchestrator, chats: chats.runtime, bots: chats.bots, terminals: chats.terminals, receipts: chats.receipts, directoryPicker: chats.picker };
+  const runtime = { server, orchestrator, chats: chats.runtime, bots: chats.bots, terminals: chats.terminals, receipts: chats.receipts, directoryPicker: chats.picker, workspaces: chats.registry };
   const shutdown = createShutdownHandler(runtime);
   // createShutdownHandler 已记录失败并设置非零退出码；信号回调必须消费 rejection，
   // 否则 Node 会把优雅关闭失败升级成未处理 Promise rejection。

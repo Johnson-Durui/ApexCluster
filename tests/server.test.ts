@@ -317,7 +317,8 @@ test('静态页面：web/dist 不存在时返回占位页（带 CSP）', async (
     const r = await req(port, 'GET', '/');
     assert.equal(r.status, 200);
     assert.ok(String(r.headers['content-security-policy']).includes("default-src 'self'"));
-    assert.ok(r.text.includes('API 已运行'));
+    assert.match(r.text, /还没有生成网页/);
+    assert.match(r.text, /npm run build:web/);
   } finally {
     server.close();
   }

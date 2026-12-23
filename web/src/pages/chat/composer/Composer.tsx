@@ -41,6 +41,8 @@ export interface ComposerProps {
   smartControls?: ReactNode;
   project: ReactNode;
   collab: ReactNode;
+  /** Every model here only plays back answers (npm run demo): nothing to pay, nothing to confirm. */
+  scripted?: boolean;
   injectedSource?: string;
   onDismissInjected?(): void;
 }
@@ -59,7 +61,7 @@ export function Composer(props: ComposerProps) {
   const reason = props.unavailable === 'loading' ? '正在恢复聊天' : unavailable ? '无法发送：聊天未加载' : sending ? '发送中' : !hasContent ? '请先输入内容或添加附件'
     : fresh && pipeline.mode === 'pipeline' && !pipeline.workspace ? '流水线需要项目目录' : pipelineBlocked ? '请选择一个可用的流水线预设' : teamBlocked ? (team?.reason || '请完善自定义团队配置') : canStop ? '追加消息' : '发送';
   const demo = props.fixedDemo || props.demoInput;
-  const missing = missingForSend({ hasContent, costConfirmed: props.costConfirmed, needsCost: !demo, pipeline: fresh && pipeline.mode === 'pipeline', workspace: pipeline.workspace, preset: pipeline.preset, teamInvalid: teamBlocked });
+  const missing = missingForSend({ hasContent, costConfirmed: props.costConfirmed, needsCost: !demo && !props.scripted, pipeline: fresh && pipeline.mode === 'pipeline', workspace: pipeline.workspace, preset: pipeline.preset, teamInvalid: teamBlocked });
   const showMissing = !unavailable && missing.length > 0 && (hasContent || (fresh && pipeline.mode === 'pipeline') || teamBlocked);
 
   return <div className="composer-dock">
@@ -112,6 +114,7 @@ export function Composer(props: ComposerProps) {
     <div className="compose-foot">
       <span className="foot-left">{props.unavailable === 'loading' ? null : unavailable ? <span className="bad-text">无法发送：聊天未加载</span>
         : demo ? <span>固定提示词演示 · 不消耗模型额度 · 不写入已授权项目目录</span>
+        : props.scripted ? <span>它的回答是预先写好的，不调用模型</span>
         : props.costConfirmed ? <span className="cost-confirmed"><span className="ok-text">✓</span> 已确认本会话会消耗模型额度 · <button type="button" className="btn-reset" onClick={props.onCostRevoke}>撤销</button></span>
         : <label className="cost-confirm"><input type="checkbox" checked={false} onChange={event => props.onCostConfirm(event.target.checked)} />我了解，发送会调用模型并消耗额度</label>}</span>
       <span className="foot-right" aria-live="polite">{unavailable || demo ? null : showMissing ? `还差：${missing.join('、')}`

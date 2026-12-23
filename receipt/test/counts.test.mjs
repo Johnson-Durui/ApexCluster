@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { counts, reasons } from '../src/counts.mjs';
-import { plain } from '../src/run.mjs';
+import { plain } from '../src/claim.mjs';
 
 const recorded = name => plain(readFileSync(new URL(`output/${name}.txt`, import.meta.url), 'utf8'));
 const expected = {

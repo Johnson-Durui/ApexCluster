@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import {
+  chmodSync,
   copyFileSync,
   existsSync,
   lstatSync,
@@ -8,6 +9,7 @@ import {
   readdirSync,
   realpathSync,
   renameSync,
+  rmSync,
   rmdirSync,
   statSync,
   unlinkSync,
@@ -17,6 +19,7 @@ import {
 import path from 'node:path';
 import { copyFileFlushedSync, notice, setAside, writeFileAtomicSync } from '../core/files.js';
 import { PROJECT_OUTPUT_DIRECTORY } from '../artifacts/project-output.js';
+import { editableText, editText, type FileChange, type FileChangeResult } from './file-changes.js';
 import { buildWorkspaceDiff, type WorkspaceDiffReport } from './changes.js';
 import { sameName, sensitivePath, unsafeWindowsSegment } from './private-paths.js';
 
@@ -52,6 +55,7 @@ export interface IntegrationResult {
   journalId: string;
   changed: string[];
   created: string[];
+  deleted: string[];
 }
 
 export interface WorkspaceChanges {
@@ -70,7 +74,10 @@ interface IntegrationJournal {
   state: 'pending' | 'applied' | 'rolled_back' | 'rollback_uncertain';
   changed: string[];
   created: string[];
-  entries: { path: string; beforeHash: string | null; afterHash: string; backup?: string }[];
+  /** Missing in journals of versions that could not delete. */
+  deleted?: string[];
+  /** Deletions come first and have no hash afterwards. */
+  entries: { path: string; beforeHash: string | null; afterHash: string | null; backup?: string }[];
   createdAt: string;
   appliedAt?: string;
   error?: string;
@@ -261,9 +268,28 @@ export class WorkspacePathError extends Error {
   constructor(message: string) { super(message); this.name = 'WorkspacePathError'; }
 }
 
+/** The path names credentials or version-control data. No task gets access, however the path is written. */
+export class WorkspaceRefusedError extends WorkspacePathError {}
+
 export class WorkspaceFileMissingError extends Error {
-  constructor(relativePath: string) { super('文件路径不存在：' + relativePath); }
+  constructor(readonly relativePath: string, private readonly root?: string) { super('文件路径不存在：' + relativePath); }
+
+  /** The closest folder that does exist and what the file tools would show in it. */
+  nearby(limit = 30): { folder: string; entries: string[]; omitted: number } | undefined {
+    if (!this.root) return undefined;
+    const parts = this.relativePath.replaceAll('\\', '/').split('/').slice(0, -1);
+    while (parts.length && !statSync(path.join(this.root, ...parts), { throwIfNoEntry: false })?.isDirectory()) parts.pop();
+    const names = readdirSync(path.join(this.root, ...parts), { withFileTypes: true })
+      .filter(entry => (entry.isDirectory() || entry.isFile()) && !SKIP_COPY.has(entry.name) && !sensitivePath([...parts, entry.name])
+        && (parts.length || !['.agent', PROJECT_OUTPUT_DIRECTORY].includes(entry.name.toLowerCase())))
+      .map(entry => entry.isDirectory() ? `${entry.name}/` : entry.name).sort();
+    return { folder: parts.join('/'), entries: names.slice(0, limit), omitted: Math.max(0, names.length - limit) };
+  }
 }
+
+const readAgain = '请重新用 file_read 读取，再用读到的 hash 作 expectedHash。';
+const newFileHash = '文件不存在，不能使用已有文件哈希。新文件的 expectedHash 写 null。';
+const staleHash = (expectedHash: string | null) => `${expectedHash ? '文件已被其他操作修改' : '文件已经存在'}，拒绝覆盖。${readAgain}`;
 
 function assertSafeWindowsSegment(segment: string): void {
   const reason = unsafeWindowsSegment(segment);
@@ -281,7 +307,7 @@ function safeRelative(relative: string): string {
   parts.forEach(assertSafeWindowsSegment);
   if (parts[0]!.toLowerCase() === PROJECT_OUTPUT_DIRECTORY) throw new WorkspacePathError('agent-outputs 是受管产物目录，请使用会话文件工具访问正式产物。');
   if (sensitivePath(parts)) {
-    throw new WorkspacePathError('文件路径指向凭证、认证或版本控制元数据。');
+    throw new WorkspaceRefusedError('文件路径指向凭证、认证或版本控制元数据。');
   }
   return parts.join(path.sep);
 }
@@ -301,7 +327,8 @@ function canonicalRoot(input: string): string {
   return actual;
 }
 
-function resolveSafe(root: string, relative: string, allowMissingLeaf = false): string {
+/** Checks every part of the path that exists. With allowMissing the rest may still have to be created. */
+function resolveSafe(root: string, relative: string, allowMissing = false): string {
   const safe = safeRelative(relative);
   const candidate = path.resolve(root, safe);
   if (!inside(candidate, root)) throw new Error('文件路径越过授权目录。');
@@ -310,10 +337,13 @@ function resolveSafe(root: string, relative: string, allowMissingLeaf = false): 
   for (let index = 0; index < parts.length; index += 1) {
     cursor = path.join(cursor, parts[index]!);
     if (!existsSync(cursor)) {
-      if (allowMissingLeaf && index === parts.length - 1) return candidate;
-      throw new WorkspaceFileMissingError(relative);
+      if (allowMissing) return candidate;
+      throw new WorkspaceFileMissingError(relative, root);
     }
     const info = lstatSync(cursor);
+    if (info.isFile() && index < parts.length - 1) {
+      throw new WorkspacePathError(`${parts.slice(0, index + 1).join('/')} 是文件，不是文件夹。`);
+    }
     if (isReparse(info)) throw new Error(`文件路径包含链接或 junction：${relative}`);
     if (info.isFile() && info.nlink > 1) throw new Error(`文件路径包含硬链接：${relative}`);
     const actual = realpathSync.native(cursor);
@@ -362,6 +392,18 @@ function walk(root: string, copyRoot?: string, excludePipelineMetadata = false):
     }
   }
   return files;
+}
+
+/** The folder of dependencies or build results in a path. Snapshots, and with them every comparison, leave these out. */
+export function untrackedFolder(relative: string): string | undefined {
+  return relative.split(/[\\/]/u).find((part) => SKIP_COPY.has(part));
+}
+
+/** A folder goes with its last file, as in Git. The first folder that still has something in it ends the search. */
+function removeEmptyFolders(folder: string, root: string): void {
+  for (; folder !== root && inside(folder, root); folder = path.dirname(folder)) {
+    try { rmdirSync(folder); } catch { return; }
+  }
 }
 
 function snapshotFile(root: string, id: string): string {
@@ -525,47 +567,12 @@ export class WorkspaceRegistry {
   }
 
   write(id: string, relativePath: string, text: string, expectedHash: string | null): { hash: string; created: boolean } {
-    const workspace = this.assert(id);
-    const absolute = resolveSafe(workspace.path, relativePath, true);
-    const created = !existsSync(absolute);
-    if (created && expectedHash !== null) throw new Error('文件不存在，不能使用已有文件哈希。');
-    if (!created) {
-      const current = hash(readFileSync(absolute));
-      if (!expectedHash || current !== expectedHash) throw new Error('文件已被其他操作修改，拒绝覆盖。');
-    }
-    mkdirSync(path.dirname(absolute), { recursive: true });
-    const data = Buffer.from(text, 'utf8');
-    const temp = `${absolute}.${process.pid}.${randomUUID()}.tmp`;
-    writeFileSync(temp, data, { flag: 'wx' });
-    const parent = path.dirname(absolute);
-    const parentInfo = lstatSync(parent);
-    if (isReparse(parentInfo) || !inside(realpathSync.native(parent), workspace.path)) {
-      unlinkSync(temp);
-      throw new Error('文件父目录在写入期间发生变化。');
-    }
-    if (!created && hash(readFileSync(absolute)) !== expectedHash) {
-      unlinkSync(temp);
-      throw new Error('文件在写入提交前发生变化，拒绝覆盖。');
-    }
-    renameSync(temp, absolute);
-    return { hash: hash(data), created };
+    return this.writeAt(this.assert(id).path, relativePath, text, expectedHash);
   }
 
-  /** Trusted program write that may create missing parent directories after checking every new segment. */
-  writeManagedFile(id: string, relativePath: string, text: string, expectedHash: string | null): { hash: string; created: boolean } {
-    const workspace = this.assert(id);
-    const safe = safeRelative(relativePath);
-    const parts = safe.split(path.sep);
-    let cursor = workspace.path;
-    for (const segment of parts.slice(0, -1)) {
-      cursor = path.join(cursor, segment);
-      if (!existsSync(cursor)) mkdirSync(cursor);
-      const info = lstatSync(cursor);
-      if (!info.isDirectory() || isReparse(info) || !inside(realpathSync.native(cursor), workspace.path)) {
-        throw new Error('受管文件父目录不安全。');
-      }
-    }
-    return this.write(id, relativePath, text, expectedHash);
+  /** Write, edit, delete or rename one file of the project, based on a version the caller has seen. */
+  changeFile(id: string, change: FileChange): FileChangeResult {
+    return this.changeAt(this.assert(id).path, change);
   }
 
   freeze(id: string, taskId: string, options?: { excludePipelineMetadata?: boolean }): WorkspaceSnapshot {
@@ -628,11 +635,11 @@ export class WorkspaceRegistry {
     return this.searchAt(snapshot.path, query);
   }
 
-  snapshotWrite(snapshot: WorkspaceSnapshot, relativePath: string, text: string, expectedHash: string | null): { hash: string; created: boolean } {
+  snapshotChangeFile(snapshot: WorkspaceSnapshot, change: FileChange): FileChangeResult {
     snapshot = this.verifiedSnapshot(snapshot);
     this.assert(snapshot.workspaceId);
     if (snapshot.kind !== 'edit') throw new Error('只有独立编辑副本允许写入。');
-    return this.writeAt(snapshot.path, relativePath, text, expectedHash);
+    return this.changeAt(snapshot.path, change);
   }
 
   snapshotChanges(baseline: WorkspaceSnapshot, working: WorkspaceSnapshot): WorkspaceChanges {
@@ -724,18 +731,21 @@ export class WorkspaceRegistry {
     const allowed = new Set(allowedFiles.map((item) => safeRelative(item).replaceAll('\\', '/')));
     const changed = Object.keys(edited.files).filter((file) => baseline.files[file] !== edited.files[file]);
     const deleted = Object.keys(baseline.files).filter((file) => !(file in edited.files));
-    if (deleted.length) throw new Error(`自动集成不允许删除文件：${deleted.join(', ')}`);
-    if (changed.some((file) => !allowed.has(file))) throw new Error('编辑副本包含允许文件清单外的变化。');
+    // Deletions go first: a renamed file may differ from the old name only in upper and lower case.
+    const steps = [...deleted, ...changed];
+    const unlisted = steps.filter((file) => !allowed.has(file));
+    if (unlisted.length) throw new Error(`编辑副本包含允许文件清单外的变化：${unlisted.join(', ')}`);
     const created = changed.filter((file) => !(file in baseline.files));
-    for (const file of changed) {
+    /** The version at exactly this name. On Windows "button.tsx" also answers to "Button.tsx". */
+    const currentHash = (file: string): string | null => {
       const destination = resolveSafe(workspace.path, file, true);
-      if (baseline.files[file]) {
-        if (!existsSync(destination) || hash(readFileSync(destination)) !== baseline.files[file]) {
-          throw new Error(`原工作区在集成前发生变化：${file}`);
-        }
-      } else if (existsSync(destination)) {
-        throw new Error(`待创建文件已由其他操作创建：${file}`);
-      }
+      if (!existsSync(destination)) return null;
+      const actual = path.relative(workspace.path, realpathSync.native(destination)).replaceAll('\\', '/');
+      return actual !== file && deleted.includes(actual) ? null : hash(readFileSync(destination));
+    };
+    for (const file of steps) {
+      if (currentHash(file) === (baseline.files[file] ?? null)) continue;
+      throw new Error(`${file in baseline.files ? '原工作区在集成前发生变化' : '待创建文件已由其他操作创建'}：${file}`);
     }
     const journal: IntegrationJournal = {
       version: 1,
@@ -746,22 +756,24 @@ export class WorkspaceRegistry {
       state: 'pending',
       changed,
       created,
+      deleted,
       entries: [],
       createdAt: new Date().toISOString(),
     };
     const journalPath = path.join(this.root, 'integration', workspaceId, `${journal.id}.json`);
+    const done = new Set<string>();
+    const newFolders: string[] = [];
     try {
       const backupRoot = path.join(this.root, 'integration', workspaceId, journal.id, 'backups');
-      for (const file of changed) {
+      for (const file of steps) {
         const destination = resolveSafe(workspace.path, file, true);
-        const source = resolveSafe(edited.path, file);
-        const actualBefore = existsSync(destination) ? hash(readFileSync(destination)) : null;
+        const actualBefore = currentHash(file);
         const expectedBefore = baseline.files[file] ?? null;
         if (actualBefore !== expectedBefore) throw new Error(`文件在集成准备期间发生变化：${file}`);
         const entry: IntegrationJournal['entries'][number] = {
           path: file,
           beforeHash: actualBefore,
-          afterHash: hash(readFileSync(source)),
+          afterHash: file in edited.files ? hash(readFileSync(resolveSafe(edited.path, file))) : null,
         };
         if (entry.beforeHash) {
           const backup = path.join(backupRoot, file.split('/').join(path.sep));
@@ -771,38 +783,45 @@ export class WorkspaceRegistry {
         journal.entries.push(entry);
       }
       atomicJson(journalPath, journal);
-      for (const file of changed) {
+      for (const file of steps) {
         const destination = resolveSafe(workspace.path, file, true);
-        const source = resolveSafe(edited.path, file);
         const entry = journal.entries.find((candidate) => candidate.path === file)!;
-        const actualBefore = existsSync(destination) ? hash(readFileSync(destination)) : null;
-        if (actualBefore !== entry.beforeHash) throw new Error(`文件在集成提交期间发生变化：${file}`);
-        mkdirSync(path.dirname(destination), { recursive: true });
+        if (currentHash(file) !== entry.beforeHash) throw new Error(`文件在集成提交期间发生变化：${file}`);
+        if (entry.afterHash === null) {
+          unlinkSync(destination);
+          done.add(file);
+          removeEmptyFolders(path.dirname(destination), workspace.path);
+          continue;
+        }
+        const folder = path.dirname(destination);
+        if (mkdirSync(folder, { recursive: true })) newFolders.push(folder);
         const temp = `${destination}.${process.pid}.${randomUUID()}.tmp`;
-        copyFileSync(source, temp, 0);
+        copyFileSync(resolveSafe(edited.path, file), temp, 0);
         renameSync(temp, destination);
+        done.add(file);
       }
       journal.state = 'applied';
       journal.appliedAt = new Date().toISOString();
       atomicJson(journalPath, journal);
-      return { journalId: journal.id, changed, created };
+      return { journalId: journal.id, changed, created, deleted };
     } catch (error) {
       const uncertain: string[] = [];
-      for (const entry of [...journal.entries].reverse()) {
+      // 只撤销已经做出的改动；没有动过的文件无需回滚。
+      for (const entry of [...journal.entries].reverse().filter((item) => done.has(item.path))) {
         const destination = path.resolve(workspace.path, entry.path.split('/').join(path.sep));
         try {
-          if (!existsSync(destination)) continue;
-          if (hash(readFileSync(destination)) !== entry.afterHash) {
-            // 尚未写入的原文件无需回滚；其他内容说明出现并发变化，不能覆盖。
-            if (entry.beforeHash && hash(readFileSync(destination)) === entry.beforeHash) continue;
-            uncertain.push(entry.path); continue;
-          }
+          const now = existsSync(destination) ? hash(readFileSync(destination)) : null;
+          if (now === entry.beforeHash) continue;
+          // 其他内容说明出现并发变化，不能覆盖。
+          if (now !== entry.afterHash) { uncertain.push(entry.path); continue; }
           if (entry.beforeHash && entry.backup) {
+            mkdirSync(path.dirname(destination), { recursive: true });
             const temp = `${destination}.${process.pid}.${randomUUID()}.rollback.tmp`;
             copyFileSync(entry.backup, temp, 0); renameSync(temp, destination);
           } else unlinkSync(destination);
         } catch { uncertain.push(entry.path); }
       }
+      newFolders.reverse().forEach((folder) => removeEmptyFolders(folder, workspace.path));
       journal.state = uncertain.length ? 'rollback_uncertain' : 'rolled_back';
       journal.error = `${error instanceof Error ? error.message : String(error)}${uncertain.length ? `；无法确认回滚：${uncertain.join(', ')}` : ''}`;
       atomicJson(journalPath, journal);
@@ -915,7 +934,7 @@ export class WorkspaceRegistry {
     const journal = readdirSync(directory).filter(file => file.endsWith('.json')).flatMap(file =>
       readJournal(path.join(directory, file)) ?? [])
       .find(item => item.state === 'applied' && item.baselineSnapshotId === baselineSnapshotId && item.editedSnapshotId === editedSnapshotId);
-    return journal && { journalId: journal.id, changed: [...journal.changed], created: [...journal.created] };
+    return journal && { journalId: journal.id, changed: [...journal.changed], created: [...journal.created], deleted: [...journal.deleted ?? []] };
   }
 
   private mutable(state: StateFile, id: string): WorkspaceGrant {
@@ -953,6 +972,7 @@ export class WorkspaceRegistry {
     if (!Number.isInteger(offset) || offset < 0) throw new Error('文件读取偏移量无效。');
     const absolute = resolveSafe(root, relativePath);
     const info = statSync(absolute);
+    if (info.isDirectory()) throw new Error('这是文件夹，请用 file_list 查看里面的文件。');
     if (!info.isFile() || info.size > MAX_FILE_BYTES) throw new Error('只允许读取大小受限的普通文件。');
     const data = readFileSync(absolute); const text = data.toString('utf8');
     const end = Math.min(text.length, offset + maxChars);
@@ -982,14 +1002,53 @@ export class WorkspaceRegistry {
 
   private writeAt(root: string, relativePath: string, text: string, expectedHash: string | null) {
     const absolute = resolveSafe(root, relativePath, true); const created = !existsSync(absolute);
-    if (created && expectedHash !== null) throw new Error('文件不存在，不能使用已有文件哈希。');
-    if (!created && (!expectedHash || hash(readFileSync(absolute)) !== expectedHash)) throw new Error('文件已被其他操作修改，拒绝覆盖。');
+    if (created && expectedHash !== null) throw new Error(newFileHash);
+    if (!created && (!expectedHash || hash(readFileSync(absolute)) !== expectedHash)) throw new Error(staleHash(expectedHash));
     mkdirSync(path.dirname(absolute), { recursive: true }); const data = Buffer.from(text, 'utf8');
-    const temp = `${absolute}.${process.pid}.${randomUUID()}.tmp`; writeFileSync(temp, data, { flag: 'wx' });
-    const parent = path.dirname(absolute); const parentInfo = lstatSync(parent);
-    if (isReparse(parentInfo) || !inside(realpathSync.native(parent), root)) { unlinkSync(temp); throw new Error('文件父目录在写入期间发生变化。'); }
-    if (!created && hash(readFileSync(absolute)) !== expectedHash) { unlinkSync(temp); throw new Error('文件在写入提交前发生变化，拒绝覆盖。'); }
-    renameSync(temp, absolute); return { hash: hash(data), created };
+    const temp = `${absolute}.${process.pid}.${randomUUID()}.tmp`;
+    try {
+      writeFileSync(temp, data, { flag: 'wx' });
+      // A script stays executable.
+      if (!created) chmodSync(temp, statSync(absolute).mode);
+      const parent = path.dirname(absolute);
+      if (isReparse(lstatSync(parent)) || !inside(realpathSync.native(parent), root)) throw new Error('文件父目录在写入期间发生变化。');
+      if (!created && hash(readFileSync(absolute)) !== expectedHash) throw new Error(`文件在写入提交前发生变化，拒绝覆盖。${readAgain}`);
+      renameSync(temp, absolute);
+    } catch (error) {
+      // For example a file that another program holds open. The project must not keep the half-finished copy.
+      rmSync(temp, { force: true });
+      throw error;
+    }
+    return { hash: hash(data), created };
+  }
+
+  private changeAt(root: string, change: FileChange): FileChangeResult {
+    if (change.kind === 'write') return this.writeAt(root, change.path, change.text, change.expectedHash);
+    const absolute = resolveSafe(root, change.path);
+    const info = statSync(absolute);
+    if (!info.isFile()) throw new Error('这是文件夹。这个工具一次处理一个文件，请用 file_list 查看里面的文件。');
+    if (info.size > MAX_FILE_BYTES) throw new Error(`文件超过 ${MAX_FILE_BYTES / 1024 / 1024} MB，不能在这里处理。`);
+    const data = readFileSync(absolute);
+    if (hash(data) !== change.expectedHash) throw new Error(staleHash(change.expectedHash));
+    if (change.kind === 'edit') {
+      const { text, replaced } = editText(editableText(data), change.edits);
+      return { ...this.writeAt(root, change.path, text, change.expectedHash), replaced };
+    }
+    if (change.kind === 'delete') {
+      unlinkSync(absolute);
+      removeEmptyFolders(path.dirname(absolute), root);
+      return { deleted: true };
+    }
+    const target = resolveSafe(root, change.newPath, true);
+    if (target === absolute) throw new Error('newPath 与 path 是同一个文件，没有改名。');
+    // Changing only upper and lower case finds the file itself on Windows and macOS.
+    if (existsSync(target) && realpathSync.native(target) !== realpathSync.native(absolute)) throw new Error(`${change.newPath} 已经存在，拒绝覆盖。`);
+    const parent = path.dirname(target);
+    mkdirSync(parent, { recursive: true });
+    if (isReparse(lstatSync(parent)) || !inside(realpathSync.native(parent), root)) throw new Error('文件父目录在写入期间发生变化。');
+    renameSync(absolute, target);
+    removeEmptyFolders(path.dirname(absolute), root);
+    return { path: path.relative(root, realpathSync.native(target)).replaceAll('\\', '/'), hash: hash(data) };
   }
 }
 

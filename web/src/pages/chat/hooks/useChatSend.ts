@@ -85,6 +85,7 @@ export interface SendOptions {
   workspaceBusy: boolean;
   demoParam: boolean;
   defaultPreset?: string;
+  scripted?: boolean;
   teamConfiguration?: ChatTeamConfiguration | null;
   handoff: { current: string };
   startDemo(): Promise<void>;
@@ -132,7 +133,7 @@ export function buildCreateChatPayload(args: {
 }
 
 export function useChatSend(options: SendOptions) {
-  const { chat, fresh, ready, dispatch, workspace, teamConfiguration } = options;
+  const { chat, fresh, ready, dispatch, workspace, teamConfiguration, scripted } = options;
   const [input, setInput] = useState('');
   const [error, setError] = useState('');
   const [draftError, setDraftError] = useState('');
@@ -243,7 +244,7 @@ export function useChatSend(options: SendOptions) {
       return;
     }
     if (isFixedDemoId(chat?.id)) { setError('此会话是固定演示，请点击“重新演示”，或新建聊天处理其他需求。'); return; }
-    if (!costConfirmed) { setError('首次发送前，请明确确认本会话会消耗模型额度。'); return; }
+    if (!costConfirmed && !scripted) { setError('首次发送前，请明确确认本会话会消耗模型额度。'); return; }
     const mentionBot = detectMentionBot(text);
     const directBot = smartTarget === 'grokbot' || smartTarget === 'muse' ? smartTarget : mentionBot ?? undefined;
     const activeFabel = !directBot ? (override?.fabelOverride ?? fabelPreview) : null;

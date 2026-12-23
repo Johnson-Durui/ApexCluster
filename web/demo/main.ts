@@ -7,6 +7,7 @@
 import { installPill } from './chrome/pill';
 import { install as installChats } from './mock/chats';
 import { installNavigation } from './mock/navigation';
+import { install as installReceipts } from './mock/receipts';
 import { installTransport } from './mock/router';
 import { install as installRuns } from './mock/runs';
 import { install as installSystem } from './mock/system';
@@ -24,6 +25,7 @@ installTransport();
 step('demo pill', installPill);
 step('system mock', installSystem);
 step('v2 workbench mock', installV2Workbench);
+step('receipt mock', installReceipts);
 step('chat mock', installChats);
 step('run mock', installRuns);
 step('link and preview interceptor', installNavigation);
