@@ -7,6 +7,7 @@ import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
+import { setTimeout as delay } from 'node:timers/promises';
 import { MockAdapter } from '../src/adapters/mock.js';
 import type { ModelAdapter } from '../src/adapters/types.js';
 import { BotDeployManager } from '../src/chat/bots/index.js';
@@ -57,17 +58,31 @@ test('审查运行的状态写不进磁盘：不悄悄过去，也不结束服�
   assert.ok(told());
 });
 
+function chats(root: string, invoke: ChatDriver['invoke'] = async () => ({ text: '好了', exitConfirmed: true })) {
+  const store = new ChatStore(root), roles: ChatRole[] = ['claude', 'astra', 'sol', 'grok'];
+  const drivers = Object.fromEntries(roles.map(role => [role, { capability: { role, available: true, isolationVerified: true }, invoke } satisfies ChatDriver])) as Record<ChatRole, ChatDriver>;
+  const runtime = new ChatRuntime({ store, drivers, handoffMs: 5 });
+  return { store, runtime, ask: (title: string) => { const chat = runtime.create({ title }); runtime.send(chat.id, { text: title, clientMessageId: title }); return chat.id; } };
+}
+
+test('磁盘写满时：停止一个聊天、关闭工作台，都先让模型停下', async t => {
+  let running = 0;
+  const { store, runtime, ask } = chats(tempDir('stays-up-stop-'), ({ signal }) => new Promise(resolve => {
+    running++; signal.addEventListener('abort', () => { running--; resolve({ text: '', exitConfirmed: true, finishReason: 'cancelled' }); }, { once: true });
+  }));
+  const [first] = ['一', '二', '三'].map(ask);
+  while (running < 3) await delay(5);
+  const save = store.save.bind(store); store.save = diskFull;
+  t.after(() => { store.save = save; return runtime.shutdown(); }); // 没停下的模型会让测试进程一直等着
+  assert.throws(() => runtime.cancel(first!), /ENOSPC/);
+  assert.equal(running, 2);
+  await assert.rejects(runtime.shutdown(), /ENOSPC/);
+  assert.deepEqual([running, runtime.activeCount], [0, 0]);
+});
+
 test('聊天任务开始时状态存不下来：只停这个聊天并说明原因，重新启动后接着处理', async () => {
   const root = tempDir('stays-up-chat-');
-  const start = () => {
-    const store = new ChatStore(root);
-    const roles: ChatRole[] = ['claude', 'astra', 'sol', 'grok'];
-    const drivers = Object.fromEntries(roles.map(role => [role, { capability: { role, available: true, isolationVerified: true },
-      invoke: async () => ({ text: '好了', exitConfirmed: true }) } satisfies ChatDriver])) as Record<ChatRole, ChatDriver>;
-    return { store, runtime: new ChatRuntime({ store, drivers, handoffMs: 5 }) };
-  };
-  const { store, runtime } = start(); const save = store.save.bind(store);
-  const ask = (title: string) => { const chat = runtime.create({ title }); runtime.send(chat.id, { text: title, clientMessageId: title }); return chat.id; };
+  const { store, runtime, ask } = chats(root); const save = store.save.bind(store);
   const waiting = ask('等着'), stopped = ask('停掉');
   store.save = diskFull; // 消息已经收下，派发在下一个微任务里。
   await runtime.idle();
@@ -77,7 +92,7 @@ test('聊天任务开始时状态存不下来：只停这个聊天并说明原�
   const other = ask('别的聊天'); await runtime.idle();
   assert.equal(runtime.get(other).turns[0]!.status, 'completed');
 
-  const again = start().runtime; again.recover(); await again.idle();
+  const again = chats(root).runtime; again.recover(); await again.idle();
   assert.deepEqual([waiting, stopped].map(id => [again.get(id).blockedReason, again.get(id).turns[0]!.status]), [[undefined, 'completed'], [undefined, 'cancelled']]);
   assert.deepEqual(again.store.messages(waiting).items.map(item => item.text), ['等着', '好了']);
   await again.shutdown();
