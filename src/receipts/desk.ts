@@ -80,7 +80,7 @@ export class ReceiptDesk {
         if (problem) { job.problem = problem; try { if (existsSync(folder)) save(); } catch { /* the folder was removed meanwhile */ } }
         resolve();
       };
-      child.once('error', error => over(error.message));
+      child.on('error', error => over(error.message));
       child.once('exit', code => over([0, 1, 3, 130].includes(code ?? -1) ? undefined : said.trim() || `receipt: ${code}`));
     });
     this.running.set(workspace.id, { job, folder, child, ended });
@@ -117,7 +117,7 @@ export class ReceiptDesk {
 
   private async end({ child, ended }: Running): Promise<void> {
     // It ends the running check with its children, tidies up and writes "unfinished" on the paper. That takes a moment.
-    if (child.connected) child.send('stop');
+    if (child.connected) child.send('stop', () => undefined); // gone already: then there is nothing to stop
     const patience = setTimeout(() => {
       if (process.platform === 'win32') spawnSync('taskkill.exe', ['/PID', String(child.pid), '/T', '/F'], { windowsHide: true, timeout: 5_000 });
       else child.kill('SIGKILL');

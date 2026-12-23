@@ -549,7 +549,8 @@ export async function runCursorHostTools(input: DriverInput, isolation: CursorWr
     const abort = new AbortController(); const onAbort = () => abort.abort(); input.signal.addEventListener('abort', onAbort, { once: true }); if (input.signal.aborted) abort.abort();
     let r: RunProcessResult & { exitConfirmed: boolean };
     try { r = await roundRunner({ capabilities: isolation, prompt: `${GROK_HOST_JSON_HEAD}\n\n${input.systemPrompt}\n\n${input.prompt}\n${instructions}`, signal: abort.signal, timeoutMs: remaining, stdoutLogPath: path.join(input.directory, `cursor-${round}.stdout.jsonl`), stderrLogPath: path.join(input.directory, `cursor-${round}.stderr.log`), onStdoutLine: line => {
-      let e: any; try { e = JSON.parse(line); } catch { error = 'Cursor 输出不是 JSON'; abort.abort(); return; }
+      let e: any; try { e = JSON.parse(line); } catch { /* 下一行处理 */ }
+      if (!e || typeof e !== 'object') { error = 'Cursor 输出不是 JSON'; abort.abort(); return; }
       if (e.type === 'system' && e.subtype === 'init') { if (init || (e.model !== reportedModel && e.model !== CURSOR_GROK_PRESENTATION_ALIAS) || e.cwd !== '/workspace') error = 'Cursor 初始化型号或目录不匹配'; init = true; }
       if (e.type !== 'system' && cursorNativeToolEvent(e)) error = 'Cursor 隔离策略出现原生工具调用';
       if (e.type === 'result') { if (!init || result || e.is_error || e.subtype !== 'success' || typeof e.result !== 'string') error = 'Cursor 执行结果不合法'; else { result = true; text = e.result; } }
