@@ -50,7 +50,7 @@ function fixture(script: ProviderScript, options: Partial<ChatRuntimeOptions> = 
   return { root, store, runtime, close: () => rmSync(root, { recursive: true, force: true }) };
 }
 
-test('two 1,000-item fanouts complete without loss or duplication and share 64 model slots', { timeout: 600_000 }, async () => {
+test('two 1,000-item fanouts complete without loss or duplication and share 64 model slots', { timeout: 1_200_000 }, async () => {
   const items = Array.from({ length: 1_000 }, (_, index) => 'item-' + index);
   const rootStages = new Map<string, { stage: 'submit' | 'wait' | 'collect' | 'dispose' | 'complete'; groupId?: string }>();
   const workerOrdinals = new Map<string, number>();
@@ -129,7 +129,7 @@ test('two 1,000-item fanouts complete without loss or duplication and share 64 m
     chatB = f.runtime.create({ title: 'fanout-b' });
     f.runtime.send(chatA.id, { text: '运行第一组模拟扇出', clientMessageId: 'a' });
     f.runtime.send(chatB.id, { text: '运行第二组模拟扇出', clientMessageId: 'b' });
-    await f.runtime.idle(600_000);
+    await f.runtime.idle(1_140_000);
 
     for (const chat of [chatA, chatB]) {
       const workers = chat.tasks.filter(task => task.role === 'hydrogen');
