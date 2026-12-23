@@ -143,23 +143,26 @@ export function overridesFor(list: string): { settings: Array<[string, string]>;
   if (!effective) throw new GitError(TOO_OLD);
 
   const settings: Array<[string, string]> = [];
-  const filters = new Map<string, 'own' | 'off'>();
+  // 换过设置的过滤器；值为真的，换完什么都不运行了。
+  const filters = new Map<string, boolean>();
   for (const [key, value] of repository) {
-    const filter = /^filter\.(.+)\.(clean|smudge|process)$/s.exec(key);
-    if (filter && value !== own.get(key) && !LFS.test(value)) filters.set(filter[1]!, 'own');
+    const [, name, part] = /^filter\.(.+)\.(clean|smudge|process)$/s.exec(key) ?? [];
+    if (!name || !part || value === own.get(key) || LFS.test(value)) continue;
+    // 只换仓库写过的这一项：process 只要有值，哪怕是空的，git 就不再看 clean 和 smudge，用户自己的过滤器也会跟着停掉。
+    // 仓库写的正是 process、用户又没有时别无办法（设置只能覆盖，不能删除）：宁可不过滤，也不运行仓库的程序。
+    settings.push([key, own.get(key) ?? '']);
+    filters.set(name, filters.get(name) || !(own.get(key) || own.get(`filter.${name}.process`)));
   }
   // git-lfs 会运行仓库配置里的扩展程序，而扩展没有单独的开关。
-  if ([...repository.keys()].some(key => key.startsWith('lfs.extension.'))) filters.set('lfs', 'off');
-  for (const [name, use] of filters) {
-    // 设置只能覆盖，不能删除。process 被覆盖成空时 git 连 clean 和 smudge 也不再运行：宁可少过滤，也不运行仓库的程序。
-    for (const part of ['clean', 'smudge', 'process', 'required']) {
-      const key = `filter.${name}.${part}`;
-      settings.push([key, (use === 'own' ? own.get(key) : undefined) ?? (part === 'required' ? 'false' : '')]);
-    }
+  if ([...repository.keys()].some(key => key.startsWith('lfs.extension.'))) {
+    for (const part of ['clean', 'smudge', 'process']) settings.push([`filter.lfs.${part}`, '']);
+    filters.set('lfs', true);
   }
+  // 停掉的过滤器不能再是必需的，否则 git 直接报错。
+  for (const [name, off] of filters) settings.push([`filter.${name}.required`, (off ? undefined : own.get(`filter.${name}.required`)) ?? 'false']);
   const hooks = new Set([...own.keys(), ...repository.keys()].flatMap(key => /^hook\.(.+)\.(?:event|command)$/s.exec(key)?.[1] ?? []));
   for (const name of hooks) settings.push([`hook.${name}.enabled`, 'false']);
-  return { settings, skippedFilters: [...filters.keys()].sort() };
+  return { settings, skippedFilters: [...filters].flatMap(([name, off]) => off ? [name] : []).sort() };
 }
 
 function settle(command: GitCommand, result: { code: number | null; stdout: string; stderr: string }): GitCommand {
