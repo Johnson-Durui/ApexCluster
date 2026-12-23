@@ -100,6 +100,17 @@ async function body(req: IncomingMessage, maxBytes = 1_000_000): Promise<unknown
 }
 const number = (value: string | null, fallback: number, max = Number.MAX_SAFE_INTEGER) => { if (value === null) return fallback; if (!/^\d+$/.test(value)) throw new HttpError(400, '分页参数应为非负整数'); const n = Number(value); if (!Number.isSafeInteger(n) || n > max) throw new HttpError(400, '分页参数超出范围'); return n; };
 const idPattern = '[A-Za-z0-9_-]+';
+const chatSetupSchema = z.object({
+  title: z.string().trim().min(1).max(200).optional(),
+  workspaceId: z.string().max(100).optional(),
+  pipeline: pipelineCreateSchema.optional(),
+  team: chatTeamInputSchema.optional(),
+  autoScenePrompt: z.string().max(100_000).optional(),
+  autoSceneRoute: z.boolean().optional(),
+  fabelOrchestrate: z.boolean().optional(),
+  fabelPlan: fabelWorkflowPlanSchema.optional(),
+  directBot: botIdSchema.optional(),
+}).strict();
 export function createChatHttp(options: ChatHttpOptions) {
   const runtime = () => { if (!options.runtime) throw new HttpError(503, options.unavailableReason ?? '聊天运行层不可用'); return options.runtime; };
   const registry = () => { if (!options.registry) throw new HttpError(503, options.unavailableReason ?? '本地工作区不可用'); return options.registry; };
@@ -268,19 +279,7 @@ export function createChatHttp(options: ChatHttpOptions) {
     if (pathname === '/api/chats') {
       if (method === 'GET') { send(res, 200, runtime().list()); return true; }
       if (method === 'POST') {
-        const input = z.object({
-          title: z.string().trim().min(1).max(200).optional(),
-          workspaceId: z.string().max(100).optional(),
-          pipeline: pipelineCreateSchema.optional(),
-          team: chatTeamInputSchema.optional(),
-          autoScenePrompt: z.string().max(100_000).optional(),
-          autoSceneRoute: z.boolean().optional(),
-          fabelOrchestrate: z.boolean().optional(),
-          fabelPlan: fabelWorkflowPlanSchema.optional(),
-          directBot: botIdSchema.optional(),
-        }).strict().parse(await body(req));
-        send(res, 201, await runtime().createAsync(input));
-        return true;
+        send(res, 201, await runtime().createAsync(chatSetupSchema.parse(await body(req)))); return true;
       }
     }
     const pipelineGate = new RegExp(`^/api/chats/(${idPattern})/gates/(A|B)$`).exec(pathname);
@@ -289,10 +288,11 @@ export function createChatHttp(options: ChatHttpOptions) {
       const decision = pipelineGateActionSchema.parse(await body(req));
       send(res, 200, runtime().decidePipelineGate(pipelineGate[1]!, pipelineGate[2]! as PipelineGateId, decision)); return true;
     }
-    const chat = new RegExp(`^/api/chats/(${idPattern})(?:/(messages|answers|cancel|events|artifacts|attachments|trace)(?:/(${idPattern}))?)?$`).exec(pathname);
+    const chat = new RegExp(`^/api/chats/(${idPattern})(?:/(setup|messages|answers|cancel|events|artifacts|attachments|trace)(?:/(${idPattern}))?)?$`).exec(pathname);
     if (!chat) return false;
     const rt = runtime(); const id = chat[1]!; const action = chat[2]; rt.get(id);
     if (!action && method === 'GET') { const page = rt.store.messages(id); const record = rt.get(id); send(res, 200, { chat: record, messages: page.items, nextBefore: page.nextBefore, capabilities: rt.chatCapabilities(id), streams: rt.streams(id), recentEvents: rt.store.events(id, Math.max(0, record.seq - 500), 500).items }); return true; }
+    if (action === 'setup' && method === 'POST') { send(res, 200, rt.setUp(id, chatSetupSchema.parse(await body(req)))); return true; }
     if (action === 'messages' && method === 'GET') { send(res, 200, rt.store.messages(id, { before: url.searchParams.has('before') ? number(url.searchParams.get('before'), 0) : undefined, limit: number(url.searchParams.get('limit'), 50, 50) })); return true; }
     if (action === 'messages' && method === 'POST') {
       const input = z.object({

@@ -77,9 +77,14 @@ export interface FrozenApiRoster {
   context?: ContextSettings;
 }
 
+/** A seat whose model does not work on this computer, and the model that sits there instead. */
+export interface SeatChange { seatId: string; from: string; to: string }
+
 /** Bootstrap supplies verified drivers. Tests may inject an offline implementation of the same seam. */
 export interface ApiChatBinding {
   roster: Roster;
+  /** What fillSeats changed in the shipped roster. */
+  seatChanges?: SeatChange[];
   registry: ReadonlyMap<string, ModelSpec>;
   context?: ContextSettings;
   modelCheckStatus?(model: ModelSpec): 'verified' | 'not_listed' | 'error' | 'unchecked' | 'stale' | 'simulated';
