@@ -17,6 +17,7 @@ import { EventBus } from '../orchestrator/events.js';
 import { Orchestrator } from '../orchestrator/orchestrator.js';
 import { pruneUnusedReferenceArchives } from '../orchestrator/reference-store.js';
 import { RunStore } from '../orchestrator/store.js';
+import { startProblem } from './start-problem.js';
 import { createApp } from './app.js';
 import { bootstrapChats } from '../chat/bootstrap.js';
 import type { BotDeployManager } from '../chat/bots/index.js';
@@ -128,6 +129,8 @@ export function startWorkbench(): WorkbenchRuntime {
   const handler = createApp({ config, orchestrator, bus, token, chatHttp: chats.http, staticDir: path.join(process.cwd(), 'web', 'dist') });
   const server = createServer((req, res) => void handler(req, res));
   server.listen(config.port, config.host, () => {
+    // 之后的错误只关系到某一个新连接（例如打开的文件太多），不该结束服务。
+    server.on('error', (error) => console.warn('没能接受一个新连接：', error.message));
     // 取得监听端口后才恢复任务；重复启动失败时不得改动正在运行的任务状态。
     orchestrator.recover();
     chats.registry?.settleIntegrations();
@@ -143,8 +146,22 @@ export function startWorkbench(): WorkbenchRuntime {
   // 否则 Node 会把优雅关闭失败升级成未处理 Promise rejection。
   process.once('SIGINT', () => { void shutdown().catch(() => undefined); });
   process.once('SIGTERM', () => { void shutdown().catch(() => undefined); });
+  // 关掉终端窗口也算停止；不接这个信号，服务当场消失，它启动的模型却继续运行、继续花钱。
+  // 用 nohup 启动时输出不是终端，那时就是要它留下。
+  if (process.stdout.isTTY) process.once('SIGHUP', () => { void shutdown().catch(() => undefined); });
+  // 窗口或管道已经关上时写不出日志，不该打断停止的过程。
+  for (const stream of [process.stdout, process.stderr]) stream.on('error', () => undefined);
   return runtime;
 }
 
 const entryPath = process.argv[1] ? path.resolve(process.argv[1]) : null;
-if (entryPath === fileURLToPath(import.meta.url)) startWorkbench();
+if (entryPath === fileURLToPath(import.meta.url)) {
+  const refuse = async (error: unknown) => {
+    const text = await startProblem(error) ?? (error instanceof Error ? error.stack : String(error));
+    process.stderr.write(`\n${text}\n\n`, () => process.exit(1));
+  };
+  try {
+    const { server } = startWorkbench();
+    server.once('error', refuse).once('listening', () => server.off('error', refuse));
+  } catch (error) { void refuse(error); }
+}

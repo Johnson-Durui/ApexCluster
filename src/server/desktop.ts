@@ -5,6 +5,7 @@ import { loadConfig } from '../config.js';
 import type { Run } from '../core/types.js';
 import { HttpError } from '../orchestrator/errors.js';
 import { RunStore } from '../orchestrator/store.js';
+import { startProblem } from './start-problem.js';
 import { startWorkbench, stopWorkbench, type WorkbenchRuntime } from './main.js';
 
 export type DesktopReply =
@@ -142,7 +143,8 @@ export async function runDesktopHost(): Promise<void> {
     });
     host.ready();
   } catch (error) {
-    process.stdout.write(`${protocolLine({ type: 'error', message: error instanceof Error ? error.message : String(error) })}\n`);
+    const message = await startProblem(error) ?? (error instanceof Error ? error.message : String(error));
+    process.stdout.write(`${protocolLine({ type: 'error', message })}\n`);
     process.exitCode = 1;
     return;
   }
