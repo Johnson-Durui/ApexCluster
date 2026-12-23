@@ -63,6 +63,11 @@ test('the names of failed tests come first, whatever the runner', () => {
   assert.deepEqual(reasons(recorded('go-verbose')).lines, ['TestTwice', 'TestTwice/same_minute']);
   assert.deepEqual(reasons('step 1\nsrc/a.ts(3,1): error TS2322: Type\nstep 3\nstep 4').lines, ['src/a.ts(3,1): error TS2322: Type']);
   assert.deepEqual(reasons('one\ntwo\nthree\nfour').lines, ['two', 'three', 'four']);
+  // Two failed tests in one group are two, not three: "2 failed" and the names below it have to agree.
+  const grouped = ['▶ overlaps', '  ✔ same day (0.4ms)', '  ✖ back to back (0.9ms)', '  ✖ one inside the other (0.8ms)', '✖ overlaps (10.9ms)', 'ℹ tests 3', 'ℹ fail 2', '',
+    '✖ failing tests:', '', 'test at a.mjs:8:3', '✖ back to back (0.9ms)', '  AssertionError', '', 'test at a.mjs:12:3', '✖ one inside the other (0.8ms)', '  AssertionError'].join('\n');
+  assert.deepEqual(reasons(grouped), { lines: ['back to back', 'one inside the other'], more: 0 });
+  assert.deepEqual(reasons(`${grouped}\n\n> second\n${grouped.replaceAll('back to back', 'at midnight')}`, 9).lines, ['back to back', 'one inside the other', 'at midnight']);
 });
 
 const python = ['python3', 'python'].find(name => spawnSync(name, ['-c', 'import pytest'], { windowsHide: true }).status === 0);
