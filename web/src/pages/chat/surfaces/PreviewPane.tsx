@@ -1,17 +1,16 @@
-// Embedded Localhost Live Preview + Auto Port Discovery + Responsive Viewports
-// + "Design Note -> Claude Design / Muse" feedback capture loop.
+// The page that is being built, at the width of a computer, a tablet or a phone; and a line to say what should change.
 import { useCallback, useEffect, useState } from 'react';
 import { Icon } from '../../../components/ui';
-import { useI18n } from '../../../lib/i18n';
+import { useI18n, type Locale } from '../../../lib/i18n';
 import * as v2Api from '../../../lib/v2-api';
 import { dispatchInjectPrompt, dispatchSwitchSurface } from './types';
 
 export type PreviewViewport = 'desktop' | 'tablet' | 'mobile';
 
 const VIEWPORT_META: Record<PreviewViewport, { zh: string; en: string; dim: string }> = {
-  desktop: { zh: '桌面', en: 'Desktop', dim: '100%' },
+  desktop: { zh: '电脑', en: 'Computer', dim: '100%' },
   tablet: { zh: '平板', en: 'Tablet', dim: '768px' },
-  mobile: { zh: '手机', en: 'Mobile', dim: '390px' },
+  mobile: { zh: '手机', en: 'Phone', dim: '390px' },
 };
 
 /** Validates that a preview URL points strictly to a local loopback http/https origin. */
@@ -38,26 +37,12 @@ export function normalizeLocalPreviewUrl(raw: string): string | null {
   }
 }
 
-export function buildDesignNotePrompt(args: {
-  url: string;
-  viewport: PreviewViewport;
-  selector?: string;
-  note: string;
-  target: 'claudedesign' | 'muse';
-}): string {
-  const vpLabel = `${VIEWPORT_META[args.viewport].en} (${VIEWPORT_META[args.viewport].dim})`;
-  const lines = [
-    args.target === 'muse'
-      ? `@muse UI/UX Design Feedback from Live Preview:`
-      : `### UI / Visual Design Revision (Live Preview Feedback)`,
-    `- **Preview URL**: \`${args.url || 'localhost'}\``,
-    `- **Viewport**: ${vpLabel}`,
-    ...(args.selector?.trim() ? [`- **Target Area / Selector**: \`${args.selector.trim()}\``] : []),
-    `- **Design Note**: ${args.note.trim()}`,
-    '',
-    'Please refine the visual layout, spacing, typography, and component implementation to resolve this design note cleanly.',
-  ];
-  return lines.join('\n');
+export function buildDesignNotePrompt(args: { url: string; viewport: PreviewViewport; selector?: string; note: string }, locale: Locale = 'zh'): string {
+  const view = VIEWPORT_META[args.viewport], where = args.selector?.trim();
+  const width = view.dim === '100%' ? '' : locale === 'en' ? `, ${view.dim} wide` : `，宽 ${view.dim}`;
+  return (locale === 'en'
+    ? [`Change the page ${args.url || 'on localhost'} (seen on a ${view.en.toLowerCase()}${width}):`, '', args.note.trim(), ...(where ? [`Where: ${where}`] : []), '', 'Look at the result at this width before you say it is done.']
+    : [`改一下 ${args.url || '本机'} 这个网页（在${view.zh}上看${width}）：`, '', args.note.trim(), ...(where ? [`位置：${where}`] : []), '', '改完先按这个宽度看一遍，再说做完了。']).join('\n');
 }
 
 export interface PreviewPaneProps {
@@ -66,7 +51,7 @@ export interface PreviewPaneProps {
 }
 
 export function PreviewPane({ onPortsChange, disableLiveFetch = false }: PreviewPaneProps) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const [ports, setPorts] = useState<v2Api.WorkspacePortEntry[]>([]);
   const [loadingPorts, setLoadingPorts] = useState(false);
   const [urlInput, setUrlInput] = useState('');
@@ -75,10 +60,9 @@ export function PreviewPane({ onPortsChange, disableLiveFetch = false }: Preview
   const [viewport, setViewport] = useState<PreviewViewport>('desktop');
   const [reloadTick, setReloadTick] = useState(0);
 
-  // Design Note -> Claude Design / Muse state
+  // What should change, and where
   const [selector, setSelector] = useState('');
   const [designNote, setDesignNote] = useState('');
-  const [designTarget, setDesignTarget] = useState<'claudedesign' | 'muse'>('claudedesign');
   const [sentNotice, setSentNotice] = useState('');
 
   const scanPorts = useCallback(
@@ -117,9 +101,10 @@ export function PreviewPane({ onPortsChange, disableLiveFetch = false }: Preview
   }, [scanPorts]);
 
   function openUrl(raw: string) {
-    const normalized = normalizeLocalPreviewUrl(raw);
+    // An address from the list comes from our own server; one that was typed must be on this computer.
+    const normalized = ports.some(item => item.url === raw) ? raw : normalizeLocalPreviewUrl(raw);
     if (!normalized) {
-      setUrlError(t('仅允许预览本机地址（http://localhost 或 http://127.0.0.1）', 'Only loopback preview URLs (localhost / 127.0.0.1) are allowed'));
+      setUrlError(t('这里只能打开这台电脑上的网页，例如 localhost:5173。', 'Only pages on this computer can be opened here, for example localhost:5173.'));
       return;
     }
     setUrlError('');
@@ -130,31 +115,19 @@ export function PreviewPane({ onPortsChange, disableLiveFetch = false }: Preview
 
   function handleSendDesignNote() {
     if (!designNote.trim()) return;
-    const prompt = buildDesignNotePrompt({
-      url: activeUrl || urlInput || 'http://127.0.0.1',
-      viewport,
-      selector,
-      note: designNote,
-      target: designTarget,
-    });
     dispatchInjectPrompt({
-      text: prompt,
-      mode: designTarget === 'muse' ? 'chat' : 'route',
-      target: designTarget === 'muse' ? 'muse' : 'auto',
-      source: designTarget === 'muse' ? 'Design Note → @Muse' : 'Design Note → Claude Design',
+      text: buildDesignNotePrompt({ url: activeUrl || urlInput || 'http://127.0.0.1', viewport, selector, note: designNote }, locale),
+      mode: 'route',
+      source: t('看网页时写的', 'From the preview'),
     });
     setDesignNote('');
     setSelector('');
-    setSentNotice(
-      designTarget === 'muse'
-        ? t('已将设计反馈发送至 @Muse 输入框', 'Design note injected for @Muse')
-        : t('已将设计反馈注入 Claude Design 输入框', 'Design note injected for Claude Design'),
-    );
-    window.setTimeout(() => setSentNotice(''), 2400);
+    setSentNotice(t('写进输入框了，看一眼再发。', 'It is in the message box. Read it, then send.'));
+    window.setTimeout(() => setSentNotice(''), 4000);
   }
 
   return (
-    <div className="preview-pane" aria-label={t('实时预览浏览器', 'Live Localhost Preview')}>
+    <div className="preview-pane" aria-label={t('预览', 'Preview')}>
       {/* Main toolbar: URL input + viewport switcher + actions */}
       <div className="sf-toolbar">
         <form
@@ -169,14 +142,14 @@ export function PreviewPane({ onPortsChange, disableLiveFetch = false }: Preview
             value={urlInput}
             onChange={e => setUrlInput(e.target.value)}
             placeholder="http://127.0.0.1:5173"
-            aria-label={t('本地预览地址', 'Localhost preview URL')}
+            aria-label={t('这台电脑上的网址', 'Address on this computer')}
           />
           <button type="submit" className="sf-pill-btn">
             {t('打开', 'Go')}
           </button>
         </form>
 
-        <div className="sf-seg" role="group" aria-label={t('响应式视口', 'Responsive viewport')}>
+        <div className="sf-seg" role="group" aria-label={t('按多宽看', 'Width')}>
           {(['desktop', 'tablet', 'mobile'] as const).map(vp => (
             <button
               key={vp}
@@ -195,7 +168,7 @@ export function PreviewPane({ onPortsChange, disableLiveFetch = false }: Preview
           className="sf-pill-btn"
           onClick={() => setReloadTick(v => v + 1)}
           disabled={!activeUrl}
-          title={t('重新加载页面', 'Reload preview')}
+          title={t('重新加载', 'Reload')}
         >
           <Icon name="refresh" size={12} />
         </button>
@@ -207,7 +180,7 @@ export function PreviewPane({ onPortsChange, disableLiveFetch = false }: Preview
             rel="noopener noreferrer"
             className="sf-pill-btn"
             style={{ textDecoration: 'none' }}
-            title={t('在外部浏览器打开', 'Open in external browser')}
+            title={t('在浏览器里打开', 'Open in the browser')}
           >
             <Icon name="external" size={12} />
           </a>
@@ -216,14 +189,11 @@ export function PreviewPane({ onPortsChange, disableLiveFetch = false }: Preview
 
       {/* Live discovered localhost ports strip */}
       <div className="preview-ports-strip">
-        <span style={{ fontSize: 11, color: 'var(--ink-muted, var(--muted))', whiteSpace: 'nowrap' }}>
-          {t('本地端口：', 'Ports:')}
-        </span>
         {ports.length === 0 ? (
-          <span style={{ fontSize: 11.5, color: 'var(--ink-muted, var(--muted))' }}>
+          <span className="sf-hint">
             {loadingPorts
-              ? t('扫描本机监听端口…', 'Scanning listening ports…')
-              : t('暂未检测到开发服务器端口', 'No active dev ports detected')}
+              ? t('正在找这台电脑上运行着的网页…', 'Looking for pages that run on this computer…')
+              : t('没有找到运行着的网页。', 'No page is running.')}
           </span>
         ) : (
           ports.map(entry => (
@@ -231,7 +201,6 @@ export function PreviewPane({ onPortsChange, disableLiveFetch = false }: Preview
               key={`${entry.port}-${entry.label}`}
               type="button"
               className={`sf-pill-btn${activeUrl === entry.url ? ' is-primary' : ''}`}
-              style={{ height: 22, fontSize: 11 }}
               onClick={() => openUrl(entry.url)}
               title={`${entry.label} (${entry.url})`}
             >
@@ -244,12 +213,11 @@ export function PreviewPane({ onPortsChange, disableLiveFetch = false }: Preview
         <button
           type="button"
           className="sf-pill-btn"
-          style={{ height: 22, fontSize: 11 }}
           disabled={loadingPorts}
           onClick={() => void scanPorts()}
         >
           <Icon name="refresh" size={11} />
-          {t('扫描端口', 'Scan')}
+          {t('再找一次', 'Look again')}
         </button>
       </div>
 
@@ -266,18 +234,18 @@ export function PreviewPane({ onPortsChange, disableLiveFetch = false }: Preview
             <iframe
               key={`${activeUrl}-${reloadTick}`}
               src={activeUrl}
-              title={t('本地应用实时预览', 'Localhost Live Preview')}
+              title={t('正在做的网页', 'The page in progress')}
               sandbox="allow-scripts allow-same-origin allow-forms allow-popups"
             />
           </div>
         ) : (
           <div className="sf-empty">
             <Icon name="monitor" size={28} />
-            <h3>{t('嵌入式本地实时预览', 'Embedded Localhost Preview')}</h3>
+            <h3>{t('看看网页做成什么样', 'See the page')}</h3>
             <p>
               {t(
-                '输入 http://localhost:端口 或点击上方自动发现的 Dev Server 端口，即可在桌面/平板/手机视口下实时验收页面并直接向 Claude Design / Muse 发送视觉修改意见。',
-                'Enter a localhost URL or click any auto-discovered dev server port above to inspect Desktop/Tablet/Mobile viewports and send visual feedback straight to Claude Design or Muse.',
+                '在“命令”里把网页运行起来，再在这里打开。看到要改的地方，直接写在下面。',
+                'Start the page under "Commands", then open it here. Write below what should change.',
               )}
             </p>
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', justifyContent: 'center' }}>
@@ -287,7 +255,7 @@ export function PreviewPane({ onPortsChange, disableLiveFetch = false }: Preview
                 onClick={() => dispatchSwitchSurface('terminal')}
               >
                 <Icon name="terminal" size={12} />
-                {t('在终端启动 Dev Server', 'Launch Dev Server in Terminal')}
+                {t('去运行', 'Start it')}
               </button>
               <button type="button" className="sf-pill-btn" onClick={() => openUrl('http://127.0.0.1:5173')}>
                 http://127.0.0.1:5173
@@ -297,7 +265,7 @@ export function PreviewPane({ onPortsChange, disableLiveFetch = false }: Preview
         )}
       </div>
 
-      {/* Design Note -> Claude Design / Muse quick feedback bar */}
+      {/* What should change */}
       <form
         className="preview-design-bar"
         onSubmit={e => {
@@ -305,57 +273,28 @@ export function PreviewPane({ onPortsChange, disableLiveFetch = false }: Preview
           handleSendDesignNote();
         }}
       >
-        <div className="preview-design-row" style={{ justifyContent: 'space-between' }}>
-          <strong style={{ fontSize: 12 }}>
-            {t('Design Mode 视觉反馈', 'Design Note Capture')}
-            <span className="mono" style={{ marginLeft: 8, fontWeight: 400, color: 'var(--ink-muted, var(--muted))' }}>
-              {VIEWPORT_META[viewport].dim}
-            </span>
-          </strong>
-          {sentNotice ? (
-            <span style={{ fontSize: 11.5, color: 'var(--git-add, var(--ok))' }}>{sentNotice}</span>
-          ) : null}
-          <div className="sf-seg" role="group" aria-label={t('设计反馈目标', 'Design note target')}>
-            <button
-              type="button"
-              aria-pressed={designTarget === 'claudedesign'}
-              onClick={() => setDesignTarget('claudedesign')}
-            >
-              Claude Design
-            </button>
-            <button
-              type="button"
-              aria-pressed={designTarget === 'muse'}
-              onClick={() => setDesignTarget('muse')}
-            >
-              @Muse
-            </button>
-          </div>
-        </div>
         <div className="preview-design-row">
-          <input
-            type="text"
-            className="preview-selector-input"
-            value={selector}
-            onChange={e => setSelector(e.target.value)}
-            placeholder={t('区域/选择器 (可选)', 'Selector / Area (opt.)')}
-            aria-label={t('元素选择器或区域', 'Element selector or area')}
-          />
           <input
             type="text"
             className="preview-note-input"
             value={designNote}
             onChange={e => setDesignNote(e.target.value)}
             placeholder={t(
-              '描述视觉调整意见，如：Hero 间距太紧、对比度增强、移动端按钮换行…',
-              'Describe visual tweaks (spacing, contrast, typography, responsive layout)…',
+              '哪里要改？例如：按钮在手机上换行了',
+              'What should change? For example: the button wraps on a phone',
             )}
-            aria-label={t('视觉设计修改意见', 'Visual design feedback note')}
+            aria-label={t('哪里要改', 'What should change')}
           />
-          <button type="submit" className="sf-pill-btn is-primary" disabled={!designNote.trim()}>
-            <Icon name="arrow-up" size={12} />
-            {t('发送到输入框', 'Send Design Note')}
-          </button>
+          <input
+            type="text"
+            className="preview-selector-input"
+            value={selector}
+            onChange={e => setSelector(e.target.value)}
+            placeholder={t('哪一块（可不填）', 'Which part (optional)')}
+            aria-label={t('页面上的哪一块', 'Which part of the page')}
+          />
+          <button type="submit" className="sf-pill-btn is-primary" disabled={!designNote.trim()}>{t('写进输入框', 'Put it in the message')}</button>
+          {sentNotice ? <span className="sf-hint" role="status">{sentNotice}</span> : null}
         </div>
       </form>
     </div>
