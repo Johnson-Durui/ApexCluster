@@ -157,6 +157,14 @@ export default function Sidebar({ route }: { route: string }) {
     return () => controller.abort();
   }, [route, revision, t]);
 
+  // The last event of a turn arrives a moment before the server has closed the turn. Look again while something is
+  // running, so that a finished chat does not stay "Running" in the list.
+  useEffect(() => {
+    if (!chats.some(chat => chat.status === 'running' || chat.status === 'queued')) return;
+    const timer = window.setTimeout(() => { chatApi.list().then(setChats).catch(() => undefined); }, 4_000);
+    return () => window.clearTimeout(timer);
+  }, [chats]);
+
   const counts = useMemo(() => waitingCounts(chats, runs), [chats, runs]);
   const firstWaitingChat = useMemo(() => chats.find(c => c.status === 'waiting_user'), [chats]);
   const retry = () => setRevision(value => value + 1);

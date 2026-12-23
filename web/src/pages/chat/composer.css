@@ -143,7 +143,7 @@
 .compose-toolbar .popover-panel[data-placement=up]{bottom:calc(100% + 10px)}
 
 /* who works on it */
-.who-key{color:var(--muted)}
+.who-key{flex:none;color:var(--muted)}
 .who-pill.is-wrong b{color:var(--err)}
 .popover-panel.who-pop{width:min(400px,calc(100vw - 32px));max-height:min(72vh,620px)}
 .who{display:grid;gap:4px}
