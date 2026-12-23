@@ -1,6 +1,6 @@
-import { existsSync, lstatSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { lstatSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
-import { gitText, openRepository, runGit } from '../adapters/git.js';
+import { gitText, openRepository, runGit, type GitRepository } from '../adapters/git.js';
 import { locatePlain, sensitivePath } from './private-paths.js';
 import type { WorkspaceRegistry } from './workspace.js';
 
@@ -69,6 +69,8 @@ const SKIP_DIRS = new Set(['.git', 'node_modules', 'dist', 'build', '.cache', '_
 const MAX_READ_BYTES = 128 * 1024;
 const MAX_DIFF_LINES_PER_FILE = 1_500;
 const MAX_DIFF_FILES = 60;
+/** 改名总是成对列出，路径总是从仓库最上层算起，不管用户或仓库怎样设置。 */
+const PAIRS = ['--find-renames', '-l1000', '--no-relative'];
 
 const LANG_BY_EXT: Record<string, string> = {
   ts: 'typescript', tsx: 'tsx', js: 'javascript', jsx: 'jsx', mjs: 'javascript', cjs: 'javascript',
@@ -88,9 +90,10 @@ function isSensitiveRelPath(relPath: string): boolean {
   return sensitivePath(relPath.replaceAll('\\', '/').split('/'));
 }
 
-function isInsideRoot(candidate: string, root: string): boolean {
-  const rel = path.relative(root, candidate);
-  return rel === '' || (!path.isAbsolute(rel) && rel !== '..' && !rel.startsWith(`..${path.sep}`));
+/** git 的路径从仓库最上层算起，这里换成从工作区算起；在工作区之外或属于私密名单时返回空。 */
+function shownPath(git: GitRepository, name: string): string {
+  const relative = name.startsWith(git.prefix) ? name.slice(git.prefix.length) : '';
+  return isSensitiveRelPath(relative) ? '' : relative;
 }
 
 /** 仓库可以带着自己的过滤程序（例如清理笔记本输出）；工作台不运行它们，差异里因此会多出内容。 */
@@ -98,14 +101,15 @@ export function filterNotice(skipped: readonly string[]): string[] {
   return skipped.length ? [`这个仓库的设置要求用它自己指定的程序处理部分文件（${skipped.join('、')}）。工作台没有运行这些程序，相关文件可能显示为已修改。信任它们时，请把同样的设置写进你自己的全局 git 配置。`] : [];
 }
 
+/** 读 --numstat -z：每条是“增、删、路径”；改过名的路径为空，后面另跟旧名和新名。 */
 function parseNumstat(output: string): Map<string, { added: number; deleted: number }> {
   const stats = new Map<string, { added: number; deleted: number }>();
-  for (const line of output.split(/\r?\n/)) {
-    const parts = line.split('\t');
-    if (parts.length < 3) continue;
-    const added = parts[0] === '-' ? 0 : Number(parts[0]) || 0;
-    const deleted = parts[1] === '-' ? 0 : Number(parts[1]) || 0;
-    const file = parts.slice(2).join('\t').trim();
+  const fields = output.split('\0');
+  for (let i = 0; i < fields.length - 1; i++) {
+    const [plus, minus, ...name] = fields[i]!.split('\t');
+    const added = Number(plus) || 0;
+    const deleted = Number(minus) || 0;
+    const file = name.join('\t') || fields[i += 2]!;
     const prev = stats.get(file);
     stats.set(file, { added: (prev?.added ?? 0) + added, deleted: (prev?.deleted ?? 0) + deleted });
   }
@@ -128,17 +132,17 @@ export async function getGitStatus(registry: WorkspaceRegistry, workspaceId: str
   if (!git) {
     return { isGitRepo: false, branch: '', ahead: 0, behind: 0, totalAdded: 0, totalDeleted: 0, files: [] };
   }
-  const statusOut = await gitText(git, ['status', '--porcelain=v1', '-b', '-uall'], { cwd: ws.path });
-  const unstagedNum = parseNumstat(await gitText(git, ['diff', '--numstat'], { cwd: ws.path }));
-  const stagedNum = parseNumstat(await gitText(git, ['diff', '--cached', '--numstat'], { cwd: ws.path }));
+  const entries = (await gitText(git, ['status', '--porcelain=v1', '-z', '-b', '-uall', '--find-renames'], { cwd: ws.path })).split('\0');
+  const unstagedNum = parseNumstat(await gitText(git, ['diff', '--numstat', '-z', ...PAIRS], { cwd: ws.path }));
+  const stagedNum = parseNumstat(await gitText(git, ['diff', '--cached', '--numstat', '-z', ...PAIRS], { cwd: ws.path }));
 
   let branch = 'HEAD';
   let ahead = 0;
   let behind = 0;
   const files: GitStatusFile[] = [];
 
-  for (const line of statusOut.replaceAll('\r\n', '\n').split('\n')) {
-    if (!line) continue;
+  for (let i = 0; i < entries.length - 1; i++) {
+    const line = entries[i]!;
     if (line.startsWith('## ')) {
       const head = line.slice(3);
       const branchPart = head.split('...')[0] ?? head;
@@ -149,20 +153,19 @@ export async function getGitStatus(registry: WorkspaceRegistry, workspaceId: str
       if (behindMatch) behind = Number(behindMatch[1]);
       continue;
     }
-    if (line.length < 4) continue;
     const x = line[0]!;
     const y = line[1]!;
-    let filePath = line.slice(3).trim();
-    if (filePath.includes(' -> ')) filePath = filePath.split(' -> ').at(-1)!.trim();
-    if (filePath.startsWith('"') && filePath.endsWith('"')) filePath = filePath.slice(1, -1);
-    if (isSensitiveRelPath(filePath)) continue;
+    const name = line.slice(3);
+    const oldName = /[RC]/.test(x + y) ? entries[++i]! : name;
+    const filePath = shownPath(git, name);
+    if (!filePath || !shownPath(git, oldName)) continue;
     const { status, staged } = mapStatusCode(x, y);
-    let added = (unstagedNum.get(filePath)?.added ?? 0) + (stagedNum.get(filePath)?.added ?? 0);
-    const deleted = (unstagedNum.get(filePath)?.deleted ?? 0) + (stagedNum.get(filePath)?.deleted ?? 0);
+    let added = (unstagedNum.get(name)?.added ?? 0) + (stagedNum.get(name)?.added ?? 0);
+    const deleted = (unstagedNum.get(name)?.deleted ?? 0) + (stagedNum.get(name)?.deleted ?? 0);
     if (status === '?' && added === 0) {
       try {
-        const full = path.resolve(ws.path, filePath);
-        if (isInsideRoot(full, ws.path) && existsSync(full) && statSync(full).isFile() && statSync(full).size <= MAX_READ_BYTES) {
+        const full = locatePlain(ws.path, filePath);
+        if (statSync(full).isFile() && statSync(full).size <= MAX_READ_BYTES) {
           const buf = readFileSync(full);
           if (!buf.includes(0)) added = buf.toString('utf8').split(/\r?\n/).length;
         }
@@ -178,16 +181,50 @@ export async function getGitStatus(registry: WorkspaceRegistry, workspaceId: str
   return { isGitRepo: true, branch, ahead, behind, totalAdded, totalDeleted, files, ...(notices.length ? { notices } : {}) };
 }
 
-function parseUnifiedDiff(raw: string): DiffFile[] {
+/** 补丁头部里的名字：含有引号、反斜杠或控制字符时，git 会加上引号并转义。 */
+function quoted(name: string): string {
+  const escaped = name.replace(/["\\\u0000-\u001f\u007f]/g, (char) => {
+    const letter = 'abtnvfr'['\x07\b\t\n\v\f\r'.indexOf(char)] ?? (/["\\]/.test(char) ? char : char.charCodeAt(0).toString(8).padStart(3, '0'));
+    return `\\${letter}`;
+  });
+  return escaped === name ? name : `"${escaped}"`;
+}
+
+/**
+ * 同一次 git diff 给出清单和补丁。能显示哪些文件只看清单：那里的名字（-z）是原样的，改名的两边都在。
+ * 补丁里的一段对不上清单中允许显示的文件，就不显示。
+ */
+async function readDiff(git: GitRepository, cwd: string, against: readonly string[], filter = ''): Promise<DiffFile[]> {
+  const raw = await gitText(git, ['-c', 'core.quotePath=false', 'diff', ...against, '--raw', '-z', '--patch', '--unified=3', '--no-color', '--src-prefix=a/', '--dst-prefix=b/', ...PAIRS], { cwd });
+  const shown = new Map<string, Pick<DiffFile, 'path' | 'oldPath' | 'status'>>();
+  const hidden = new Set<string>();
+  let at = 0;
+  const field = () => {
+    const from = at, end = raw.indexOf('\0', at);
+    at = end < 0 ? raw.length : end + 1;
+    return raw.slice(from, end < 0 ? undefined : end);
+  };
+  while (raw[at] === ':') {
+    const letter = field().split(' ').at(-1)![0] ?? 'M';
+    const oldName = field();
+    const name = /[RC]/.test(letter) ? field() : oldName;
+    const filePath = shownPath(git, name);
+    const oldPath = shownPath(git, oldName);
+    const header = `${quoted(`a/${oldName}`)} ${quoted(`b/${name}`)}`;
+    if (!filePath || !oldPath) hidden.add(header);
+    else if (`${filePath}/`.startsWith(filter && `${filter}/`)) {
+      shown.set(header, { path: filePath, ...(oldPath !== filePath ? { oldPath } : {}), status: 'ADR'.includes(letter) ? letter : 'M' });
+    }
+  }
+  // 名字里有 “ b/” 时，两次改名的头部可能一样；分不清是哪一个，就都不显示。
+  for (const header of hidden) shown.delete(header);
+
   const files: DiffFile[] = [];
-  const chunks = raw.replaceAll('\r\n', '\n').split(/^diff --git /m).filter((c) => c.trim().length > 0);
-  for (const chunk of chunks) {
+  for (const chunk of raw.slice(at + 1).replaceAll('\r\n', '\n').split(/(?:^|\n)diff --git /).slice(1)) {
     if (files.length >= MAX_DIFF_FILES) break;
     const lines = chunk.split('\n');
-    const headerMatch = /^a\/(.+?)\s+b\/(.+)$/.exec(lines[0] ?? '');
-    let oldPath = headerMatch?.[1];
-    let filePath = headerMatch?.[2] ?? '';
-    let status = 'M';
+    const file = shown.get(lines[0]!);
+    if (!file) continue;
     const hunks: DiffHunk[] = [];
     let currentHunk: DiffHunk | null = null;
     let oldLine = 0;
@@ -198,14 +235,6 @@ function parseUnifiedDiff(raw: string): DiffFile[] {
 
     for (let i = 1; i < lines.length; i++) {
       const line = lines[i]!;
-      if (line.startsWith('new file mode')) { status = 'A'; continue; }
-      if (line.startsWith('deleted file mode')) { status = 'D'; continue; }
-      if (line.startsWith('rename from ')) { status = 'R'; oldPath = line.slice('rename from '.length); continue; }
-      if (line.startsWith('rename to ')) { filePath = line.slice('rename to '.length); continue; }
-      if (line.startsWith('+++ b/')) { filePath = line.slice('+++ b/'.length); continue; }
-      if (line.startsWith('--- a/')) { oldPath = line.slice('--- a/'.length); continue; }
-      if (line.startsWith('--- ') || line.startsWith('+++ ') || line.startsWith('index ') || line.startsWith('similarity ') || line.startsWith('Binary files')) continue;
-
       const hunkMatch = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@(.*)$/.exec(line);
       if (hunkMatch) {
         oldLine = Number(hunkMatch[1]);
@@ -229,26 +258,17 @@ function parseUnifiedDiff(raw: string): DiffFile[] {
       }
     }
 
-    if (!filePath || isSensitiveRelPath(filePath)) continue;
-    files.push({
-      path: filePath,
-      ...(oldPath && oldPath !== filePath ? { oldPath } : {}),
-      status,
-      added,
-      deleted,
-      language: languageForPath(filePath),
-      hunks,
-    });
+    files.push({ ...file, added, deleted, language: languageForPath(file.path), hunks });
   }
   return files;
 }
 
 function synthesizeUntrackedDiff(root: string, relPath: string): DiffFile | null {
-  if (isSensitiveRelPath(relPath)) return null;
-  const full = path.resolve(root, relPath);
-  if (!isInsideRoot(full, root) || !existsSync(full)) return null;
+  let full;
+  // 别名、私密文件，和经过文件夹链接才到得了的文件：都不读。
+  try { full = locatePlain(root, relPath); } catch { return null; }
   const info = lstatSync(full);
-  if (!info.isFile() || info.isSymbolicLink() || info.size > MAX_READ_BYTES) return null;
+  if (!info.isFile() || info.size > MAX_READ_BYTES) return null;
   const buf = readFileSync(full);
   if (buf.includes(0)) return null;
   const rawLines = buf.toString('utf8').replaceAll('\r\n', '\n').split('\n').slice(0, MAX_DIFF_LINES_PER_FILE);
@@ -272,22 +292,18 @@ export async function getGitDiff(registry: WorkspaceRegistry, workspaceId: strin
   const git = await openRepository(ws.path);
   if (!git) return { files: [] };
 
-  const cleanFilter = filterPath?.trim().replaceAll('\\', '/').replace(/^\.\//, '');
+  const cleanFilter = filterPath?.trim().replaceAll('\\', '/').replace(/^\.\//, '').replace(/\/+$/, '');
   if (cleanFilter && (path.isAbsolute(cleanFilter) || cleanFilter.includes('..') || isSensitiveRelPath(cleanFilter))) {
     throw new Error('Diff 文件路径不合法或受保护');
   }
 
   const hasHead = (await runGit(git, ['rev-parse', '--verify', '--quiet', 'HEAD'], { cwd: ws.path, ok: [0, 1] })).code === 0;
-  const baseArgs = hasHead
-    ? ['diff', 'HEAD', '--unified=3', '--no-color']
-    : ['diff', '--unified=3', '--no-color'];
-  const args = cleanFilter ? [...baseArgs, '--', cleanFilter] : baseArgs;
-  const files = parseUnifiedDiff(await gitText(git, args, { cwd: ws.path }));
+  // 过滤在读完之后进行：只让 git 看新名字，它就不知道这个文件是从哪里改名来的。
+  const files = await readDiff(git, ws.path, hasHead ? ['HEAD'] : [], cleanFilter);
 
   if (!hasHead) {
-    const stagedArgs = cleanFilter ? ['diff', '--cached', '--unified=3', '--no-color', '--', cleanFilter] : ['diff', '--cached', '--unified=3', '--no-color'];
     const seen = new Set(files.map((f) => f.path));
-    for (const f of parseUnifiedDiff(await gitText(git, stagedArgs, { cwd: ws.path }))) {
+    for (const f of await readDiff(git, ws.path, ['--cached'], cleanFilter)) {
       if (!seen.has(f.path)) { files.push(f); seen.add(f.path); }
     }
   }
@@ -296,7 +312,7 @@ export async function getGitDiff(registry: WorkspaceRegistry, workspaceId: strin
   const status = await getGitStatus(registry, workspaceId);
   for (const item of status.files) {
     if (item.status !== '?') continue;
-    if (cleanFilter && item.path !== cleanFilter) continue;
+    if (cleanFilter && !`${item.path}/`.startsWith(`${cleanFilter}/`)) continue;
     if (seenPaths.has(item.path) || files.length >= MAX_DIFF_FILES) continue;
     const synth = synthesizeUntrackedDiff(ws.path, item.path);
     if (synth) { files.push(synth); seenPaths.add(item.path); }

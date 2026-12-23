@@ -121,7 +121,10 @@ function Read-BotPid {
   if (-not (Test-Path -LiteralPath $pidFile -PathType Leaf)) { return $null }
   $text = (Get-Content -Raw -Encoding UTF8 -LiteralPath $pidFile).Trim()
   $parsed = 0
-  if ([int]::TryParse($text, [ref]$parsed) -and $parsed -gt 0) { return $parsed }
+  if (-not [int]::TryParse($text, [ref]$parsed) -or $parsed -le 0) { return $null }
+  # Windows hands the number of an ended process to another one. This bot is only the process that runs this bot's script.
+  $proc = Get-CimInstance Win32_Process -Filter "ProcessId = $parsed" -ErrorAction SilentlyContinue
+  if ($proc -and ([string]$proc.CommandLine).Replace('/', '\').IndexOf($BotMeta[$BotId].Script, [StringComparison]::OrdinalIgnoreCase) -ge 0) { return $parsed }
   return $null
 }
 
@@ -129,12 +132,7 @@ function Stop-LocalBot {
   param([string]$BotId)
   $pidFile = Get-PidFilePath -BotId $BotId
   $botPid = Read-BotPid -BotId $BotId
-  if ($botPid) {
-    $proc = Get-Process -Id $botPid -ErrorAction SilentlyContinue
-    if ($proc) {
-      Stop-Process -Id $botPid -Force -ErrorAction SilentlyContinue
-    }
-  }
+  if ($botPid) { Stop-Process -Id $botPid -Force -ErrorAction SilentlyContinue }
   if (Test-Path -LiteralPath $pidFile -PathType Leaf) {
     Remove-Item -LiteralPath $pidFile -Force -ErrorAction SilentlyContinue
   }
@@ -159,7 +157,7 @@ function Start-LocalBot {
 
   $proc = Start-Process `
     -FilePath $nodeCmd.Source `
-    -ArgumentList @($scriptPath) `
+    -ArgumentList @("`"$scriptPath`"") `
     -WorkingDirectory $ProjectRoot `
     -WindowStyle Hidden `
     -RedirectStandardOutput $outLog `
@@ -212,24 +210,23 @@ foreach ($bot in $SelectedBots) {
         & $DockerCli compose -f $ComposeFile --profile $bot stop $bot
         if ($LASTEXITCODE -ne 0) { throw "docker compose stop failed for $bot (exit $LASTEXITCODE)" }
       }
-      $Results += [pscustomobject]@{ bot = $bot; mode = 'stopped'; endpoint = "http://127.0.0.1:$port"; healthy = $false }
+      $health = Probe-BotHealth -Port $port
+      $left = [bool]($health -and $health.ok -eq $true -and $health.bot -eq $bot)
+      if ($left) { [Console]::Error.WriteLine("$bot still answers on 127.0.0.1:$port. This folder has no record of starting it, so it was left running.") }
+      $Results += [pscustomobject]@{ bot = $bot; mode = $(if ($left) { 'external' } else { 'stopped' }); endpoint = "http://127.0.0.1:$port"; healthy = $left }
     }
     'status' {
       $health = Probe-BotHealth -Port $port
       $botPid = Read-BotPid -BotId $bot
-      $pidAlive = $false
-      if ($botPid) {
-        $pidAlive = [bool](Get-Process -Id $botPid -ErrorAction SilentlyContinue)
-      }
       $detectedMode = if ($health -and $health.ok -eq $true) {
-        if ($pidAlive) { 'local' } elseif ($UseDocker) { 'docker' } else { 'external' }
+        if ($botPid) { 'local' } elseif ($UseDocker) { 'docker' } else { 'external' }
       } else {
         'stopped'
       }
       $Results += [pscustomobject]@{
         bot = $bot
         mode = $detectedMode
-        pid = if ($pidAlive) { $botPid } else { $null }
+        pid = $botPid
         endpoint = "http://127.0.0.1:$port"
         healthy = [bool]($health -and $health.ok -eq $true -and $health.bot -eq $bot)
         health = $health

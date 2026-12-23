@@ -381,3 +381,26 @@ test('写坏的请求地址得到 400/404，不是内部错误，也不影响下
     server.close();
   }
 });
+
+test('页面自带的主题脚本按内容放行：页面怎么改都不会过期，别的内联脚本仍然不许运行', async () => {
+  const { h, port, server } = await start();
+  try {
+    const web = path.join(h.dir, 'no-web');
+    mkdirSync(web, { recursive: true });
+    const scripts = async (html: string) => {
+      writeFileSync(path.join(web, 'index.html'), html);
+      const policy = String((await req(port, 'GET', '/')).headers['content-security-policy']);
+      return policy.split('; ').find(part => part.startsWith('script-src '))!.split(' ').slice(1);
+    };
+    const hash = (code: string) => `'sha256-${createHash('sha256').update(code).digest('base64')}'`;
+    const page = readFileSync(new URL('../web/index.html', import.meta.url), 'utf8').replaceAll('\r\n', '\n');
+    const theme = /<script>([^]*?)<\/script>/.exec(page)![1]!;
+    assert.match(theme, /dataset\.theme/);
+    assert.deepEqual(await scripts(page), ["'self'", hash(theme)]);
+    assert.deepEqual(await scripts(page.replaceAll('\n', '\r\n')), ["'self'", hash(theme)], '浏览器先把换行统一成 LF 再计算');
+    assert.deepEqual(await scripts('<script type="module" src="/a.js"></script><script>go()</script>'), ["'self'", hash('go()')]);
+    assert.deepEqual(await scripts('<!doctype html><title>x</title>'), ["'self'"]);
+  } finally {
+    server.close();
+  }
+});

@@ -6,6 +6,7 @@
  * - 所有修改类请求必须携带启动时生成的随机令牌（x-workbench-token），跨站页面读不到它；
  * - 不设置任何 CORS 头。
  */
+import { createHash } from 'node:crypto';
 import type { IncomingMessage } from 'node:http';
 
 export function allowedHosts(port: number): string[] {
@@ -55,5 +56,15 @@ export const SECURITY_HEADERS: Record<string, string> = {
   'Cross-Origin-Opener-Policy': 'same-origin',
   'Cross-Origin-Resource-Policy': 'same-origin',
 };
+
+/**
+ * 页面里自带的小段脚本（页面画出来以前先定好主题，免得闪一下）按内容放行。
+ * 哈希取自这次送出的页面本身，页面怎么改都不会过期。浏览器先把换行统一成 LF 再计算，这里照做。
+ */
+export function pagePolicy(html: string): string {
+  const inline = [...html.replace(/\r\n?/g, '\n').matchAll(/<script(?![^>]*\ssrc\s*=)[^>]*>([\s\S]*?)<\/script\s*>/gi)]
+    .map(([, code = '']) => `'sha256-${createHash('sha256').update(code).digest('base64')}'`);
+  return HTML_CSP.replace("script-src 'self'", ["script-src 'self'", ...inline].join(' '));
+}
 
 export const HTML_CSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; font-src 'self' data:; frame-src 'self' http://127.0.0.1:* http://localhost:*; frame-ancestors 'none'; base-uri 'none'";

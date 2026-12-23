@@ -2,7 +2,7 @@
 // made with an index and an object store of our own. The repository is only read.
 import { appendFileSync, copyFileSync, existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { git, lines, list, Problem } from './git.mjs';
+import { git, idleFilters, lines, list, Problem } from './git.mjs';
 
 /** Open the repository around a folder: where it is, where it keeps its index and objects, what it stands on. */
 export function open(folder) {
@@ -60,14 +60,22 @@ export function snapshot(repo, work, maxFile) {
   if (existsSync(repo.index)) copyFileSync(repo.index, at.index);
   distrust(at.index);
   // Tags: ? untracked, C changed, a small letter when someone told git not to look at a file ("assume unchanged").
-  const entries = list(git(['ls-files', '-z', '-v', '--cached', '--modified', '--others', '--exclude-standard'], at)).map(line => ({ tag: line[0], file: line.slice(2) }));
+  const entries = list(git(['ls-files', '-z', '-v', '--stage', '--cached', '--modified', '--others', '--exclude-standard'], at)).map(line => {
+    const [, tag, mode, file] = line[0] === '?' ? [, '?', '', line.slice(2)] : /^(.) (\d+) \w+ \d\t([\s\S]+)$/.exec(line);
+    return { tag, file, module: mode === '160000' };
+  });
   const hidden = entries.filter(({ tag }) => /[a-z]/.test(tag)).map(({ file }) => file);
   if (hidden.length) git(['update-index', '-z', '--no-assume-unchanged', '--stdin'], { ...at, input: `${hidden.join('\0')}\0` });
   const large = entries.filter(({ tag, file }) => /[?Ca-z]/.test(tag) && (lstatSync(path.join(repo.top, file), { throwIfNoEntry: false })?.size ?? 0) > maxFile);
   if (large.length) throw new Problem('large-file', [...new Set(large.map(({ file }) => file))].slice(0, 5).join(', '));
 
   distrust(at.index);
-  git(['add', '-A'], at);
+  // `git add` would look for edits inside every submodule, with the filters set up there. Here only its commit counts; its files are frozen below, on their own.
+  const submodules = [...new Set(entries.filter(({ module }) => module).map(({ file }) => file))];
+  if (submodules.length) {
+    git(['add', '-A', '--pathspec-from-file=-', '--pathspec-file-nul'], { ...at, input: ['.', ...submodules.map(name => `:(exclude,literal)${name}`)].join('\0') });
+    git(['update-index', '--remove', '-z', '--stdin'], { ...at, input: `${submodules.join('\0')}\0` });
+  } else git(['add', '-A'], at);
   const tree = git(['write-tree'], at).trim();
   const special = list(git(['ls-tree', '-r', '-z', tree], at)).map(line => /^(120000|160000) \w+ ([0-9a-f]+)\t([\s\S]+)$/.exec(line)).filter(Boolean);
   const modules = special.filter(([, mode]) => mode === '160000').map(([, , commit, file]) => {
@@ -95,6 +103,19 @@ function unpack(frozen, target, work, prefix = '') {
   const wrong = altered(at, ['--others']);
   if (wrong.length) throw new Problem('copy-differs', wrong.slice(0, 5).join(', '));
   return [at, ...frozen.modules.flatMap(item => item.inner ? unpack(item.inner, path.join(target, item.path), work, `${prefix}${item.path}/`) : [])];
+}
+
+/** Files that a program from the repository's own settings should have treated. It was not started: they are frozen and copied as they are. */
+export function untreated(parts) {
+  const filters = new Set();
+  const paths = [];
+  for (const part of parts) {
+    const idle = idleFilters(part);
+    if (!idle.length) continue;
+    const fields = git(['check-attr', '-z', '--stdin', 'filter'], { ...part, input: git(['ls-files', '-z'], part) }).split('\0');
+    for (let i = 0; i + 2 < fields.length; i += 3) if (idle.includes(fields[i + 2])) { filters.add(fields[i + 2]); paths.push(part.prefix + fields[i]); }
+  }
+  return paths.length ? [{ level: 'note', kind: 'filter-not-run', filters: [...filters].sort(), paths }] : [];
 }
 
 /**

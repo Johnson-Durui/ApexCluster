@@ -44,4 +44,8 @@ It proves that these commands ended like this, on exactly this code, on this mac
 
 It does not prove that the checks are any good. It is not signed: the seal catches a changed number, not a deliberate forger; `receipt verify` is the answer to doubt. The numbers of tests are read from the output of node:test, vitest, jest, pytest, go test and cargo test, only when a summary is complete and adds up; the result itself comes from the exit code. The search for weakened tests uses simple patterns for JavaScript, TypeScript, Python, Go and Rust. It names what to look at; it does not find everything.
 
-A check runs with your rights on your machine. The clean copy is no sandbox.
+## In a repository you do not know
+
+`receipt` itself starts git, the one on your PATH and never one inside the repository, and nothing the repository names for git: no hooks, no filters, no diff or signature programs, no file watcher, no transport. Your own settings (`git config --global`, Git LFS) keep working. A file that needed a filter from the repository's own settings is frozen as it is, and the receipt says so in one line. If you trust that filter, put it into your global settings.
+
+The checks are the exception, on purpose. `--check "npm test"` runs the code of this repository, and the installation before it runs the install scripts of its packages, with your rights on your machine. The clean copy is no sandbox. Ask for a receipt only where you would run `npm test` yourself. `receipt verify` takes its commands from the receipt, shows them and asks before it runs them.

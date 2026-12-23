@@ -18,11 +18,19 @@ Copy `.env.example` to `.env` or export the variables in the process environment
 Optional feature override variables are also documented as empty entries in `.env.example`:
 - Scene routing: `CLAUDEDESIGN_MODEL`, `CLAUDEDESIGN_BASE_URL`, `CLAUDE_SCIENCE_MODEL`, `CLAUDE_SCIENCE_BASE_URL`
 - Team plan: `FABEL_ORCHESTRATOR_MODEL`, `FABEL_ORCHESTRATOR_EFFORT`
-- One-click bots: `GROKBOT_PORT`, `GROKBOT_UPSTREAM_URL`, `GROKBOT_MODEL`, `MUSE_PORT`, `MUSE_UPSTREAM_URL`, `MUSE_MODEL`
+- One-click bots: `GROKBOT_PORT`, `GROKBOT_UPSTREAM_URL`, `GROKBOT_MODEL`, `MUSE_PORT`, `MUSE_UPSTREAM_URL`, `MUSE_MODEL`; for a bot on another address than this computer `GROKBOT_HOST`, `MUSE_HOST` and `BOT_ALLOW_REMOTE` ([below](#3-grokbot-and-muse-one-click-deployment--direct-chat-bots))
 - Small model for the first message (off by default): `SMALL_MODEL_GUARD_ENABLED`, `SMALL_MODEL_GUARD_MODEL`
 - Multimodal image/video (optional): `FFMPEG_PATH`, `SEEDANCE_MCP_TOKEN`, `FLOW_BRIDGE_API_KEY`
 
 `.env` is local and must never be committed. API mode loads it at startup. Secret values are not returned by the capabilities API; the UI sees only the variable name and whether it is present.
+
+## Git
+
+Everything that reads a repository (the diff view, workspaces, receipts) needs Git 2.31 or newer; an older one is refused with a message. From that version on, Git can be told for every call which programs from a repository's own settings it must not start.
+
+## One workbench per data folder
+
+`dataDir` in `config/workbench.config.json` (default `./data`) belongs to one running workbench. A second one on the same folder names the address of the first and stops. To run two side by side, give each its own `dataDir` and `port`.
 
 ## Model registry and proof
 
@@ -204,6 +212,8 @@ Manages hardened loopback-only bridge services for `grokbot` (default `127.0.0.1
   - Docker Compose directly: `docker compose -f compose.bots.yaml --profile <grokbot|muse|all> up -d`
 - HTTP endpoints: `GET /api/bots`, `POST /api/bots/:botId/deploy`, `POST /api/bots/:botId/stop`, `POST /api/bots/:botId/chat`.
 - Direct chat in any conversation: pass `directBot: "grokbot" | "muse"` (with optional `autoDeployIfStopped: true`) to `POST /api/chats/:id/messages`, or simply prefix the prompt with `@grokbot` / `@muse` in the Command Deck composer.
+- `stop` ends only a bot that runs from this folder. If another program answers on that port afterwards, the script says so and leaves it running.
+- Address: a bot listens on `127.0.0.1` and refuses any other address (`GROKBOT_HOST`, `MUSE_HOST`), because everybody who can reach it could spend with your key. `BOT_ALLOW_REMOTE=1` lifts that. The container images set it, since a container has to listen on all of its own addresses; Compose publishes the port on `127.0.0.1` only. Set it yourself only behind something that asks for a login; the bridge does not.
 - Security: custom `upstreamBaseUrl` values are SSRF-validated (public HTTPS or loopback HTTP only); ApexCluster never scrapes browser cookies.
 
 ### 4. Small model for the first message (`smallModelGuard`)
