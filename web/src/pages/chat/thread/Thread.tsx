@@ -12,6 +12,7 @@ import type { Observatory } from '../observatoryModel';
 import type { InspectorTab } from '../workspaceContracts';
 import { MessageItem } from './AnswerCard';
 import { ConnectionNotice } from './ConnectionNotice';
+import { ServerNotices } from './ServerNotices';
 import { FollowPill } from './FollowPill';
 import { SeatStrip } from './SeatStrip';
 import { activityRows, directAnswerLabel, TurnBlock } from './TurnBlock';
@@ -126,6 +127,7 @@ export function Thread(props: ThreadProps) {
   return <div className="thread" id="chat-thread">
     <SeatStrip model={chat ? model : null} mapCollapsed={props.mapCollapsed} onExpandMap={props.onExpandMap} />
     <div className="thread-band">{props.band}</div>
+    <ServerNotices />
     <ConnectionNotice notice={props.notice} backfill={props.backfill} />
     <div className="chat-messages" role="log" aria-label="聊天记录" aria-live="polite" aria-relevant="additions" tabIndex={0} ref={log} onScroll={follow.onScroll}>
       <div className="conversation-column">

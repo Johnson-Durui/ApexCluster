@@ -144,6 +144,12 @@
 .attachment-video{display:block;width:100%;max-width:100%;max-height:320px;border:1px solid var(--line);border-radius:var(--r2);object-fit:contain;background:var(--surface-2)}
 @container thread (max-width:520px){.deliv-card{grid-template-columns:36px minmax(0,1fr)}.deliv-card .artifact-actions{grid-column:2}}
 
+/* ---------- one plain sentence from the server, where it matters ---------- */
+.server-notices{grid-template-columns:minmax(0,1fr) auto;align-items:start;gap:12px;max-height:9em;overflow:auto}
+.server-notices p{overflow-wrap:anywhere}
+.quiet-notice{margin:0;padding:6px 12px;border-bottom:1px solid var(--wait-line);background:var(--wait-bg);color:var(--wait);font-size:var(--fs-dense);line-height:1.55;overflow-wrap:anywhere}
+.quiet-notice .btn{margin-left:10px}
+
 /* ---------- errors ---------- */
 .chat-error{margin:0;color:var(--err);font-size:var(--fs-dense);overflow-wrap:anywhere}
 .chat-error.is-card{padding:10px 12px 10px 14px;border:1px solid var(--err-line);border-left:3px solid var(--err);border-radius:var(--r2);background:var(--err-bg);line-height:1.6}

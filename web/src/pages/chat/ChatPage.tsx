@@ -1,6 +1,6 @@
 // Chat page container (BUILD-SPEC-B §4 + ApexCluster v2.0 Multi-Surface Workbench):
 // routes the chat id to a session, wires data hooks, the thread, the 5-surface right workbench
-// (Observatory | Diff Review | Terminal | Live Preview | 6-Lab Arena), browser-native Folder/Worktree picker,
+// (Observatory | Diff Review | Terminal | Live Preview | Arena), browser-native Folder/Worktree picker,
 // cross-shell CustomEvents (`apex:switch-surface`, `apex:apply-layout`, `apex:open-folder-picker`, `apex:inject-prompt`),
 // and the inspector into ChatWorkspace.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -216,7 +216,7 @@ function ChatSession({ route, handoff }: { route: Route; handoff: { current: str
       } else if (detail.mode === 'route') {
         sendRef.current.setSmartTarget('auto');
       }
-      setInjectedSource(detail.source ?? (detail.mode === 'fabel' ? 'Fabel Dispatch' : 'Workbench'));
+      setInjectedSource(detail.source ?? (detail.mode === 'fabel' ? t('分工计划', 'Team plan') : t('工作台', 'Workbench')));
       window.requestAnimationFrame(() => composeInput.current?.focus());
     };
 
@@ -230,7 +230,7 @@ function ChatSession({ route, handoff }: { route: Route; handoff: { current: str
       window.removeEventListener('apex:open-folder-picker', onOpenFolderPicker);
       window.removeEventListener('apex:inject-prompt', onInjectPrompt);
     };
-  }, [selectSurface, applyPreset]);
+  }, [selectSurface, applyPreset, t]);
 
   // Clear injected source banner once composer is cleared / sent
   useEffect(() => {

@@ -27,6 +27,8 @@ export interface CreateWorktreeBody {
 export interface CreateWorktreeResponse {
   worktree: WorktreeEntry;
   setupImported?: string[];
+  /** What the new folder does not hold, or shows differently, in whole sentences. */
+  notices?: string[];
 }
 
 export interface RemoveWorktreeResponse {
@@ -49,6 +51,8 @@ export interface GitStatusResponse {
   totalAdded: number;
   totalDeleted: number;
   files: GitStatusFile[];
+  /** Why this list may differ from the person's own `git status`. */
+  notices?: string[];
 }
 
 export interface GitDiffLine {
