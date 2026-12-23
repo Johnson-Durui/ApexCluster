@@ -4,7 +4,7 @@ import { arch, platform, release, tmpdir, version } from 'node:os';
 import path from 'node:path';
 import { plain } from './claim.mjs';
 import { counts, reasons } from './counts.mjs';
-import { drift, freeze, makeRepository, open, restore } from './freeze.mjs';
+import { drift, freeze, makeRepository, open, restore, untreated } from './freeze.mjs';
 import { git, Problem } from './git.mjs';
 import { page } from './page.mjs';
 import { baseOf, describe, drawer, FORMAT, judge, put, sealOf } from './record.mjs';
@@ -74,6 +74,7 @@ export async function make(options, w, printer) {
   try {
     const { frozen, parts } = freeze(repo, copy, work, options.maxFile, options.code);
     makeRepository(frozen, parts, copy, work);
+    const asTheyAre = untreated(parts);
     const here = path.join(copy, repo.folder);
     const { code, changed } = describe(frozen, base);
     code.broughtIn = bringIn({ copied: options.withFiles, linked: options.link }, repo.top, copy);
@@ -133,7 +134,7 @@ export async function make(options, w, printer) {
     }
 
     if (!options.code) code.movedOn = drift(frozen);
-    record.marks = [...weaker({ changed, folder: repo.folder, commands: wanted, now: load, at: frozen.at }), ...observed(record)];
+    record.marks = [...weaker({ changed, folder: repo.folder, commands: wanted, now: load, at: frozen.at }), ...observed(record), ...asTheyAre];
     if (record.accepted && record.marks.some(mark => mark.level === 'doubt')) record.marks.push({ level: 'note', kind: 'accepted' });
     record.verdict = judge(record);
     store();
