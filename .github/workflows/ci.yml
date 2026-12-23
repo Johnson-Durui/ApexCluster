@@ -90,12 +90,13 @@ jobs:
       - name: Pack it, and use the package in another repository
         run: |
           npm pack ./receipt --pack-destination "$RUNNER_TEMP"
+          tgz=("$RUNNER_TEMP"/apexcluster-receipt-*.tgz)
           mkdir "$RUNNER_TEMP/other"
           cd "$RUNNER_TEMP/other"
           git init --quiet
           echo '{ "name": "other", "scripts": { "test": "node --test" } }' > package.json
           echo "require('node:test')('adds', () => require('node:assert').equal(1 + 1, 2));" > add.test.js
-          npx --yes "$RUNNER_TEMP"/apexcluster-receipt-*.tgz --lang en --no-animation --check "npm test" --claim "all tests pass"
+          npx --yes "file:${tgz[0]}" --lang en --no-animation --check "npm test" --claim "all tests pass"
 
   page:
     name: Web page

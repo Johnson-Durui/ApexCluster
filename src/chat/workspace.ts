@@ -301,7 +301,7 @@ function absoluteSegments(absolute: string): string[] {
 }
 
 function safeRelative(relative: string): string {
-  if (!relative || path.isAbsolute(relative)) throw new WorkspacePathError('文件路径必须是工作区内的相对路径。');
+  if (!relative || path.isAbsolute(relative) || path.win32.isAbsolute(relative)) throw new WorkspacePathError('文件路径必须是工作区内的相对路径。');
   const normalized = relative.replaceAll('\\', '/');
   const parts = normalized.split('/');
   parts.forEach(assertSafeWindowsSegment);
