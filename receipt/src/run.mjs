@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto';
 import { closeSync, openSync, readFileSync, realpathSync, writeSync } from 'node:fs';
 import { homedir } from 'node:os';
 import path from 'node:path';
+import { plain } from './claim.mjs';
 import { program } from './command.mjs';
 import { withoutSteering } from './git.mjs';
 
@@ -58,10 +59,6 @@ export function withTools(env, folder, top) {
   }
   return { ...env, [key]: [...tools, env[key] ?? ''].join(path.delimiter) };
 }
-
-const ESCAPES = /\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[P^_X][^\x1b]*\x1b\\|[\x1b\x9b][[\]()#;?]*(?:\d{1,4}(?:[;:]\d{0,4})*)?[\dA-PR-TZcf-nq-uy=><~]/g;
-/** Text from outside, fit for paper: no escape codes, no control or direction characters. Lines and tabs stay. */
-export const plain = text => text.replace(ESCAPES, '').replace(/\r+\n/g, '\n').replace(/[^\n\t\P{C}]/gu, '');
 
 /** Bytes to text. Chinese Windows tools still speak GBK; anything else is UTF-8. */
 export function decode(buffer) {

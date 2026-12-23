@@ -3,15 +3,8 @@ import { createHash } from 'node:crypto';
 import { lstatSync, realpathSync, statSync } from 'node:fs';
 import { lstat, readFile, realpath, rm, stat } from 'node:fs/promises';
 import path from 'node:path';
-import { resolveCommand, runProcess, scrubEnv, type ResolvedCommand, type RunProcessResult } from '../adapters/process.js';
-
-const AUTH_ENV_KEYS = [
-  'ANTHROPIC_API_KEY',
-  'OPENAI_API_KEY',
-  'CODEX_API_KEY',
-  'CURSOR_API_KEY',
-  'XAI_API_KEY',
-];
+import { gitArguments, openGit, openGitSync, type GitCommand } from '../adapters/git.js';
+import { runProcess, type RunProcessResult } from '../adapters/process.js';
 
 // runProcess 的内存尾部默认会截断；Git 树/状态一旦截断会造成错误的“未变化”结论。
 // 本模块提高上限并在触顶时明确失败，不允许用不完整输出继续核验。
@@ -49,16 +42,6 @@ export interface ReviewWorkspaceVerification {
   errors: string[];
 }
 
-function gitCommand(): ResolvedCommand {
-  const command = resolveCommand('git');
-  if (!command) throw new Error('无法创建 Git 状态锚点：未找到 git 可执行文件。');
-  return command;
-}
-
-function gitEnv(): NodeJS.ProcessEnv {
-  return scrubEnv({ ...process.env, NO_COLOR: '1', GIT_TERMINAL_PROMPT: '0' }, AUTH_ENV_KEYS).env;
-}
-
 function commandFailure(operation: string, result: RunProcessResult): Error {
   const detail = result.cancelled
     ? '操作已取消'
@@ -71,15 +54,15 @@ function commandFailure(operation: string, result: RunProcessResult): Error {
 }
 
 async function git(
-  command: ResolvedCommand,
+  command: GitCommand,
   cwd: string,
   args: string[],
   signal?: AbortSignal,
   acceptedExitCodes: readonly number[] = [0],
 ): Promise<RunProcessResult> {
-  const result = await runProcess(command, args, {
+  const result = await runProcess(command, gitArguments(args), {
     cwd,
-    env: gitEnv(),
+    env: command.env,
     stdinText: null,
     timeoutMs: 60_000,
     signal,
@@ -98,11 +81,10 @@ function output(result: RunProcessResult): string {
   return result.stdoutTail.replace(/[\r\n]+$/, '');
 }
 
-function gitSync(command: ResolvedCommand, cwd: string, args: string[]): string {
-  if (command.via === 'cmd-fallback') throw new Error('Git 仅能通过命令脚本启动，不能进行无 shell 的同步锚点核验。');
-  const result = spawnSync(command.file, [...command.prefixArgs, ...args], {
+function gitSync(command: GitCommand, cwd: string, args: string[]): string {
+  const result = spawnSync(command.file, [...command.prefixArgs, ...gitArguments(args)], {
     cwd,
-    env: gitEnv(),
+    env: command.env,
     encoding: 'utf8',
     windowsHide: true,
     shell: false,
@@ -206,7 +188,7 @@ function isApprovedCachePath(filePath: string): boolean {
 }
 
 async function ignoredSnapshot(
-  command: ResolvedCommand,
+  command: GitCommand,
   cwd: string,
   signal?: AbortSignal,
 ): Promise<Record<string, string>> {
@@ -258,20 +240,20 @@ function ignoredChanges(before: Readonly<Record<string, string>>, after: Readonl
   return changes.sort();
 }
 
-async function treeSnapshot(command: ResolvedCommand, cwd: string, revision: string, signal?: AbortSignal): Promise<Record<string, string>> {
+async function treeSnapshot(command: GitCommand, cwd: string, revision: string, signal?: AbortSignal): Promise<Record<string, string>> {
   const result = await git(command, cwd, ['ls-tree', '-r', '-z', '--full-tree', revision], signal);
   return parseTree(result.stdoutTail);
 }
 
-async function currentHead(command: ResolvedCommand, cwd: string, signal?: AbortSignal): Promise<string> {
+async function currentHead(command: GitCommand, cwd: string, signal?: AbortSignal): Promise<string> {
   return output(await git(command, cwd, ['rev-parse', '--verify', 'HEAD'], signal));
 }
 
-async function currentTree(command: ResolvedCommand, cwd: string, signal?: AbortSignal): Promise<string> {
+async function currentTree(command: GitCommand, cwd: string, signal?: AbortSignal): Promise<string> {
   return output(await git(command, cwd, ['rev-parse', 'HEAD^{tree}'], signal));
 }
 
-async function reflogSnapshot(command: ResolvedCommand, cwd: string, signal?: AbortSignal): Promise<string> {
+async function reflogSnapshot(command: GitCommand, cwd: string, signal?: AbortSignal): Promise<string> {
   return output(await git(command, cwd, ['reflog', 'show', '--format=%H%x00%gs'], signal));
 }
 
@@ -280,7 +262,7 @@ async function reflogSnapshot(command: ResolvedCommand, cwd: string, signal?: Ab
  */
 export async function captureWorkspace(workspaceDir: string, signal?: AbortSignal): Promise<WorkspaceAnchor> {
   const directory = await canonicalDirectory(workspaceDir, '构建工作区');
-  const command = gitCommand();
+  const command = await openGit(directory);
   await git(command, directory, ['rev-parse', '--is-inside-work-tree'], signal);
 
   const previous = await git(command, directory, ['rev-parse', '--verify', 'HEAD'], signal, [0, 128]);
@@ -324,12 +306,12 @@ export async function verifyWorkspaceAnchor(
 ): Promise<ReviewWorkspaceVerification> {
   const errors: string[] = [];
   let directory: string;
-  let command: ResolvedCommand;
+  let command: GitCommand;
   try {
     validateObjectId(anchor.commit, '工作区提交');
     validateObjectId(anchor.treeHash, '工作区树');
     directory = await canonicalDirectory(workspaceDir, '构建工作区');
-    command = gitCommand();
+    command = await openGit(directory);
   } catch (error) {
     return { ok: false, errors: [(error as Error).message] };
   }
@@ -368,7 +350,7 @@ export async function verifyWorkspaceAnchor(
 export function verifyWorkspaceAnchorSync(workspaceDir: string, anchor: WorkspaceAnchor): ReviewWorkspaceVerification {
   const errors: string[] = [];
   let directory: string;
-  let command: ResolvedCommand;
+  let command: GitCommand;
   try {
     validateObjectId(anchor.commit, '工作区提交');
     validateObjectId(anchor.treeHash, '工作区树');
@@ -378,7 +360,7 @@ export function verifyWorkspaceAnchorSync(workspaceDir: string, anchor: Workspac
     if (lstatSync(workspaceDir).isSymbolicLink()) throw new Error('构建工作区路径不能是符号链接或 junction。');
     directory = realpathSync(workspaceDir);
     if (path.resolve(workspaceDir) !== directory) throw new Error('构建工作区的真实路径与记录路径不一致。');
-    command = gitCommand();
+    command = openGitSync(directory);
   } catch (error) {
     return { ok: false, errors: [`无法读取构建工作区真实路径：${(error as Error).message}`] };
   }
@@ -424,7 +406,7 @@ export async function createReviewWorkspace(
   const source = await canonicalDirectory(sourceDir, '源工作区');
   const { destination, root } = await ensureSafeDestination(destinationDir, allowedRoot);
   if (source === root || isInside(source, root)) throw new Error('评审副本根目录不能包含源工作区。');
-  const command = gitCommand();
+  const command = await openGit(source);
   await git(command, source, ['cat-file', '-e', `${anchor.commit}^{commit}`], signal);
   const sourceTree = output(await git(command, source, ['rev-parse', `${anchor.commit}^{tree}`], signal));
   if (sourceTree !== anchor.treeHash) throw new Error('工作区锚点的提交与树哈希不匹配。');
@@ -435,29 +417,30 @@ export async function createReviewWorkspace(
 
   try {
     // --local 避免本地路径被 transport/upload-pack 处理；--no-hardlinks 保证对象库物理隔离。
-    await git(command, root, ['clone', '--local', '--no-hardlinks', '--no-checkout', '--', source, destination], signal);
+    await git(await openGit(root, { protocol: 'file' }), root, ['clone', '--local', '--no-hardlinks', '--no-checkout', '--', source, destination], signal);
     const realDestination = await realpath(destination);
     if (!isInside(realDestination, root)) throw new Error('评审副本经解析后越过允许的根目录。');
-    await git(command, realDestination, ['checkout', '--detach', '-q', anchor.commit], signal);
+    const copy = await openGit(realDestination);
+    await git(copy, realDestination, ['checkout', '--detach', '-q', anchor.commit], signal);
 
     const gitMarker = path.join(realDestination, '.git');
     const gitInfo = await lstat(gitMarker);
     if (!gitInfo.isDirectory()) {
       throw new Error('评审副本没有独立 Git 目录。');
     }
-    const commonDirRaw = output(await git(command, realDestination, ['rev-parse', '--git-common-dir'], signal));
+    const commonDirRaw = output(await git(copy, realDestination, ['rev-parse', '--git-common-dir'], signal));
     const commonDir = await realpath(path.resolve(realDestination, commonDirRaw));
     const sourceGit = await realpath(path.join(source, '.git'));
     if (!isInside(commonDir, realDestination) || commonDir === sourceGit || isInside(commonDir, sourceGit)) {
       throw new Error('评审副本共享了源工作区的 Git 元数据。');
     }
 
-    const initialHead = await currentHead(command, realDestination, signal);
-    const initialTreeHash = await currentTree(command, realDestination, signal);
+    const initialHead = await currentHead(copy, realDestination, signal);
+    const initialTreeHash = await currentTree(copy, realDestination, signal);
     if (initialHead !== anchor.commit || initialTreeHash !== anchor.treeHash) throw new Error('评审副本未固定到请求的工作区锚点。');
-    const sourceSnapshot = await treeSnapshot(command, realDestination, initialHead, signal);
-    const initialIgnoredSnapshot = await ignoredSnapshot(command, realDestination, signal);
-    const initialReflog = await reflogSnapshot(command, realDestination, signal);
+    const sourceSnapshot = await treeSnapshot(copy, realDestination, initialHead, signal);
+    const initialIgnoredSnapshot = await ignoredSnapshot(copy, realDestination, signal);
+    const initialReflog = await reflogSnapshot(copy, realDestination, signal);
     const review: ReviewWorkspace = {
       sourceDir: source,
       workspaceDir: realDestination,
@@ -484,7 +467,6 @@ export async function createReviewWorkspace(
  */
 export async function verifyReviewWorkspace(review: ReviewWorkspace, signal?: AbortSignal): Promise<ReviewWorkspaceVerification> {
   const errors: string[] = [];
-  const command = gitCommand();
   let directory: string;
   try {
     directory = await realpath(review.workspaceDir);
@@ -494,6 +476,10 @@ export async function verifyReviewWorkspace(review: ReviewWorkspace, signal?: Ab
   if (directory !== review.workspaceDir || !isInside(directory, review.allowedRoot)) {
     return { ok: false, errors: ['评审副本路径或实际位置已变化。'] };
   }
+  // 评审任务能写这个目录，也就能改它的 .git/config；所以每次核对都重新读一遍设置。
+  let command: GitCommand;
+  try { command = await openGit(directory); }
+  catch (error) { return { ok: false, errors: [(error as Error).message] }; }
 
   const check = async (label: string, action: () => Promise<void>) => {
     try {

@@ -20,9 +20,9 @@ export function GateReceipt({ message, fresh = false }: { message: ChatMessage; 
   if (!words) return null;
   const by = message.auto ? '由系统自动通过' : '由你决定';
   const at = time(message.createdAt);
-  return <article className={`chat-message receipt tone-${words.tone}${fresh ? ' is-fresh' : ''}`} data-gate={message.pipelineGate?.id}>
+  return <article className={`chat-message gate-answer tone-${words.tone}${fresh ? ' is-fresh' : ''}`} data-gate={message.pipelineGate?.id}>
     <span className="sr-only">{message.auto ? '系统' : '你'}</span>
-    <p className="receipt-line"><i aria-hidden="true">{words.glyph}</i><b>{words.text}</b><span> · {by}</span>{at ? <span className="mono"> · {at}</span> : null}</p>
-    {message.pipelineGate?.decision === 'revise' && message.text.trim() ? <p className="receipt-feedback">{message.text}</p> : null}
+    <p className="gate-answer-line"><i aria-hidden="true">{words.glyph}</i><b>{words.text}</b><span> · {by}</span>{at ? <span className="mono"> · {at}</span> : null}</p>
+    {message.pipelineGate?.decision === 'revise' && message.text.trim() ? <p className="gate-answer-note">{message.text}</p> : null}
   </article>;
 }

@@ -1,35 +1,109 @@
 <!doctype html>
-<html lang="zh-CN" data-theme="light">
+<html lang="zh-CN">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <meta name="theme-color" content="#eef1f5" />
-  <meta name="description" content="ApexCluster v2.0 — 本地优先的多实验室 Agent 指挥操作系统在线交互演示：6-Lab 路由、Fabel 编排、Git Worktree Diff 评审、交互终端与共享记忆；预设数据，不调用真实模型。" />
-  <link rel="icon" href="./workbench.ico" sizes="any" />
-  <link rel="icon" type="image/svg+xml" href="./workbench-icon.svg" />
-  <title>ApexCluster v2.0 — Multi-Lab Agent Command OS · 在线演示</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>AI 说做完了。请出示收据。 · ApexCluster</title>
+  <meta name="description" content="一条命令，把代码原样复制到干净的地方，重跑检查，打印真实的结果。没过，就退回去。" />
+  <meta name="color-scheme" content="light dark" />
+  <meta property="og:title" content="AI 说做完了。请出示收据。" />
+  <meta property="og:description" content="把代码原样复制到干净的地方，重跑检查，打印真实的结果。没过，就退回去。" />
+  <meta property="og:image" content="https://johnson-durui.github.io/ApexCluster/share.png" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <link rel="icon" type="image/svg+xml" href="./receipt.svg" />
+  <link rel="alternate" hreflang="en" href="./en/" />
   <script>
-    (function () {
-      try {
-        var pref = localStorage.getItem('apex.theme.v2') || 'light';
-        var resolved = pref === 'system'
-          ? (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')
-          : (pref === 'dark' ? 'dark' : 'light');
-        document.documentElement.dataset.theme = resolved;
-        document.documentElement.style.colorScheme = resolved;
-        var meta = document.querySelector('meta[name="theme-color"]');
-        if (meta) meta.content = resolved === 'dark' ? '#090b10' : '#eef1f5';
-        var loc = localStorage.getItem('apex.locale');
-        if (loc === 'en' || loc === 'zh') {
-          document.documentElement.dataset.locale = loc;
-          document.documentElement.lang = loc === 'en' ? 'en' : 'zh-CN';
-        }
-      } catch (_) {}
-    })();
+    // Old links to the workbench demo lived here; and who does not read Chinese goes to the English page once.
+    if (location.hash.startsWith('#/')) location.replace('workbench.html' + location.search + location.hash);
+    else {
+      let chosen = null;
+      try { chosen = localStorage.getItem('apex.locale'); } catch (_) {}
+      if ((chosen || navigator.language || 'zh').slice(0, 2) !== 'zh') location.replace('en/');
+    }
   </script>
 </head>
 <body>
-  <div id="root"></div>
-  <script type="module" src="./main.ts"></script>
+  <header class="top">
+    <a class="name" href="./"><img src="./receipt.svg" alt="" width="22" height="22" />ApexCluster</a>
+    <nav><a href="./workbench.html">工作台演示</a><a href="https://github.com/Johnson-Durui/ApexCluster">GitHub</a><a href="./en/" lang="en" data-lang="en">English</a></nav>
+  </header>
+
+  <main>
+    <section class="first">
+      <div class="lead">
+        <h1>AI 说做完了。<br />请出示收据。</h1>
+        <p>一条命令，把代码原样复制到干净的地方，重跑检查，打印真实的结果。没过，就退回去。</p>
+        <div class="line"><code id="try"><span>npx --yes </span><span>https://johnson-durui.github.io/ApexCluster/receipt.tgz </span><span>--check "npm test"</span></code><button type="button" data-copy="try">复制</button></div>
+        <p class="aside">任何 git 仓库都能用，不管代码是谁写的。不要密钥，不用账号，不调用模型。</p>
+      </div>
+      <div class="stage" id="stage">
+        <div class="desk" id="desk"></div>
+        <p class="says" id="says"><b>AI</b><span>改好了，30 项测试全部通过。</span></p>
+        <div class="feed" id="feed"></div>
+        <div class="machine" id="machine">
+          <output class="display" id="display">等着开收据</output>
+          <button class="key" id="key" type="button">请出示收据</button>
+          <p>写好的示例，没有调用模型</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="own" id="own" hidden>
+      <div class="paper" id="own-paper"></div>
+      <div>
+        <h2>这一张是真的。</h2>
+        <p>这个仓库也给自己开收据。每次更新主线，检查都要在一份干净的副本里重跑一遍。没盖上“通过”，这个网页就不会更新。这是最近的一张。</p>
+        <p>纸上的指纹就是 git 给这份代码算的树号，谁都能核对：</p>
+        <div class="line"><code id="tree">git rev-parse "HEAD^{tree}"</code><button type="button" data-copy="tree">复制</button></div>
+        <p class="aside"><a href="./latest/receipt.html">打开原件</a> · <a href="./latest/receipt.json" download>下载数据</a></p>
+      </div>
+    </section>
+
+    <section class="ways">
+      <h2>让它自己交。</h2>
+      <p>把这一段放进项目。它每次说做完了，收据就自动开出来；没过，它拿着收据回去改。退回三次以后，由你决定。</p>
+      <div class="tabs" role="tablist">
+        <button type="button" role="tab" id="tab-claude" aria-controls="claude" aria-selected="true">Claude Code</button>
+        <button type="button" role="tab" id="tab-codex" aria-controls="codex" aria-selected="false">Codex</button>
+      </div>
+      <figure id="claude" role="tabpanel" aria-labelledby="tab-claude">
+        <figcaption><code>.claude/settings.json</code><button type="button" data-copy="claude-hook">复制</button></figcaption>
+        <pre id="claude-hook" data-agent="Claude Code"></pre>
+      </figure>
+      <figure id="codex" role="tabpanel" aria-labelledby="tab-codex" hidden>
+        <figcaption><code>.codex/hooks.json</code><button type="button" data-copy="codex-hook">复制</button></figcaption>
+        <pre id="codex-hook" data-agent="Codex"></pre>
+      </figure>
+    </section>
+
+    <section class="bench">
+      <h2>在工作台里开。</h2>
+      <p>一个只在你电脑上运行的网页：左边交代任务，右边出收据。没过，按一下就交回去改；要更放心，就请另一家的模型来审。</p>
+      <a class="shot" href="./workbench.html"><img src="./workbench.webp" alt="工作台：左边是和 AI 的对话，右边是一张刚打印出来的收据" width="1440" height="900" loading="lazy" /></a>
+      <p class="aside"><a href="./workbench.html">打开工作台演示</a>（预设数据，不调用模型）</p>
+    </section>
+
+    <section class="open" id="open">
+      <div>
+        <h2>收到一张收据？</h2>
+        <p>放进来，看看印出来以后有没有被改过。只在你的浏览器里打开，不会上传。</p>
+        <label class="pick"><input type="file" id="file" accept=".json,.html" />选一个文件，或者拖到这里</label>
+        <p class="verdict" id="verdict" role="status"></p>
+      </div>
+      <div class="paper" id="opened"></div>
+    </section>
+
+    <section class="limits">
+      <h2>它不担保什么。</h2>
+      <ul>
+        <li>检查写得好不好。收据只说：这些命令，在这份代码上，是这样结束的。</li>
+        <li>有人存心造假。封条能发现改过的数字，但它不是签名。不放心，就在自己的电脑上再验一次。</li>
+        <li>命令本身安不安全。干净的副本不是沙箱，检查照样用你的权限运行。</li>
+      </ul>
+    </section>
+  </main>
+
+  <footer><a href="https://github.com/Johnson-Durui/ApexCluster">源码</a> · MIT</footer>
+  <script type="module" src="./story/main.ts"></script>
 </body>
 </html>

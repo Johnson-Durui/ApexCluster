@@ -5,7 +5,8 @@ import { test } from 'node:test';
 import { page } from '../src/page.mjs';
 import { bars } from '../src/paper.mjs';
 import { FORMAT, judge, sealOf } from '../src/record.mjs';
-import { plain } from '../src/run.mjs';
+import { readIn } from '../src/seal.mjs';
+import { plain } from '../src/claim.mjs';
 import { slip, soFar } from '../src/slip.mjs';
 import { COLUMNS, draw, look, paint, width, wrap } from '../src/terminal.mjs';
 import { en, zh } from '../src/words.mjs';
@@ -53,6 +54,25 @@ test('terminal and page carry the same words in the same order, in both language
     const printed = squash(lines.join('')).replace(/\.{3,}|[-=]{10,}|\+-+\+/g, '');
     for (const word of words) assert.ok(printed.includes(word.replace(/\.{3,}/g, '')), `${word} is missing in\n${lines.join('\n')}`);
   }
+});
+
+test('a written example says so on the paper, in the place where a real receipt says what it proves', () => {
+  for (const w of [en, zh]) {
+    const small = slip(record({ sample: true }), w).filter(row => row.type === 'small').map(row => row.text);
+    assert.deepEqual(small, [w.sample]);
+    assert.ok(slip(record(), w).every(row => row.text !== w.sample));
+  }
+});
+
+test('the page and the file give the same receipt back, and nothing else is one', () => {
+  const one = record({ claim: 'All </script> tests pass \u001b[31m' });
+  one.seal = sealOf(one);
+  for (const text of [JSON.stringify(one), page(one, en)]) {
+    const { raw, record: shown } = readIn(text);
+    assert.equal(sealOf(raw), one.seal);
+    assert.equal(shown.claim, 'All </script> tests pass ');
+  }
+  for (const text of ['', '{}', '[]', 'null', '<html></html>', '{"format":"apexcluster-receipt/1"}']) assert.equal(readIn(text), null, text);
 });
 
 test('no line is wider than the paper, whatever comes in', () => {

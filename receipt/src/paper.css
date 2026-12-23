@@ -48,7 +48,7 @@
 .receipt-row > span:first-child { flex: none; }
 .receipt-item > span:first-child { flex: 0 1 auto; min-width: 0; overflow-wrap: anywhere; }
 .receipt-dots { flex: 1 1 0; min-width: 1.4em; margin: 0 0.45em !important; border-bottom: 2px dotted currentColor; opacity: 0.34; transform: translateY(-0.24em); }
-.receipt-right { flex: 0 1 auto; max-width: 74%; text-align: right; overflow-wrap: anywhere; }
+.receipt-right { flex: 0 1 auto; max-width: 78%; text-align: right; text-wrap: balance; word-break: keep-all; overflow-wrap: anywhere; }
 .receipt-time { flex: none; }
 .receipt-result { flex: none; min-width: 4.6em; padding-left: 0.9em; text-align: right; }
 .receipt:lang(zh) .receipt-result { min-width: 3.4em; }

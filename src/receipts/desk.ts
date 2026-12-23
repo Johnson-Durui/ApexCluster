@@ -4,13 +4,14 @@
  */
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { open } from '../../receipt/src/freeze.mjs';
 import { Problem } from '../../receipt/src/git.mjs';
 import { load } from '../../receipt/src/record.mjs';
 import { installation, usualChecks } from '../../receipt/src/setup.mjs';
+import { writeFileAtomicSync } from '../core/files.js';
 import { HttpError } from '../orchestrator/errors.js';
 import type { ReceiptEntry, ReceiptOverview, ReceiptRecord } from './types.js';
 
@@ -70,13 +71,13 @@ export class ReceiptDesk {
     const child = spawn(process.execPath, args, { cwd: workspace.path, env: this.environment, windowsHide: true, stdio: ['ignore', 'ignore', 'pipe', 'ipc'] });
     let said = '';
     child.stderr!.setEncoding('utf8').on('data', (text: string) => { said = (said + text).slice(-4_000); });
-    const save = () => writeFileSync(path.join(folder, 'job.json'), JSON.stringify(job));
+    const save = () => writeFileAtomicSync(path.join(folder, 'job.json'), JSON.stringify(job));
     save();
     const ended = new Promise<void>(resolve => {
       const over = (problem?: string) => {
         if (this.running.get(workspace.id)?.job !== job) return;
         this.running.delete(workspace.id);
-        if (problem) { job.problem = problem; try { save(); } catch { /* the folder was removed meanwhile */ } }
+        if (problem) { job.problem = problem; try { if (existsSync(folder)) save(); } catch { /* the folder was removed meanwhile */ } }
         resolve();
       };
       child.once('error', error => over(error.message));
@@ -86,13 +87,15 @@ export class ReceiptDesk {
     return this.entry(job, folder, true);
   }
 
-  read(workspace: { id: string; path: string }, id: string): { entry: ReceiptEntry; record: ReceiptRecord | null; intact: boolean } {
+  /** `since` is when the running check began: the paper is written again whenever one ends. */
+  read(workspace: { id: string; path: string }, id: string): { entry: ReceiptEntry; record: ReceiptRecord | null; intact: boolean; since?: string } {
     const folder = this.folder(workspace, id);
     const running = this.running.get(workspace.id)?.job.id === id;
     const paper = this.paper(folder);
     const entry = id === TERMINAL ? this.fromTerminal(workspace) : this.entry(readJson<Job>(path.join(folder, 'job.json')) ?? { id, startedAt: '', checks: [] }, folder, running);
     if (!entry) throw new HttpError(404, '没有这张收据');
-    return { entry, record: paper?.record ?? null, intact: paper?.intact ?? false };
+    const since = running && paper ? { since: statSync(path.join(folder, 'receipt.json')).mtime.toISOString() } : {};
+    return { entry, record: paper?.record ?? null, intact: paper?.intact ?? false, ...since };
   }
 
   /** The saved page: one file to send, print or keep. */

@@ -4,7 +4,8 @@ import { z } from 'zod/v4';
 import type { RunnerCommandInfo } from './runner-contract.js';
 import { HttpError } from '../orchestrator/errors.js';
 import { apiPromptVersion, buildContext, checkpoint, PROMPT_VERSION } from './context.js';
-import { ChatStore } from './store.js';
+import { notice } from '../core/files.js';
+import { ChatStore, type ChatSummary } from './store.js';
 import { sourcePlan, readSource, sourceCoverageIssues } from './source-context.js';
 import type { ChatCapabilityHost, CapabilityReply } from './capability-contract.js';
 import { SessionFiles } from './session-files.js';
@@ -241,6 +242,8 @@ const { $schema: _implDraft, ...implementationPlanInput } = z.toJSONSchema(imple
 const { $schema: _refinementDraft, ...refinementInput } = z.toJSONSchema(milestoneRefinementSchema);
 const { $schema: _reviewDraft, ...pipelineReviewInput } = z.toJSONSchema(pipelineReviewSchema);
 const milestoneVerifyInput = z.object({ milestoneId: z.string().min(1).max(80) }).strict();
+/** 恢复出错的聊天还能看，但不再派发；下次启动会重新尝试恢复。 */
+const RECOVERY_FAILED = '重启后没能接着处理这个聊天';
 const resultReadCandidate = Symbol('resultReadCandidate');
 const toolTerminalCommitUnknown = Symbol('toolTerminalCommitUnknown');
 type ResultReadCandidate = ResultReadPage & { digest: string; legacyDigest: string; runnerEvidenceCandidate?: RunnerEvidenceMetadata };
@@ -298,6 +301,7 @@ export class ChatRuntime {
   readonly store: ChatStore;
   readonly files: SessionFiles;
   private readonly chats = new Map<string, ChatRecord>();
+  private readonly unreadable = new Map<string, string>();
   private readonly active = new Map<string, Active>();
   private readonly finishing = new Set<Promise<void>>();
   /** Opening messages that a small model is reading. Their lead waits for it. */
@@ -607,10 +611,20 @@ export class ChatRuntime {
     const chat = this.get(id); const item = this.files.upload(chat, input); this.emit(chat, 'attachment', item); return item;
   }
   removeUpload(id: string, fileId: string) { const chat = this.get(id); this.files.remove(chat, fileId); this.emit(chat, 'attachment_removed', { id: fileId }); }
-  list() { return this.store.list(); }
+  list(): ChatSummary[] {
+    return this.store.list().map(item => this.unreadable.has(item.id) ? { ...item, status: 'failed', problem: this.unreadable.get(item.id)! } : item);
+  }
   get(id: string): ChatRecord {
     let chat = this.chats.get(id);
-    if (!chat) { try { chat = this.store.get(id); } catch { throw new HttpError(404, '聊天不存在或记录损坏'); } this.chats.set(id, chat); }
+    if (!chat) {
+      if (!this.store.exists(id)) throw new HttpError(404, '聊天不存在');
+      try { chat = this.store.get(id); }
+      catch (error) {
+        const problem = `这个聊天的记录损坏，暂时打不开：${error instanceof Error ? error.message : String(error)}`;
+        this.unreadable.set(id, problem); throw new HttpError(409, problem);
+      }
+      this.unreadable.delete(id); this.chats.set(id, chat);
+    }
     return chat;
   }
   create(input: ChatCreateInput): ChatRecord {
@@ -3513,8 +3527,10 @@ export class ChatRuntime {
     if (chat.tasks.some(task => task.status === 'queued')) this.schedule();
   }
   recover() {
-    for (const summary of this.store.list()) {
-      const chat = this.get(summary.id); let changed = false;
+    // 一个聊天出问题只停那一个，其余照常恢复。
+    for (const id of this.store.ids()) try {
+      const chat = this.get(id); let changed = false;
+      if (chat.blockedReason?.startsWith(RECOVERY_FAILED)) { delete chat.blockedReason; changed = true; }
       if (Boolean(chat.apiRoster) !== Boolean(this.options.api)) continue;
       if (this.reconcilePipelineMirror(chat)) changed = true;
       for (const root of chat.tasks.filter(task => !task.parentTaskId && task.executionPolicyVersion === 1)) {
@@ -3563,6 +3579,10 @@ export class ChatRuntime {
       }
       if (chat.invocations.some(i => i.status === 'exit_unknown')) chat.blockedReason = '上次调用退出状态未知，恢复前需核实进程与导入日志';
       if (changed) { for (const turn of chat.turns) { const root = chat.tasks.find(t => t.id === turn.rootTaskId); if (root) turn.status = root.status; } this.emit(chat, 'state', { recovered: true, autoReplay: false }); }
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error); const chat = this.chats.get(id);
+      if (chat) chat.blockedReason = `${RECOVERY_FAILED}：${reason}`;
+      notice(`聊天「${chat?.title ?? id}」：${chat ? chat.blockedReason : reason}`);
     }
   }
   get activeCount() { return this.active.size; }

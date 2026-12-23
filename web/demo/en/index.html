@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en" data-site="../">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Nobody signs off on their own code · ApexCluster</title>
+  <meta name="description" content="Your AI says it's done. Ask for the receipt: one command copies the code to a clean place, runs the checks again and prints what really happened." />
+  <meta name="color-scheme" content="light dark" />
+  <meta property="og:title" content="Nobody signs off on their own code." />
+  <meta property="og:description" content="Your AI says it's done. Ask for the receipt." />
+  <meta property="og:image" content="https://johnson-durui.github.io/ApexCluster/share-en.png" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <link rel="icon" type="image/svg+xml" href="../receipt.svg" />
+  <link rel="alternate" hreflang="zh-CN" href="../" />
+</head>
+<body>
+  <header class="top">
+    <a class="name" href="./"><img src="../receipt.svg" alt="" width="22" height="22" />ApexCluster</a>
+    <nav><a href="../workbench.html">Workbench demo</a><a href="https://github.com/Johnson-Durui/ApexCluster">GitHub</a><a href="../" lang="zh-CN" data-lang="zh">中文</a></nav>
+  </header>
+
+  <main>
+    <section class="first">
+      <div class="lead">
+        <h1>Nobody signs off on their own code.</h1>
+        <p>Your AI says it’s done. Ask for the receipt: one command copies the code to a clean place, runs the checks again, and prints what really happened.</p>
+        <div class="line"><code id="try"><span>npx --yes </span><span>https://johnson-durui.github.io/ApexCluster/receipt.tgz </span><span>--check "npm test"</span></code><button type="button" data-copy="try">Copy</button></div>
+        <p class="aside">Works in any git repository, whoever wrote the code. No key, no account, no model.</p>
+      </div>
+      <div class="stage" id="stage">
+        <div class="desk" id="desk"></div>
+        <p class="says" id="says"><b>AI</b><span>Done. All 30 tests pass.</span></p>
+        <div class="feed" id="feed"></div>
+        <div class="machine" id="machine">
+          <output class="display" id="display">Ready to print</output>
+          <button class="key" id="key" type="button">Show the receipt</button>
+          <p>A written example. No model is called.</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="own" id="own" hidden>
+      <div class="paper" id="own-paper"></div>
+      <div>
+        <h2>This one is real.</h2>
+        <p>This repository prints receipts for itself, too. Whenever the main branch moves, the checks run again on a clean copy. Without the stamp, this page is not updated. Here is the latest one.</p>
+        <p>The fingerprint on the paper is git’s own number for this code, and anybody can compare it:</p>
+        <div class="line"><code id="tree">git rev-parse "HEAD^{tree}"</code><button type="button" data-copy="tree">Copy</button></div>
+        <p class="aside"><a href="../latest/receipt.html">Open the original</a> · <a href="../latest/receipt.json" download>Download the data</a></p>
+      </div>
+    </section>
+
+    <section class="ways">
+      <h2>Let it hand one in.</h2>
+      <p>Put this into your project. Whenever your agent says that it is done, the receipt prints by itself. If something fails, the agent takes the receipt back to work. After three returns the decision is yours.</p>
+      <div class="tabs" role="tablist">
+        <button type="button" role="tab" id="tab-claude" aria-controls="claude" aria-selected="true">Claude Code</button>
+        <button type="button" role="tab" id="tab-codex" aria-controls="codex" aria-selected="false">Codex</button>
+      </div>
+      <figure id="claude" role="tabpanel" aria-labelledby="tab-claude">
+        <figcaption><code>.claude/settings.json</code><button type="button" data-copy="claude-hook">Copy</button></figcaption>
+        <pre id="claude-hook" data-agent="Claude Code"></pre>
+      </figure>
+      <figure id="codex" role="tabpanel" aria-labelledby="tab-codex" hidden>
+        <figcaption><code>.codex/hooks.json</code><button type="button" data-copy="codex-hook">Copy</button></figcaption>
+        <pre id="codex-hook" data-agent="Codex"></pre>
+      </figure>
+    </section>
+
+    <section class="bench">
+      <h2>Print it in the workbench.</h2>
+      <p>A page that runs only on your computer: the task on the left, the receipt on the right. One click hands a failed one back to the agent. To be more certain, ask a model from another vendor to review the change.</p>
+      <a class="shot" href="../workbench.html"><img src="../workbench-en.webp" alt="The workbench: the conversation with an agent on the left, a receipt that has just been printed on the right" width="1440" height="900" loading="lazy" /></a>
+      <p class="aside"><a href="../workbench.html">Open the workbench demo</a> (prepared data, no model is called)</p>
+    </section>
+
+    <section class="open" id="open">
+      <div>
+        <h2>Somebody sent you one?</h2>
+        <p>Open it here to see whether it was changed after it was printed. It stays in your browser; nothing is uploaded.</p>
+        <label class="pick"><input type="file" id="file" accept=".json,.html" />Choose a file, or drop it here</label>
+        <p class="verdict" id="verdict" role="status"></p>
+      </div>
+      <div class="paper" id="opened"></div>
+    </section>
+
+    <section class="limits">
+      <h2>What it does not promise.</h2>
+      <ul>
+        <li>That the checks are any good. A receipt says only: these commands, on this code, ended like this.</li>
+        <li>That nobody forged it. The seal catches a changed number, but it is no signature. When in doubt, run it again on your own computer.</li>
+        <li>That the commands are safe. The clean copy is no sandbox; checks run with your rights.</li>
+      </ul>
+    </section>
+  </main>
+
+  <footer><a href="https://github.com/Johnson-Durui/ApexCluster">Source</a> · MIT</footer>
+  <script type="module" src="../story/main.ts"></script>
+</body>
+</html>

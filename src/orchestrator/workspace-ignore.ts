@@ -2,7 +2,7 @@ import { spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { existsSync, lstatSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { resolveCommand } from '../adapters/process.js';
+import { gitArguments, openGitSync, type GitCommand } from '../adapters/git.js';
 
 const START = '# BEGIN DUAL MODEL WORKBENCH GENERATED EXCLUDES';
 const END = '# END DUAL MODEL WORKBENCH GENERATED EXCLUDES';
@@ -33,13 +33,10 @@ const GENERATED_ROOTS = new Set([
   '.ruff_cache',
 ]);
 
-function git(workspaceDir: string, args: readonly string[], input?: string, acceptedStatuses: readonly number[] = [0]): string {
-  const command = resolveCommand('git');
-  if (!command) throw new Error('无法核验生成工作区：未找到 git 可执行文件');
-  if (command.via === 'cmd-fallback') throw new Error('无法核验生成工作区：Git 只能通过命令脚本启动');
-  const result = spawnSync(command.file, [...command.prefixArgs, ...args], {
+function git(command: GitCommand, workspaceDir: string, args: readonly string[], input?: string, acceptedStatuses: readonly number[] = [0]): string {
+  const result = spawnSync(command.file, [...command.prefixArgs, ...gitArguments(args)], {
     cwd: workspaceDir,
-    env: { ...process.env, NO_COLOR: '1', GIT_TERMINAL_PROMPT: '0' },
+    env: command.env,
     encoding: 'utf8',
     input,
     windowsHide: true,
@@ -76,7 +73,8 @@ function isManagedGeneratedPath(file: string): boolean {
 }
 
 function rejectTrackedGeneratedFiles(workspaceDir: string, infoDirectory: string): void {
-  const tracked = git(workspaceDir, ['ls-files', '-z'])
+  const command = openGitSync(workspaceDir);
+  const tracked = git(command, workspaceDir, ['ls-files', '-z'])
     .split('\0')
     .filter(Boolean)
     .filter(isManagedGeneratedPath);
@@ -91,6 +89,7 @@ function rejectTrackedGeneratedFiles(workspaceDir: string, infoDirectory: string
   let ignored: string[];
   try {
     ignored = git(
+      command,
       workspaceDir,
       ['-c', `core.excludesFile=${temporaryExclude}`, 'check-ignore', '--no-index', '-z', '--stdin'],
       `${tracked.join('\0')}\0`,

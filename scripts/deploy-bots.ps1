@@ -171,6 +171,9 @@ function Start-LocalBot {
     return Wait-BotHealthy -BotId $BotId -Port $port -TimeoutSec 15
   } catch {
     Stop-LocalBot -BotId $BotId
+    # The server says in one sentence why it did not start.
+    $reason = (Get-Content -LiteralPath $errLog -Tail 5 -Encoding UTF8 -ErrorAction SilentlyContinue) -join "`n"
+    if ($reason) { throw "$BotId did not start: $reason" }
     throw
   }
 }

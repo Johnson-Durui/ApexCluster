@@ -1,7 +1,8 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { z } from 'zod/v4';
+import { notice, setAside, writeFileAtomicSync } from '../../core/files.js';
 import type { CapabilityCall, CapabilityReply, CapabilityStatus, ChatCapabilityHost, ProducedFile } from '../capability-contract.js';
 import type { AgentTask, ChatAttachment, ChatRecord, ToolDefinition } from '../types.js';
 import { emptyExtensionConfig, extensionConfigSchema, type ExtensionConfig, type McpConfig } from './config.js';
@@ -43,7 +44,13 @@ function storedZip(entries: Array<{ name: string; bytes: Buffer }>) {
   for (const entry of entries) { const name = Buffer.from(entry.name, 'utf8'), crc = crc32(entry.bytes); const header = Buffer.alloc(30); header.writeUInt32LE(0x04034b50, 0); header.writeUInt16LE(20, 4); header.writeUInt16LE(0x800, 6); header.writeUInt32LE(crc, 14); header.writeUInt32LE(entry.bytes.length, 18); header.writeUInt32LE(entry.bytes.length, 22); header.writeUInt16LE(name.length, 26); local.push(header, name, entry.bytes); const directory = Buffer.alloc(46); directory.writeUInt32LE(0x02014b50, 0); directory.writeUInt16LE(20, 4); directory.writeUInt16LE(20, 6); directory.writeUInt16LE(0x800, 8); directory.writeUInt32LE(crc, 16); directory.writeUInt32LE(entry.bytes.length, 20); directory.writeUInt32LE(entry.bytes.length, 24); directory.writeUInt16LE(name.length, 28); directory.writeUInt32LE(offset, 42); central.push(directory, name); offset += header.length + name.length + entry.bytes.length; }
   const center = Buffer.concat(central), end = Buffer.alloc(22); end.writeUInt32LE(0x06054b50, 0); end.writeUInt16LE(entries.length, 8); end.writeUInt16LE(entries.length, 10); end.writeUInt32LE(center.length, 12); end.writeUInt32LE(offset, 16); return Buffer.concat([...local, center, end]);
 }
-function atomic(file: string, text: string) { mkdirSync(path.dirname(file), { recursive: true }); const tmp = `${file}.${process.pid}.${randomUUID()}.tmp`; writeFileSync(tmp, text, 'utf8'); for (let attempt = 0;; attempt++) { try { renameSync(tmp, file); return; } catch (error) { if (process.platform !== 'win32' || !['EPERM', 'EBUSY'].includes((error as NodeJS.ErrnoException).code ?? '') || attempt >= 5) throw error; Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20); } } }
+/** 设置文件只写了一半时先用默认设置启动，坏的那份留在旁边。 */
+function savedSettings(file: string): unknown {
+  if (!existsSync(file)) return undefined;
+  const text = readFileSync(file, 'utf8');
+  try { return JSON.parse(text); }
+  catch { notice(`扩展服务的设置读不出来，先用默认设置启动，需要的服务请重新设置。原来的文件另存为 ${setAside(file)}`); return undefined; }
+}
 function frontmatter(text: string) {
   const match = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/.exec(text); if (!match) throw new Error('SKILL.md缺少YAML frontmatter');
   const values: Record<string, string> = {}; for (const line of match[1]!.split(/\r?\n/)) { const item = /^([a-z][a-z0-9_-]*):\s*(.+)\s*$/.exec(line); if (item) values[item[1]!] = item[2]!.replace(/^['"]|['"]$/g, ''); }
@@ -93,15 +100,16 @@ export class ExtensionHost implements ChatCapabilityHost {
       ...(adaptedInspector ? { inspectImage: adaptedInspector } : {}),
       ...(options.env ? { env: options.env } : {}),
     });
-    this.config = existsSync(options.configFile)
-      ? extensionConfigSchema.parse(JSON.parse(readFileSync(options.configFile, 'utf8')))
+    const saved = savedSettings(options.configFile);
+    this.config = saved !== undefined
+      ? extensionConfigSchema.parse(saved)
       : options.defaultConfig
         ? extensionConfigSchema.parse(options.defaultConfig)
         : emptyExtensionConfig();
     this.validate(this.config, false);
   }
   settings() { return structuredClone(this.config); }
-  async configure(input: unknown) { const config = extensionConfigSchema.parse(input); this.validate(config); atomic(this.options.configFile, JSON.stringify(config, null, 2) + '\n'); this.config = config; this.health.clear(); this.manifests.clear(); this.skillAvailability.clear(); this.gptImage.resetHealth(); const snapshot = this.settings(); this.options.onConfigured?.(snapshot); return snapshot; }
+  async configure(input: unknown) { const config = extensionConfigSchema.parse(input); this.validate(config); writeFileAtomicSync(this.options.configFile, JSON.stringify(config, null, 2) + '\n'); this.config = config; this.health.clear(); this.manifests.clear(); this.skillAvailability.clear(); this.gptImage.resetHealth(); const snapshot = this.settings(); this.options.onConfigured?.(snapshot); return snapshot; }
   private validate(config: ExtensionConfig, validateOptionalFiles = true) {
     const names = new Set<string>();
     if (validateOptionalFiles) for (const skill of config.skills) if (skill.enabled) { skillRoot(skill.root); const meta = this.skill(skill.id, config); if (meta.id !== skill.id) throw new Error('Skill身份不一致'); }

@@ -10,6 +10,7 @@ import { pipeline } from 'node:stream/promises';
 import { z } from 'zod/v4';
 import type { WorkbenchConfig } from '../config.js';
 import { proposalToMermaid } from '../core/diagram.js';
+import { notices } from '../core/files.js';
 import { DOC_CSP, renderMarkdown, renderStandaloneHtml } from '../core/doc-model.js';
 import { buildDocModel, currentDocs, docFileNames, docSummaries, encodeRfc5987, findDocVersion, prdChecklist, prdTraceability, recordPendingCount } from '../core/docs.js';
 import type { DocVersion, Run } from '../core/types.js';
@@ -103,12 +104,11 @@ const MIME: Record<string, string> = {
   '.ico': 'image/x-icon',
 };
 
-const PLACEHOLDER = `<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>双模型架构工作台</title>
-<body style="font-family:system-ui;max-width:720px;margin:40px auto;line-height:1.6">
-<h1>双模型架构工作台（API 已运行）</h1>
-<p>网页界面尚未构建（见 docs/TASKS.md 的 T2）。构建后运行 <code>npm run build:web</code>，本服务会自动提供 web/dist。</p>
-<p>可用接口：<code>GET /api/health</code>、<code>GET /api/config</code>、<code>GET /api/runs</code> …（完整清单见 docs/SPEC.md §13）。</p>
-<p>界面参考：<code>docs/wireframe.html</code>。</p></body></html>`;
+const PLACEHOLDER = `<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>ApexCluster</title>
+<body style="font-family:system-ui;max-width:640px;margin:15vh auto;padding:0 24px;line-height:1.7">
+<h1>还没有生成网页</h1>
+<p>服务已经在运行。在项目文件夹里执行 <code>npm run build:web</code>，然后刷新这一页。用 <code>npm start</code> 启动时会自动生成。</p>
+<p lang="en">The server is running, but its page has not been built. Run <code>npm run build:web</code> in the project folder and reload. <code>npm start</code> does this by itself.</p></body></html>`;
 
 export function createApp(deps: AppDeps) {
   const { config, orchestrator: orch, bus } = deps;
@@ -125,7 +125,7 @@ export function createApp(deps: AppDeps) {
   };
 
   // ------------------------------------------------------------ 基础
-  on('GET', '/api/health', (_q, res) => send(res, 200, { ok: true, mode: 'local', time: new Date().toISOString() }));
+  on('GET', '/api/health', (_q, res) => send(res, 200, { ok: true, mode: 'local', time: new Date().toISOString(), ...(notices.length ? { notices } : {}) }));
   on('GET', '/api/session', (_q, res) => send(res, 200, { token: deps.token }));
   on('GET', '/api/config', (_q, res) =>
     send(res, 200, {
@@ -347,6 +347,10 @@ export function createApp(deps: AppDeps) {
   });
 
   // ------------------------------------------------------------ 静态页面
+  const decodePath = (urlPath: string) => {
+    try { return decodeURIComponent(urlPath); }
+    catch { throw new HttpError(400, '网址里的 % 编码不完整'); }
+  };
   const serveStatic = (urlPath: string, res: ServerResponse) => {
     const root = path.resolve(deps.staticDir);
     const index = path.join(root, 'index.html');
@@ -355,7 +359,7 @@ export function createApp(deps: AppDeps) {
       res.end(PLACEHOLDER);
       return;
     }
-    const rel = decodeURIComponent(urlPath).replace(/^\/+/, '');
+    const rel = decodePath(urlPath).replace(/^\/+/, '');
     let file = path.resolve(root, rel || 'index.html');
     if (!file.startsWith(root + path.sep) && file !== root) file = index;
     if (!existsSync(file) || statSync(file).isDirectory()) file = index; // 单页应用回退
@@ -366,7 +370,9 @@ export function createApp(deps: AppDeps) {
 
   return async (req: IncomingMessage, res: ServerResponse) => {
     try {
-      const url = new URL(req.url ?? '/', 'http://localhost');
+      // “//x”“/\x” 会被 URL 当成主机名：抛错，或把路径读成别的东西。后面几层都会再解析同一个地址，所以在入口统一拒绝。
+      if (!/^\/(?![/\\])/.test(req.url ?? '')) return send(res, 400, { error: '请求地址无效：应以一个 / 开头' });
+      const url = new URL(req.url!, 'http://localhost');
       const method = (req.method ?? 'GET').toUpperCase();
       if (url.pathname.startsWith('/internal/chat-tools/') && deps.chatHttp) {
         if (await deps.chatHttp(req, res)) return;

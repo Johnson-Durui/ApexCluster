@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawn, spawnSync, type ChildProcessWithoutNullStreams } from 'node:child_process';
-import { mkdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, realpathSync, rmdirSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createServer, get, type Server } from 'node:http';
 import path from 'node:path';
 import { test, type TestContext } from 'node:test';
@@ -229,11 +229,10 @@ test('force stop bypasses busy state, invokes shutdown, and cancels a fake model
   assert.deepEqual(lines, [protocolLine({ type: 'stopped' })]);
 });
 
-test('corrupt run JSON fails closed and leaves the listener running', async () => {
+test('a run that cannot be read right now leaves the listener running; a damaged one does not keep it from stopping', async () => {
   const dataDir = tempDir('dmw-desktop-corrupt-');
-  const runDir = path.join(dataDir, 'runs', 'broken');
-  mkdirSync(runDir, { recursive: true });
-  writeFileSync(path.join(runDir, 'run.json'), '{ not valid JSON', 'utf8');
+  const runDir = path.join(dataDir, 'runs', 'broken'); const file = path.join(runDir, 'run.json');
+  mkdirSync(file, { recursive: true });
   const server = await listeningServer();
   let shutdownCalls = 0;
   const host = new DesktopHost({
@@ -242,10 +241,16 @@ test('corrupt run JSON fails closed and leaves the listener running', async () =
     write: () => undefined,
   });
 
-  await assert.rejects(host.command({ command: 'stop' }), SyntaxError);
+  await assert.rejects(host.command({ command: 'stop' }), /EISDIR|EPERM|EACCES/);
   assert.equal(shutdownCalls, 0);
   assert.equal(server.listening, true, '无法证明空闲时不得关闭工作台');
-  await host.command({ command: 'stop', force: true });
+
+  // The start skipped this run, so nothing of it can be running. Refusing here would leave a window that never closes.
+  rmdirSync(file);
+  writeFileSync(file, '{ not valid JSON', 'utf8');
+  await host.command({ command: 'stop' });
+  assert.equal(shutdownCalls, 1);
+  assert.equal(server.listening, false);
 });
 
 test('stdin EOF and malformed input both shut down the desktop child', { timeout: 20_000 }, async (t) => {

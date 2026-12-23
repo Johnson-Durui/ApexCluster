@@ -45,6 +45,10 @@ const TEST_FILE = /(^|\/)(__tests__|tests?|specs?|e2e)\/|\.(test|spec|e2e|cy)\.[
 const RECORDED = /\.snap$|(^|\/)__(snapshots|image_snapshots)__\//;
 const RULES = /(^|\/)((vitest|jest|playwright|cypress|karma|ava|eslint|biome)\.(config|workspace)\.\w+|\.(mocharc|eslintrc|nycrc)(\.\w+)?|biome\.jsonc?|pytest\.ini|tox\.ini|setup\.cfg|tsconfig[\w.-]*\.json)$/;
 
+/** Skipped only where a system or a tool is missing: common and honest, so it is named and does not hold up the stamp. */
+const DEPENDS = /\b(?:skip|only|todo)\s*:\s*(?!\s|true\b|["'`\d])|\b(?:skipIf|runIf|skipUnless)\s*\((?!\s*true\b)/i;
+const IF = /^(?:\}?\s*else\s+)?if\b/;
+
 /** What one file contributes: the names of its tests, the lines that skip, the number of assertions. */
 export function read(file, source) {
   const language = LANGUAGES.find(item => item.file.test(file));
@@ -60,7 +64,11 @@ export function read(file, source) {
   const lineOf = index => text.slice(0, index).split('\n').length;
   return {
     tests: [...text.matchAll(language.test)].map(language.title),
-    skips: [...text.matchAll(language.skip)].map(match => { const line = lineOf(match.index); return { line, text: lines[line - 1].trim().slice(0, 160) }; }),
+    skips: [...text.matchAll(language.skip)].map(match => {
+      const line = lineOf(match.index);
+      const [before, here] = [lines[line - 2] ?? '', lines[line - 1]].map(item => item.trim());
+      return { line, text: here.slice(0, 160), when: DEPENDS.test(here) || IF.test(here) || IF.test(before) && /[{:]$/.test(before) };
+    }),
     assertions: [...text.matchAll(language.assertion)].length,
   };
 }
@@ -131,7 +139,7 @@ export function weaker({ changed, folder, commands, now, at }) {
     if (missing.length) (allNow.length < allBefore.length ? doubt : note)('tests-gone', { path: file.path, count: missing.length, names: missing.slice(0, 3), deleted: file.status === 'D' });
   }
   for (const file of files) {
-    for (const item of without(file.is.skips, file.was.skips, skip => skip.text)) doubt('newly-skipped', { path: file.path, line: item.line, text: item.text });
+    for (const item of without(file.is.skips, file.was.skips, skip => skip.text)) (item.when ? note : doubt)('newly-skipped', { path: file.path, line: item.line, text: item.text, ...(item.when ? { when: true } : {}) });
     const lost = file.was.assertions - file.is.assertions;
     if (lost > 0 && file.status !== 'D' && file.is.tests.length >= file.was.tests.length) doubt('fewer-assertions', { path: file.path, before: file.was.assertions, after: file.is.assertions });
   }

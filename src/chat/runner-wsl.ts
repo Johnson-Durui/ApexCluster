@@ -5,6 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { z } from 'zod/v4';
 import { isApiKeyEnvName, killTree } from '../adapters/process.js';
+import { sensitivePath } from './private-paths.js';
 import type { CommandRunner, RunnerAvailability, RunnerCommandInfo } from './runner-contract.js';
 import type { CommandSpec, RunnerResult } from './runner.js';
 
@@ -137,7 +138,6 @@ function inside(candidate: string, root: string): boolean {
 }
 
 function stageFiles(root: string): Array<{ path: string; size: number; sha256: string; base64: string }> {
-  const sensitive = new Set(['.env', '.git', '.ssh', '.aws', '.claude', '.codex', '.npmrc', '.pypirc', '.netrc', '.git-credentials', 'credentials.json', 'secrets.json', 'auth.json']);
   const files: Array<{ path: string; size: number; sha256: string; base64: string }> = [];
   const queue = [''];
   let total = 0;
@@ -145,8 +145,8 @@ function stageFiles(root: string): Array<{ path: string; size: number; sha256: s
     const relativeDir = queue.shift()!;
     const directory = relativeDir ? path.join(root, relativeDir) : root;
     for (const entry of readdirSync(directory, { withFileTypes: true })) {
-      if (sensitive.has(entry.name.toLowerCase())) throw new Error(`测试副本包含禁止传入 WSL 的敏感路径：${entry.name}`);
       const relative = relativeDir ? path.join(relativeDir, entry.name) : entry.name;
+      if (sensitivePath(relative.split(path.sep))) throw new Error(`测试副本包含禁止传入 WSL 的敏感路径：${relative}`);
       const absolute = path.join(root, relative);
       const info = lstatSync(absolute);
       const attributes = (info as unknown as { fileAttributes?: number }).fileAttributes ?? 0;

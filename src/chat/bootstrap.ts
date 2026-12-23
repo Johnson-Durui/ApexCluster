@@ -35,7 +35,7 @@ import { createExecBackend } from '../exec/factory.js';
 import { parseExecSettings } from '../exec/settings.js';
 import { ExecTools } from '../exec/tools.js';
 import { parsePipelineSettings } from '../pipeline/state.js';
-import type { Roster } from './roster.js';
+import type { ApiChatBinding, Roster } from './roster.js';
 
 /** Shared by the desktop and production-policy acceptance producers; callers cannot disable it. */
 export function createProductionChatRuntime(options: Omit<ChatRuntimeOptions, 'executionPolicyVersion'>): ChatRuntime {
@@ -97,7 +97,11 @@ export function loadChatRunners(dataRoot: string) {
   return { runner, availability: { available: !!runner, reason: runner ? undefined : '受控测试 runner 缺少有效的本机隔离证明', platforms, commands: runner?.commandInfo() ?? [] } };
 }
 /** A headless run can own its chat journal while sharing the configured capabilities and grants. */
-export interface BootstrapChatOverrides { driverMode?: 'api' | 'cli'; dataRoot?: string; isolatedSession?: boolean }
+export interface BootstrapChatOverrides {
+  driverMode?: 'api' | 'cli'; dataRoot?: string; isolatedSession?: boolean;
+  /** 预先写好回答的模型，用于演示：不调用任何服务，所以也不必确认费用。 */
+  api?: ApiChatBinding;
+}
 export function bootstrapChats(config: WorkbenchConfig, bridgeToken: string, cwd = process.cwd(), workspaceHost?: (registry: WorkspaceRegistry) => WorkspaceToolHost,
   overrides: BootstrapChatOverrides = {}) {
   let dataRoot = path.resolve(cwd, DEFAULT_CHAT_ROOT);
@@ -119,7 +123,7 @@ export function bootstrapChats(config: WorkbenchConfig, bridgeToken: string, cwd
     mkdirSync(dataRoot, { recursive: true });
     const info = statfsSync(dataRoot);
     if (info.bavail * info.bsize < 256 * 1024 * 1024) throw new Error('聊天数据盘可用空间少于256MiB');
-    const probe = path.join(dataRoot, `.write-check-${process.pid}`); writeFileSync(probe, 'ok', { flag: 'wx' }); unlinkSync(probe);
+    const probe = path.join(dataRoot, `.write-check-${process.pid}`); writeFileSync(probe, 'ok'); unlinkSync(probe);
     let sessionRoot = dataRoot;
     if (overrides.isolatedSession) {
       const runs = path.join(dataRoot, 'pipeline-runs');
@@ -149,11 +153,11 @@ export function bootstrapChats(config: WorkbenchConfig, bridgeToken: string, cwd
       const registryFile = shippedConfigFile(cwd, 'models.registry.json');
       const modelRegistry = loadModelRegistry(path.dirname(registryFile));
       const rosterFile = settings.rosterFile ? resolveFrom(cwd, settings.rosterFile) : shippedConfigFile(cwd, 'roster.json');
-      api = createApiChatBinding(loadRoster(rosterFile, modelRegistry), modelRegistry, readModelVerification(dataRoot), {
+      api = overrides.api ?? createApiChatBinding(loadRoster(rosterFile, modelRegistry), modelRegistry, readModelVerification(dataRoot), {
         context: apiContext,
       });
       pipelineRosters = new Map([
-        ['flagship', api.roster],
+        ['flagship', api!.roster],
         ['single-provider', loadRoster(shippedConfigFile(cwd, 'presets/roster.single-provider.json'), modelRegistry)],
       ]);
     }
@@ -194,7 +198,7 @@ export function bootstrapChats(config: WorkbenchConfig, bridgeToken: string, cwd
       : undefined;
     const workspace = workspaceHost?.(registry) ?? new WorkspaceGateway(registry, runner);
     const runtime = createProductionChatRuntime({ store, drivers, ...(api ? { api, apiRunSettings, executor, browserExecutor, pipelineSettings, pipelineRosters,
-      ...(workspace instanceof WorkspaceGateway ? { pipelineWorkspace: workspace } : {}) } : {}), workspace, capabilities, projectOutputs, bots, builtinSkillsDir, requireCostConfirmation: true });
+      ...(workspace instanceof WorkspaceGateway ? { pipelineWorkspace: workspace } : {}) } : {}), workspace, capabilities, projectOutputs, bots, builtinSkillsDir, requireCostConfirmation: !overrides.api });
     const mediaVideo = {
       status: (signal?: AbortSignal) => extensions.videoStatus(signal),
       startMinimax: (signal?: AbortSignal) => extensions.startMinimaxVideo(signal),

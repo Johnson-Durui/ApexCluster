@@ -86,7 +86,7 @@
 .chat-message.system .message-text{white-space:pre-wrap}
 .chat-message.is-fresh.user{animation:lift-in 200ms var(--ease-out)}
 .chat-message.is-fresh.answer{animation:answer-in 200ms var(--ease-out)}
-.chat-message.is-fresh.receipt{animation:fade-in 160ms var(--ease-out)}
+.chat-message.is-fresh.gate-answer{animation:fade-in 160ms var(--ease-out)}
 @keyframes lift-in{from{opacity:0;transform:translateY(8px)}}
 @keyframes answer-in{from{opacity:0;transform:translateY(4px)}}
 .answer{position:relative;display:grid;gap:8px;padding:16px 18px;border:1px solid var(--line-2);border-radius:var(--r2);background:var(--surface);font-size:var(--fs-body);line-height:1.78}
@@ -102,13 +102,13 @@
 .answer li::marker{color:var(--ghost)}
 .answer pre{padding:10px 12px;border:1px solid var(--line);border-radius:var(--r2);background:var(--code-bg);font:var(--fs-dense)/1.65 var(--mono);overflow:auto;white-space:pre}
 .answer :not(pre)>code{padding:0 4px;border-radius:var(--r1);background:var(--surface-3);font-size:12.5px}
-.receipt{display:grid;gap:2px;padding:2px 0 2px 10px;border-left:2px solid currentColor;font-size:var(--fs-dense)}
-.receipt.tone-ok{color:var(--ok)}.receipt.tone-wait{color:var(--wait)}.receipt.tone-stop{color:var(--stop)}
-.receipt-line{margin:0;display:flex;flex-wrap:wrap;align-items:baseline;gap:0 2px}
-.receipt-line i{font-style:normal;margin-right:5px}
-.receipt-line b{font-weight:600}
-.receipt-line span{color:var(--ink-2)}
-.receipt-feedback{margin:0;color:var(--muted);white-space:pre-wrap;overflow-wrap:anywhere}
+.gate-answer{display:grid;gap:2px;padding:2px 0 2px 10px;border-left:2px solid currentColor;font-size:var(--fs-dense)}
+.gate-answer.tone-ok{color:var(--ok)}.gate-answer.tone-wait{color:var(--wait)}.gate-answer.tone-stop{color:var(--stop)}
+.gate-answer-line{margin:0;display:flex;flex-wrap:wrap;align-items:baseline;gap:0 2px}
+.gate-answer-line i{font-style:normal;margin-right:5px}
+.gate-answer-line b{font-weight:600}
+.gate-answer-line span{color:var(--ink-2)}
+.gate-answer-note{margin:0;color:var(--muted);white-space:pre-wrap;overflow-wrap:anywhere}
 
 /* progress summary */
 .chat-progress{border:1px solid var(--line);border-radius:var(--r2);background:var(--surface)}

@@ -205,6 +205,7 @@ test('Windows：中文空格临时项目从其它目录双击后启动自己的�
   mkdirSync(tsxDir, { recursive: true });
   mkdirSync(path.join(project, 'web', 'dist'), { recursive: true });
   copyFileSync(path.join(process.cwd(), 'scripts', 'start.cmd'), path.join(scripts, 'start.cmd'));
+  copyFileSync(path.join(process.cwd(), 'scripts', 'prepare.mjs'), path.join(scripts, 'prepare.mjs'));
   writeFileSync(path.join(project, 'web', 'dist', 'index.html'), '<!doctype html>', 'utf8');
   writeFileSync(path.join(tsxDir, 'cli.mjs'), [
     "console.log('FAKE_TSX:' + JSON.stringify({ cwd: process.cwd(), argv: process.argv.slice(2) }));",
@@ -215,8 +216,6 @@ test('Windows：中文空格临时项目从其它目录双击后启动自己的�
   mkdirSync(elsewhere);
   const result = await runStartScript(path.join(scripts, 'start.cmd'), elsewhere);
   assert.equal(result.code, 0, result.stderr);
-  assert.match(result.stdout, /\[启动\] 双模型架构工作台：http:\/\/127\.0\.0\.1:5170/);
-  assert.match(result.stdout, /工作台已停止/);
   const marker = result.stdout.split(/\r?\n/).find((line) => line.startsWith('FAKE_TSX:'));
   assert.ok(marker, '必须实际运行临时项目中的假 tsx 入口');
   const seen = JSON.parse(marker.slice('FAKE_TSX:'.length)) as { cwd: string; argv: string[] };
@@ -224,16 +223,18 @@ test('Windows：中文空格临时项目从其它目录双击后启动自己的�
   assert.deepEqual(seen.argv, ['src\\server\\main.ts']);
 });
 
-test('Windows：中文空格目录中双击脚本会以 UTF-8 给出缺依赖提示', { skip: process.platform !== 'win32' }, async () => {
+test('Windows：中文空格目录中双击脚本，依赖装不上时说明是哪一步，并停下来', { skip: process.platform !== 'win32' }, async () => {
   const root = tempDir('dmw-t4-启动 中文 空格-');
   const project = path.join(root, '项目 目录');
   const scripts = path.join(project, 'scripts');
   mkdirSync(scripts, { recursive: true });
   const script = path.join(scripts, 'start.cmd');
   copyFileSync(path.join(process.cwd(), 'scripts', 'start.cmd'), script);
+  copyFileSync(path.join(process.cwd(), 'scripts', 'prepare.mjs'), path.join(scripts, 'prepare.mjs'));
+  // A lock file without a package.json: npm refuses at once, without the network.
+  writeFileSync(path.join(project, 'package-lock.json'), JSON.stringify({ lockfileVersion: 3, packages: { 'node_modules/tsx': { version: '1.0.0' } } }), 'utf8');
 
   const result = await runStartScript(script, root);
   assert.equal(result.code, 1);
-  assert.match(result.stdout + result.stderr, /项目依赖尚未安装/);
-  assert.match(result.stdout, /npm install/);
+  assert.match(result.stdout + result.stderr, /“安装依赖”没有成功|did not succeed: Installing packages/);
 });

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createServer, request as httpRequest, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import path from 'node:path';
-import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { Readable } from 'node:stream';
 import { fileURLToPath } from 'node:url';
@@ -317,7 +317,8 @@ test('静态页面：web/dist 不存在时返回占位页（带 CSP）', async (
     const r = await req(port, 'GET', '/');
     assert.equal(r.status, 200);
     assert.ok(String(r.headers['content-security-policy']).includes("default-src 'self'"));
-    assert.ok(r.text.includes('API 已运行'));
+    assert.match(r.text, /还没有生成网页/);
+    assert.match(r.text, /npm run build:web/);
   } finally {
     server.close();
   }
@@ -356,6 +357,25 @@ test('环境探测识别 agent 同名冲突，不把 Grok Build 版本标为 Cur
     assert.equal(finding.level, 'error');
     assert.match(finding.message, /Grok Build CLI.*并非 Cursor Agent/);
     assert.equal(report.live.length, 0);
+  } finally {
+    server.close();
+  }
+});
+
+test('写坏的请求地址得到 400/404，不是内部错误，也不影响下一个请求', async () => {
+  const { h, port, server } = await start();
+  try {
+    // 有真实页面目录时才会走到静态文件的解码。
+    const web = path.join(h.dir, 'no-web');
+    mkdirSync(web, { recursive: true });
+    writeFileSync(path.join(web, 'index.html'), '<!doctype html><title>x</title>');
+    for (const target of ['//', '/\\', '///', '//evil.example/api/health', '/%', '/%zz', '/%E4%B8', '/api/%', '*']) {
+      const r = await req(port, 'GET', target);
+      assert.ok(r.status === 400 || r.status === 404, `${target} → ${r.status} ${r.text}`);
+      assert.equal(typeof r.json().error, 'string', target);
+    }
+    assert.equal((await req(port, 'GET', '/runs/%E4%B8%AD')).status, 200, '正常的中文地址仍然打开页面');
+    assert.equal((await req(port, 'GET', '/api/health')).status, 200);
   } finally {
     server.close();
   }

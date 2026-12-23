@@ -115,6 +115,7 @@ const mockMode = ['1', 'true', 'yes'].includes((process.env.BOT_MOCK_MODE || '')
 const upstreamTimeoutMs = parseTimeoutMs(process.env.GROKBOT_TIMEOUT_MS, 60000);
 const serviceMode = mockMode ? 'mock' : 'upstream';
 const upstreamConfigured = apiKey.length > 0;
+const allowRemote = ['1', 'true', 'yes'].includes((process.env.BOT_ALLOW_REMOTE || '').trim().toLowerCase());
 const startedAtMs = Date.now();
 
 /** @type {Map<string, Array<{ role: 'user' | 'assistant', content: string }>>} */
@@ -153,6 +154,28 @@ function sendJson(res, statusCode, payload) {
     'x-content-type-options': 'nosniff',
   });
   res.end(body);
+}
+
+/**
+ * The bridge pays with the user's key and has no login, so it must be sure that no web page is asking:
+ * a page can reach this port by a rebound name (Host), across origins (Origin), or with a plain form (content type).
+ */
+function refuse(req) {
+  const address = /^(\[[0-9a-f:.]+\]|[a-z0-9.-]+)(?::\d{1,5})?$/.exec((req.headers.host || '').toLowerCase());
+  const hostname = address ? normalizeHost(address[1]) : '';
+  // Only names can be rebound. Where other machines may connect, a plain address is therefore still safe.
+  if (!isLoopbackHost(hostname) && !(allowRemote && isIP(hostname))) {
+    return { status: 403, code: 'forbidden_host', message: 'This bridge only answers requests addressed to this machine' };
+  }
+  const origin = req.headers.origin;
+  if (origin !== undefined && origin.toLowerCase() !== `http://${address[0]}`) {
+    return { status: 403, code: 'forbidden_origin', message: 'This bridge does not answer web pages' };
+  }
+  const type = (req.headers['content-type'] || '').split(';', 1)[0].trim().toLowerCase();
+  if (req.method === 'POST' && type !== 'application/json') {
+    return { status: 415, code: 'unsupported_media_type', message: 'Send the request body as application/json' };
+  }
+  return null;
 }
 
 async function readJsonBody(req) {
@@ -439,9 +462,15 @@ async function handleChatCompletions(req, res) {
   }
 }
 
-const server = http.createServer((req, res) => {
-  const url = new URL(req.url || '/', 'http://127.0.0.1');
-  if (req.method === 'GET' && url.pathname === '/health') {
+async function handle(req, res) {
+  const refusal = refuse(req);
+  if (refusal) {
+    sendJson(res, refusal.status, { error: { code: refusal.code, message: refusal.message } });
+    return;
+  }
+  // The routes are fixed texts. Building a URL from the request line would only add targets such as "//" that throw.
+  const pathname = (req.url || '').split('?', 1)[0];
+  if (req.method === 'GET' && pathname === '/health') {
     sendJson(res, 200, {
       ok: true,
       bot: BOT_ID,
@@ -453,7 +482,7 @@ const server = http.createServer((req, res) => {
     });
     return;
   }
-  if (req.method === 'GET' && url.pathname === '/v1/models') {
+  if (req.method === 'GET' && pathname === '/v1/models') {
     const models = [...new Set([defaultModel, ...FALLBACK_MODELS])];
     const created = Math.floor(startedAtMs / 1000);
     sendJson(res, 200, {
@@ -462,20 +491,43 @@ const server = http.createServer((req, res) => {
     });
     return;
   }
-  if (req.method === 'POST' && url.pathname === '/v1/chat/completions') {
-    void handleChatCompletions(req, res);
+  if (req.method === 'POST' && pathname === '/v1/chat/completions') {
+    await handleChatCompletions(req, res);
     return;
   }
-  sendJson(res, 404, { error: { code: 'not_found', message: `Route not found: ${req.method} ${url.pathname}` } });
+  sendJson(res, 404, { error: { code: 'not_found', message: `Route not found: ${req.method} ${pathname}` } });
+}
+
+const server = http.createServer((req, res) => {
+  handle(req, res).catch(error => {
+    process.stderr.write(`grokbot: a request failed: ${error?.message ?? error}\n`);
+    if (res.headersSent) res.destroy();
+    else sendJson(res, 500, { error: { code: 'internal_error', message: 'The bridge could not handle this request' } });
+  });
 });
 
-server.listen(configuredPort, bindHost, () => {
-  const address = server.address();
-  const actualPort = typeof address === 'object' && address ? address.port : configuredPort;
-  process.stdout.write(
-    `${JSON.stringify({ event: 'listening', bot: BOT_ID, host: bindHost, port: actualPort, mode: serviceMode })}\n`,
-  );
+function fail(message) {
+  process.stderr.write(`grokbot: ${message}\n`);
+  process.exitCode = 1;
+}
+
+server.on('error', error => {
+  if (error.code === 'EADDRINUSE') fail(`${bindHost}:${configuredPort} is already in use. Stop the program that uses it or choose another port with GROKBOT_PORT.`);
+  else if (error.code === 'EACCES') fail(`This system does not allow listening on ${bindHost}:${configuredPort}. Choose another port with GROKBOT_PORT.`);
+  else fail(`cannot listen on ${bindHost}:${configuredPort}: ${error.message}`);
 });
+
+if (!isLoopbackHost(bindHost) && !allowRemote) {
+  fail(`refusing to listen on ${bindHost}: everyone who can reach that address could spend with your key. Set GROKBOT_HOST=127.0.0.1, or BOT_ALLOW_REMOTE=1 if that is what you want.`);
+} else {
+  server.listen(configuredPort, bindHost, () => {
+    const address = server.address();
+    const actualPort = typeof address === 'object' && address ? address.port : configuredPort;
+    process.stdout.write(
+      `${JSON.stringify({ event: 'listening', bot: BOT_ID, host: bindHost, port: actualPort, mode: serviceMode })}\n`,
+    );
+  });
+}
 
 function shutdown() {
   server.close(() => {

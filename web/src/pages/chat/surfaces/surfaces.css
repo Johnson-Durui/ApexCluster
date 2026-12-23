@@ -103,6 +103,10 @@
   color: var(--git-add, var(--ok));
 }
 
+.surface-pill-badge.is-passed { background: var(--ok-bg); color: var(--ok); }
+.surface-pill-badge.is-failed { background: var(--err-bg); color: var(--err); }
+.surface-pill-badge.is-doubt { background: var(--wait-bg); color: var(--wait); }
+
 .surface-pill-badge.is-accent {
   background: color-mix(in srgb, var(--ai-accent, #8b5cf6) 16%, transparent);
   color: var(--ai-accent, #8b5cf6);

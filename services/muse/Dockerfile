@@ -2,6 +2,7 @@ FROM node:22-alpine
 
 ENV NODE_ENV=production \
     MUSE_HOST=0.0.0.0 \
+    BOT_ALLOW_REMOTE=1 \
     MUSE_PORT=18783 \
     MUSE_MODEL=muse-spark-1.3 \
     MUSE_UPSTREAM_URL=https://api.meta.ai/v1 \

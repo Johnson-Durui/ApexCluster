@@ -17,21 +17,16 @@ import {
   type Stats,
 } from 'node:fs';
 import path from 'node:path';
+import { copyFileFlushedSync, notice, setAside, writeFileAtomicSync } from '../core/files.js';
 import { PROJECT_OUTPUT_DIRECTORY } from '../artifacts/project-output.js';
 import { editableText, editText, type FileChange, type FileChangeResult } from './file-changes.js';
 import { buildWorkspaceDiff, type WorkspaceDiffReport } from './changes.js';
+import { sameName, sensitivePath, unsafeWindowsSegment } from './private-paths.js';
 
 const REPARSE_POINT = 0x400;
 const MAX_FILES = 20_000;
 const MAX_FILE_BYTES = 16 * 1024 * 1024;
-const SENSITIVE = new Set([
-  '.env', '.git', '.ssh', '.aws', '.azure', '.claude', '.codex', '.docker', '.gnupg', '.kube', '.terraform.d',
-  '.npmrc', '.pypirc', '.netrc', '.git-credentials',
-  'credentials.json', 'secrets.json', 'auth.json', 'id_rsa', 'id_dsa', 'id_ecdsa', 'id_ed25519',
-]);
 const SKIP_COPY = new Set(['node_modules', 'dist', 'build', '.cache', '__pycache__']);
-const WINDOWS_INVALID_SEGMENT = /[<>:"|?*\u0000-\u001f\u007f]/u;
-const WINDOWS_RESERVED_DEVICE = /^(?:con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])(?:\..*)?$/iu;
 
 export interface WorkspaceGrant {
   id: string;
@@ -90,8 +85,10 @@ interface IntegrationJournal {
 
 const REGISTRY_LOCK_WAIT = new Int32Array(new SharedArrayBuffer(4));
 const REGISTRY_LOCK_TIMEOUT_MS = 10_000;
+/** 进程号会被重新使用：崩溃留下的锁，看上去可能还有主人。锁只在同步代码里拿着，不会这么久。 */
+const REGISTRY_LOCK_ABANDONED_MS = 10 * 60_000;
 interface RegistryLockCandidate { directory: string; marker: string }
-interface RegistryLockOwner { marker: string; pid: number }
+interface RegistryLockOwner { marker: string; pid: number; since: number }
 
 function waitForRegistryLock(): void {
   Atomics.wait(REGISTRY_LOCK_WAIT, 0, 0, 10);
@@ -113,13 +110,10 @@ function lockOwner(file: string): RegistryLockOwner | undefined {
     const marker = entries[0]!;
     const match = /^owner-(\d+)-([0-9a-f-]+)\.json$/iu.exec(marker);
     if (!match) return undefined;
-    const markerPath = path.join(file, marker);
-    const info = lstatSync(markerPath);
+    const info = lstatSync(path.join(file, marker));
     if (!info.isFile() || isReparse(info)) return undefined;
-    const value = JSON.parse(readFileSync(markerPath, 'utf8')) as { pid?: unknown; token?: unknown };
-    if (typeof value.pid !== 'number' || !Number.isSafeInteger(value.pid) || value.pid < 1
-      || value.pid !== Number(match[1]) || value.token !== match[1] + '-' + match[2]) return undefined;
-    return { marker, pid: value.pid };
+    // 名字里已经有全部信息；断电后内容可能是空的。
+    return { marker, pid: Number(match[1]), since: info.mtimeMs };
   } catch {
     return undefined;
   }
@@ -144,7 +138,9 @@ function removeLockMarker(file: string, marker: string, strict = false): boolean
 
 function recoverAbandonedRegistryLock(file: string): boolean {
   const owner = lockOwner(file);
-  if (!owner || processExists(owner.pid)) return false;
+  if (!owner) return false;
+  // 自己正拿着锁时走不到这里，所以写着自己进程号的锁是上一个同号进程留下的。
+  if (owner.pid !== process.pid && Date.now() - owner.since < REGISTRY_LOCK_ABANDONED_MS && processExists(owner.pid)) return false;
   return removeLockMarker(file, owner.marker);
 }
 
@@ -180,7 +176,7 @@ function discardRegistryLockCandidate(candidate: RegistryLockCandidate): void {
   }
 }
 
-function acquireRegistryLock(file: string): string {
+function acquireRegistryLock(file: string, busy: string): string {
   const started = Date.now();
   const candidate = createRegistryLockCandidate(file);
   for (;;) {
@@ -198,15 +194,15 @@ function acquireRegistryLock(file: string): string {
       if (recoverEmptyRegistryLock(file)) continue;
       if (Date.now() - started >= REGISTRY_LOCK_TIMEOUT_MS) {
         discardRegistryLockCandidate(candidate);
-        throw new Error('工作区授权注册表正被其他进程占用。');
+        throw new Error(busy);
       }
       waitForRegistryLock();
     }
   }
 }
 
-function withRegistryLock<T>(file: string, action: () => T): T {
-  const marker = acquireRegistryLock(file);
+function withRegistryLock<T>(file: string, action: () => T, busy = '工作区授权注册表正被其他进程占用。'): T {
+  const marker = acquireRegistryLock(file, busy);
   try {
     return action();
   } finally {
@@ -219,10 +215,34 @@ function hash(data: Buffer | string): string {
 }
 
 function atomicJson(file: string, value: unknown): void {
-  mkdirSync(path.dirname(file), { recursive: true });
-  const temp = `${file}.${process.pid}.${randomUUID()}.tmp`;
-  writeFileSync(temp, `${JSON.stringify(value, null, 2)}\n`, { encoding: 'utf8', flag: 'wx' });
-  renameSync(temp, file);
+  writeFileAtomicSync(file, `${JSON.stringify(value, null, 2)}\n`);
+}
+
+/**
+ * 名单只写了一半时还认得出的文件夹。最后一个没写完的留着身份，但不算授权：
+ * 重新选择同一个文件夹，原来的聊天就能接上。
+ */
+function salvageGrants(raw: string): WorkspaceGrant[] {
+  for (let end = raw.length - 1; end > 0; end -= 1) {
+    if (raw[end] !== ',' && raw[end] !== '}') continue;
+    let state: StateFile;
+    try { state = JSON.parse(raw[end] === ',' ? `${raw.slice(0, end)}}]}` : `${raw.slice(0, end + 1)}]}`) as StateFile; }
+    catch { continue; }
+    if (state?.version !== 1 || !Array.isArray(state.workspaces)) return [];
+    return state.workspaces.filter((item) => typeof item?.id === 'string' && typeof item.path === 'string').map((item) => ({
+      ...item,
+      name: item.name ?? path.basename(item.path),
+      version: item.version ?? 1,
+      active: item.active === true,
+      grantedAt: item.grantedAt ?? new Date().toISOString(),
+    }));
+  }
+  return [];
+}
+
+/** 读不出来的记录算没有收口：不知道写到了哪里。 */
+function readJournal(file: string): IntegrationJournal | undefined {
+  try { return JSON.parse(readFileSync(file, 'utf8')) as IntegrationJournal; } catch { return undefined; }
 }
 
 function isReparse(stats: Stats): boolean {
@@ -241,17 +261,6 @@ function sameWorkspacePath(left: string, right: string): boolean {
   return process.platform === 'win32'
     ? normalizedLeft.toLowerCase() === normalizedRight.toLowerCase()
     : normalizedLeft === normalizedRight;
-}
-
-function sensitiveSegment(segment: string): boolean {
-  const lower = segment.toLowerCase();
-  return SENSITIVE.has(lower) || lower.startsWith('.env.');
-}
-
-function sensitivePath(segments: string[]): boolean {
-  const lower = segments.map(segment => segment.toLowerCase());
-  return lower.some(sensitiveSegment) || lower.some((segment, index) =>
-    segment === '.config' && ['gcloud', 'gh'].includes(lower[index + 1] ?? ''));
 }
 
 /** A rejected path has performed no file operation and can be corrected by the caller. */
@@ -283,10 +292,8 @@ const newFileHash = '文件不存在，不能使用已有文件哈希。新文�
 const staleHash = (expectedHash: string | null) => `${expectedHash ? '文件已被其他操作修改' : '文件已经存在'}，拒绝覆盖。${readAgain}`;
 
 function assertSafeWindowsSegment(segment: string): void {
-  if (!segment || segment === '.' || segment === '..') throw new WorkspacePathError('文件路径包含不安全的路径段。');
-  if (/[ .]$/u.test(segment)) throw new WorkspacePathError('Windows 路径段不能以空格或句点结尾。');
-  if (WINDOWS_INVALID_SEGMENT.test(segment)) throw new WorkspacePathError('Windows 路径段包含控制字符、通配符、备用数据流或其他非法字符。');
-  if (WINDOWS_RESERVED_DEVICE.test(segment)) throw new WorkspacePathError('Windows 路径段不能使用保留设备名。');
+  const reason = unsafeWindowsSegment(segment);
+  if (reason) throw new WorkspacePathError(reason);
 }
 
 function absoluteSegments(absolute: string): string[] {
@@ -341,6 +348,12 @@ function resolveSafe(root: string, relative: string, allowMissing = false): stri
     if (info.isFile() && info.nlink > 1) throw new Error(`文件路径包含硬链接：${relative}`);
     const actual = realpathSync.native(cursor);
     if (!inside(actual, root)) throw new Error(`文件实际路径越过授权目录：${relative}`);
+    const name = path.basename(actual);
+    if (!sameName(name, parts[index]!)) {
+      // 短文件名（ENV~1）之类的别名：先按真实名字过一遍名单，再请调用方写真实名字。
+      const real = safeRelative([...parts.slice(0, index), name].join('/'));
+      throw new WorkspacePathError(`文件路径用了别名，请写真实名字：${real.replaceAll('\\', '/')}`);
+    }
   }
   return candidate;
 }
@@ -397,6 +410,28 @@ function snapshotFile(root: string, id: string): string {
   return path.join(root, 'snapshots', id, 'snapshot.json');
 }
 
+/** 恰好叫这个名字的文件现在的哈希。Windows 上 button.tsx 也会应答 Button.tsx，那是另一个文件。 */
+function hashAt(root: string, relative: string): string | null {
+  try {
+    const absolute = resolveSafe(root, relative);
+    const actual = path.relative(root, realpathSync.native(absolute)).replaceAll('\\', '/');
+    return actual === relative ? hash(readFileSync(absolute)) : null;
+  } catch (error) {
+    if (error instanceof WorkspaceFileMissingError) return null;
+    throw error;
+  }
+}
+
+/** 断在复制和改名之间会留下临时文件。名字带进程号和随机号，只有这里会这样起名。 */
+function removeTemporaryCopies(target: string): void {
+  const folder = path.dirname(target);
+  const prefix = `${path.basename(target)}.`;
+  if (!existsSync(folder)) return;
+  for (const name of readdirSync(folder)) {
+    if (name.startsWith(prefix) && /^\d+\.[0-9a-f-]{36}(?:\.rollback)?\.tmp$/u.test(name.slice(prefix.length))) unlinkSync(path.join(folder, name));
+  }
+}
+
 export class WorkspaceRegistry {
   private readonly statePath: string;
   private readonly lockPath: string;
@@ -406,7 +441,10 @@ export class WorkspaceRegistry {
     mkdirSync(root, { recursive: true });
     this.statePath = path.join(root, 'workspaces.json');
     this.lockPath = path.join(root, '.workspaces.lock');
-    this.readState();
+    try { this.readState(); } catch (error) {
+      if (!(error instanceof SyntaxError)) throw error;
+      withRegistryLock(this.lockPath, () => this.repairState());
+    }
   }
 
   issueNativeSelectionRequest(): string {
@@ -650,7 +688,30 @@ export class WorkspaceRegistry {
     return hash(readFileSync(absolute));
   }
 
-  integrateEdit(
+  integrateEdit(workspaceId: string, baseline: WorkspaceSnapshot, edited: WorkspaceSnapshot, allowedFiles: readonly string[]): IntegrationResult {
+    return this.whileIntegrating(workspaceId, () => this.integrateLocked(workspaceId, baseline, edited, allowedFiles));
+  }
+
+  /** 启动时收口断在中途的集成，项目里不留一半的改动。 */
+  settleIntegrations(): void {
+    const directory = path.join(this.root, 'integration');
+    if (!existsSync(directory)) return;
+    for (const workspaceId of readdirSync(directory)) {
+      try {
+        if (!this.pendingJournals(workspaceId).length) continue;
+        const problem = this.whileIntegrating(workspaceId, () => this.settle(this.assert(workspaceId)));
+        if (problem) notice(problem);
+      } catch { /* 授权已撤销、文件夹不在或正被占用：留到下次向它集成时处理 */ }
+    }
+  }
+
+  private whileIntegrating<T>(workspaceId: string, action: () => T): T {
+    const locks = path.join(this.root, 'locks');
+    mkdirSync(locks, { recursive: true });
+    return withRegistryLock(path.join(locks, `${this.get(workspaceId).id}.integration`), action, '另一个工作台正在向这个项目写入改动，请稍后再试。');
+  }
+
+  private integrateLocked(
     workspaceId: string,
     baseline: WorkspaceSnapshot,
     edited: WorkspaceSnapshot,
@@ -663,8 +724,8 @@ export class WorkspaceRegistry {
     if (edited.sourceSnapshotId !== baseline.id) throw new Error('编辑副本不是从指定基线派生。');
     if (JSON.stringify(walk(baseline.path)) !== JSON.stringify(baseline.files)) throw new Error('基线快照内容已漂移。');
     if (JSON.stringify(walk(edited.path)) !== JSON.stringify(edited.files)) throw new Error('编辑快照内容已漂移。');
-    const pending = this.pendingJournals(workspaceId);
-    if (pending.length) throw new Error(`存在未收口的集成 journal：${pending.join(', ')}`);
+    const unsettled = this.settle(workspace);
+    if (unsettled) throw new Error(unsettled);
     const applied = this.findAppliedIntegration(workspaceId, baseline.id, edited.id);
     if (applied) return applied;
     const allowed = new Set(allowedFiles.map((item) => safeRelative(item).replaceAll('\\', '/')));
@@ -686,9 +747,6 @@ export class WorkspaceRegistry {
       if (currentHash(file) === (baseline.files[file] ?? null)) continue;
       throw new Error(`${file in baseline.files ? '原工作区在集成前发生变化' : '待创建文件已由其他操作创建'}：${file}`);
     }
-    const lock = path.join(this.root, 'locks', `${workspaceId}.lock`);
-    mkdirSync(path.dirname(lock), { recursive: true });
-    writeFileSync(lock, `${process.pid}\n`, { flag: 'wx' });
     const journal: IntegrationJournal = {
       version: 1,
       id: `ij-${randomUUID()}`,
@@ -719,7 +777,7 @@ export class WorkspaceRegistry {
         };
         if (entry.beforeHash) {
           const backup = path.join(backupRoot, file.split('/').join(path.sep));
-          mkdirSync(path.dirname(backup), { recursive: true }); copyFileSync(destination, backup, 0);
+          mkdirSync(path.dirname(backup), { recursive: true }); copyFileFlushedSync(destination, backup);
           entry.backup = backup;
         }
         journal.entries.push(entry);
@@ -768,8 +826,6 @@ export class WorkspaceRegistry {
       journal.error = `${error instanceof Error ? error.message : String(error)}${uncertain.length ? `；无法确认回滚：${uncertain.join(', ')}` : ''}`;
       atomicJson(journalPath, journal);
       throw new Error(`集成失败${uncertain.length ? '且回滚状态未知' : '，已回滚'}：${journal.error}`);
-    } finally {
-      if (existsSync(lock)) unlinkSync(lock);
     }
   }
 
@@ -823,15 +879,60 @@ export class WorkspaceRegistry {
     if (!existsSync(directory)) return [];
     return readdirSync(directory)
       .filter((file) => file.endsWith('.json'))
-      .filter((file) => ['pending', 'rollback_uncertain'].includes((JSON.parse(readFileSync(path.join(directory, file), 'utf8')) as IntegrationJournal).state));
+      .filter((file) => !['applied', 'rolled_back'].includes(readJournal(path.join(directory, file))?.state ?? ''));
+  }
+
+  /** 收口这个项目所有断在中途的集成。收不了口就返回原因。 */
+  private settle(workspace: WorkspaceGrant): string | undefined {
+    for (const name of this.pendingJournals(workspace.id)) {
+      const file = path.join(this.root, 'integration', workspace.id, name);
+      let problem: string | undefined;
+      try { problem = this.settleJournal(workspace, file); }
+      catch (error) { problem = error instanceof Error ? error.message : String(error); }
+      if (problem) return `上次向「${workspace.name}」写入改动时断在中途，没有自动处理：${problem} 请先核对项目里的文件，再删掉这份未收口的集成 journal：${file}`;
+    }
+    return undefined;
+  }
+
+  /** 全部写完的算完成，只写了一部分的退回原样。断掉之后文件又有别的变化，就什么都不动。 */
+  private settleJournal(workspace: WorkspaceGrant, file: string): string | undefined {
+    const journal = readJournal(file);
+    if (!journal?.entries?.length) return '记录不完整，看不出写到了哪里。';
+    const written: IntegrationJournal['entries'] = [];
+    const touched: string[] = [];
+    for (const entry of journal.entries) {
+      const current = hashAt(workspace.path, entry.path);
+      if (current === entry.afterHash) written.push(entry);
+      else if (current !== entry.beforeHash) touched.push(entry.path);
+    }
+    const backups = path.join(path.dirname(file), journal.id, 'backups');
+    if (touched.length) return `${touched.join('、')} 后来又改过，原来的内容在 ${backups}。`;
+    const complete = written.length === journal.entries.length;
+    if (!complete) {
+      const spoiled = written.filter((entry) => entry.beforeHash && (!entry.backup || !existsSync(entry.backup) || hash(readFileSync(entry.backup)) !== entry.beforeHash));
+      if (spoiled.length) return `${spoiled.map((entry) => entry.path).join('、')} 的备份不完整。`;
+      for (const entry of written.reverse()) {
+        const target = path.join(workspace.path, ...entry.path.split('/'));
+        if (!entry.beforeHash) { unlinkSync(target); continue; }
+        mkdirSync(path.dirname(target), { recursive: true });
+        const temp = `${target}.${process.pid}.${randomUUID()}.rollback.tmp`;
+        copyFileFlushedSync(entry.backup!, temp); renameSync(temp, target);
+      }
+    }
+    for (const entry of journal.entries) removeTemporaryCopies(path.join(workspace.path, ...entry.path.split('/')));
+    if (complete) journal.appliedAt = new Date().toISOString();
+    else journal.error = '写到一半时工作台中断，已退回原来的内容。';
+    atomicJson(file, { ...journal, state: complete ? 'applied' : 'rolled_back' });
+    if (written.length && !complete) notice(`上次向「${workspace.name}」写入改动时断在中途，${written.length} 个已经写入的文件退回了原来的内容。`);
+    return undefined;
   }
 
   /** Find a durable completed integration so callers can make retry side effects idempotent. */
   findAppliedIntegration(workspaceId: string, baselineSnapshotId: string, editedSnapshotId: string): IntegrationResult | undefined {
     const directory = path.join(this.root, 'integration', workspaceId);
     if (!existsSync(directory)) return undefined;
-    const journal = readdirSync(directory).filter(file => file.endsWith('.json')).map(file =>
-      JSON.parse(readFileSync(path.join(directory, file), 'utf8')) as IntegrationJournal)
+    const journal = readdirSync(directory).filter(file => file.endsWith('.json')).flatMap(file =>
+      readJournal(path.join(directory, file)) ?? [])
       .find(item => item.state === 'applied' && item.baselineSnapshotId === baselineSnapshotId && item.editedSnapshotId === editedSnapshotId);
     return journal && { journalId: journal.id, changed: [...journal.changed], created: [...journal.created], deleted: [...journal.deleted ?? []] };
   }
@@ -847,6 +948,15 @@ export class WorkspaceRegistry {
     const state = JSON.parse(readFileSync(this.statePath, 'utf8')) as StateFile;
     if (state.version !== 1 || !Array.isArray(state.workspaces)) throw new Error('工作区授权注册表格式无效。');
     return state;
+  }
+
+  private repairState(): void {
+    const raw = readFileSync(this.statePath, 'utf8');
+    try { JSON.parse(raw); return; } catch { /* 等锁的时候没有别的进程修好它 */ }
+    const workspaces = salvageGrants(raw);
+    const savedAs = setAside(this.statePath);
+    atomicJson(this.statePath, { version: 1, workspaces });
+    notice(`项目文件夹的授权名单没有写完，找回 ${workspaces.filter((item) => item.active).length} 个。少了的请重新选择一次文件夹。损坏的原件另存为 ${savedAs}`);
   }
 
   private mutate<T>(action: (state: StateFile) => T): T {

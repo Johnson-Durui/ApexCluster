@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { spawn, spawnSync, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { existsSync, realpathSync, statSync } from 'node:fs';
 import path from 'node:path';
+import { HttpError } from '../orchestrator/errors.js';
 import type { WorkspaceRegistry } from './workspace.js';
 
 export type OscState = 'working' | 'needs-you' | 'idle';
@@ -103,7 +104,9 @@ function scrubbedTerminalEnv(): NodeJS.ProcessEnv {
 
 function defaultShellSpec(): { file: string; args: string[]; label: string } {
   if (process.platform === 'win32') {
-    return { file: 'powershell.exe', args: ['-NoLogo', '-NoProfile', '-NoExit', '-Command', '-'], label: 'powershell' };
+    // 终端在用户的文件夹里启动；只写名字，Windows 会先运行那个文件夹里的 powershell.exe。
+    const file = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+    return { file, args: ['-NoLogo', '-NoProfile', '-NoExit', '-Command', '-'], label: 'powershell' };
   }
   const file = existsSync('/bin/bash') ? '/bin/bash' : '/bin/sh';
   return { file, args: [], label: path.basename(file) };
@@ -193,6 +196,8 @@ export class TerminalManager {
 
     child.stdout.on('data', handleOutput);
     child.stderr.on('data', handleOutput);
+    // 输入 exit 之后再按回车，写到的是一个已经关上的管道。没人接的 'error' 会结束整个服务；终端结束了没有，看 close。
+    child.stdin.on('error', () => undefined);
     child.on('error', (err) => {
       handleOutput(Buffer.from(`\r\n[terminal error] ${err.message}\r\n`, 'utf8'));
     });
@@ -215,8 +220,8 @@ export class TerminalManager {
 
   sendInput(id: string, data: string): void {
     const session = this.requireSession(id);
-    if (session.status !== 'running' || session.child.stdin.destroyed) {
-      throw new Error('终端已退出，无法写入输入');
+    if (session.status !== 'running' || session.child.exitCode !== null || !session.child.stdin.writable) {
+      throw new HttpError(409, '这个终端已经结束，不能再输入。请新开一个终端。');
     }
     const normalized = process.platform === 'win32' ? data.replace(/\r?\n/g, '\r\n') : data;
     session.child.stdin.write(normalized, 'utf8');

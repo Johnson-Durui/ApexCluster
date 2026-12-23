@@ -1,9 +1,14 @@
-// Shared types and helpers for ApexCluster v2.0 multi-surface workbench panes.
+// Shared types and helpers of the panes on the right side of the workbench.
+import type { ReceiptEntry } from '../../../lib/receipts';
 
-export type WorkspaceSurface = 'observatory' | 'diff' | 'terminal' | 'preview' | 'arena';
+export type WorkspaceSurface = 'receipt' | 'diff' | 'terminal' | 'preview' | 'observatory' | 'arena';
+
+/** What the newest receipt says, for the tab. */
+export type ReceiptStatus = 'running' | NonNullable<ReceiptEntry['verdict']>;
 
 export type LayoutPreset =
   | 'focus-chat'
+  | 'receipt'
   | 'observatory'
   | 'code-diff'
   | 'terminal'
@@ -24,6 +29,7 @@ export interface DiffReviewNote {
 export type TerminalOscState = 'idle' | 'working' | 'needs-you';
 
 export interface SurfaceBadges {
+  receipt?: ReceiptStatus;
   observatoryActive?: number;
   diffFiles?: number;
   diffAdded?: number;
@@ -43,12 +49,12 @@ export interface PresetPlan {
   fraction: number | null;
 }
 
-export const SURFACE_STORAGE_KEY = 'apex:workbench:surface:v2';
+export const SURFACE_STORAGE_KEY = 'apex:workbench:surface:v3';
 
 export function resolveLayoutPreset(preset: LayoutPreset): PresetPlan {
   switch (preset) {
     case 'focus-chat':
-      return { surface: 'observatory', collapsed: true, fraction: null };
+      return { surface: 'receipt', collapsed: true, fraction: null };
     case 'code-diff':
       return { surface: 'diff', collapsed: false, fraction: 0.38 };
     case 'terminal':
@@ -58,13 +64,16 @@ export function resolveLayoutPreset(preset: LayoutPreset): PresetPlan {
     case 'arena':
       return { surface: 'arena', collapsed: false, fraction: 0.44 };
     case 'observatory':
-    default:
       return { surface: 'observatory', collapsed: false, fraction: 0.44 };
+    case 'receipt':
+    default:
+      return { surface: 'receipt', collapsed: false, fraction: 0.48 };
   }
 }
 
 export function isWorkspaceSurface(value: unknown): value is WorkspaceSurface {
   return (
+    value === 'receipt' ||
     value === 'observatory' ||
     value === 'diff' ||
     value === 'terminal' ||
@@ -76,9 +85,9 @@ export function isWorkspaceSurface(value: unknown): value is WorkspaceSurface {
 export function readStoredSurface(): WorkspaceSurface {
   try {
     const raw = localStorage.getItem(SURFACE_STORAGE_KEY);
-    return isWorkspaceSurface(raw) ? raw : 'observatory';
+    return isWorkspaceSurface(raw) ? raw : 'receipt';
   } catch {
-    return 'observatory';
+    return 'receipt';
   }
 }
 
