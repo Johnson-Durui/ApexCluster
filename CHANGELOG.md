@@ -1,6 +1,50 @@
 # Changelog
 
-All notable changes to **ApexCluster** (Multi-Agent Workbench) are documented here. The format follows Keep a Changelog, and versions follow semantic versioning.
+What changed for people who use ApexCluster. Versions follow semantic versioning.
+
+## [3.0.0] - 2026-12-23
+
+ApexCluster now does one thing first: whoever wrote the code, the checks run again in a clean place, and what happened is printed as a receipt.
+
+### New
+
+- **The receipt**, a tool of its own in `receipt/`. It works in any git repository, without a key, an account, Docker or a model: `npx --yes https://johnson-durui.github.io/ApexCluster/receipt.tgz --check "npm test"`. It freezes the working folder as a git tree, unpacks that tree outside the repository, installs from the lock file, runs the checks and prints the result next to what the AI had claimed. Tests that vanished, were skipped or assert less, and check scripts edited in the same change, are marked.
+- `receipt verify` runs a receipt again and compares. `receipt hook` lets Claude Code and Codex hand in a receipt whenever they stop, and sends them back to work when a check failed.
+- **Receipts in the workbench**: for a chat, for a project folder, and for a finished step-by-step run. One component, one look, with export as HTML and JSON.
+- `npm run demo` starts the real workbench with a small real repository and prepared model answers. The tests and the receipt are real. No key is needed.
+- A web page that prints a receipt in front of you, and checks in your browser whether one you were sent was changed.
+- The shared notes (`SOUL.md`, `MEMORY.md`) now reach every model. Before, the page said so, but nothing read them.
+- Agents can edit parts of a file, delete, rename, and write into folders that do not exist yet.
+- A finished turn says who checked it: checked, reviewed, or not checked, with the reason.
+
+### Changed
+
+- **The interface is quieter.** One sentence and one field at the start, one control for who works on it, and the panes on the right in everyday words. Light paper colours, one accent. What was on the first screen before is one step away. On a phone, one part is shown at a time.
+- `npm start` installs and builds what is missing. Separate `npm ci` calls are no longer needed.
+- The default team is made of models that work on this computer. The page names every replacement before the first message is sent.
+- The small model that could look at messages first is off, unless you switch it on, and it no longer cancels repeated questions.
+- A failed tool call is answered to the model instead of ending the task.
+- The plan that is shown before the work starts is written in the language of your message.
+- The package is called `apexcluster`. Existing data folders, settings, environment variables and routes keep their names, so nothing has to be moved.
+- git 2.31 or newer is needed. In a container, the bot bridges listen beyond the container only with `BOT_ALLOW_REMOTE=1`.
+
+### Fixed
+
+- An opened repository can no longer choose which programs run. That covers a `git.exe` or `node.exe` in its folder, and the hooks, filters, file watchers, diff and transport programs in its settings, also in repositories inside a build folder.
+- Private files are recognised by their real name, however the path is written, and do not reach a model or the change list. The change list judges both names of a renamed file and does not follow folder links out of the project.
+- A second workbench on the same data folder stops and names the address of the first.
+- The bot bridges refuse requests from other web pages.
+- One damaged chat or review, a full disk, a missing program or a finished terminal no longer stop the whole server. Damaged files are kept under another name.
+- A crash in the middle of putting changes together is settled at the next start, and a project is no longer locked for good.
+- A chat is called finished only when it is. A refused first message no longer locks the choice of project and team.
+- Notes and settings cannot be overwritten before they were read. A preview shows the page it names. Removing a separate copy that has changes says why it did not work.
+- Starting problems (port in use, old Node.js, no write access) are explained in one sentence.
+- The whole chat view is in English when English is chosen. The pages "Reviews" and "Process" and part of the settings are still in Chinese.
+
+### Removed
+
+- The old settings page, which could not be reached any more, and the start screen with the six cards.
+- Star charts, badges and the comparison table in the README.
 
 ## [2.0.0] - 2026-12-09
 
