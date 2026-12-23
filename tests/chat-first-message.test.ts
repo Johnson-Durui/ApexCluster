@@ -14,7 +14,7 @@ import { loadModelRegistry, modelSpecHash } from '../src/providers/registry.js';
 import { ScriptedProvider } from '../src/providers/scripted.js';
 import { providerSdkVersions } from '../src/providers/verification.js';
 import { makeHarness, tempDir } from './helpers.js';
-import { bench, builder, say, serve } from './fixtures/scripted-chat.js';
+import { ask, bench, builder, say, serve } from './fixtures/scripted-chat.js';
 
 const models = loadModelRegistry('config');
 const shipped = loadRoster('config/roster.json', models);
@@ -134,4 +134,18 @@ test('the list says who has to act and how a finished turn was checked', t => {
   chat.pipeline!.stage = 'completed';
   store.save(chat);
   assert.deepEqual(entry(), { status: 'completed', gate: undefined, acceptance: { state: 'unchecked', reason: '没有交给别人检查' } });
+});
+
+test('everybody who answers the person is told to use the language of the last message', async t => {
+  const rule = /回答和提问都用用户最近一条消息的语言/;
+  const heard: string[] = [];
+  const fx = bench(t, turn => { heard.push(turn.init.system); return say('Done.'); });
+  await ask(fx);
+  await ask(fx, builder);
+  assert.equal(heard.length, 2);
+  for (const system of heard) assert.match(system, rule);
+  let told = '';
+  const cli = bench(t, { cli: async input => { told = input.systemPrompt; } });
+  await ask(cli);
+  assert.match(told, rule);
 });
