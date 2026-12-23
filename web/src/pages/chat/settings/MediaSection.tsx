@@ -330,7 +330,7 @@ function GptImageConfigPanel({ settings, onChange }: { settings: ChatSettings; o
             onChange={event => update({ command: event.target.value })}
             placeholder="例如 python 或 F:\Tools\gpt-image-26.exe"
           />
-          <small>以 shell: false 直接执行，避免命令注入。</small>
+          <small>直接执行，不经过 shell。</small>
         </label>
         <label className="settings-field span-2">
           命令行参数 (args，每行一个)

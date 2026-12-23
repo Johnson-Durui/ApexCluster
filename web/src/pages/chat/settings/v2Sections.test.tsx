@@ -273,7 +273,7 @@ describe('BuiltinSkillsBrowser & settingsDraft persistence', () => {
     expect(html).toContain('内置开源 Skill 目录（6 项）');
     expect(html).toContain('设计视觉');
     expect(html).toContain('学术科研');
-    expect(html).toContain('工作流编排');
+    expect(html).toContain('分工');
     expect(html).toContain('工程调试');
     expect(html).toContain('来源研究');
     expect(html).toContain('文档交付');
