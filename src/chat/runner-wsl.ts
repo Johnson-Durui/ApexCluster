@@ -198,6 +198,7 @@ async function invokeWsl(options: NormalizedOptions, runtimeSource: string, gues
     child.stderr.on('data', (chunk) => stderr.push(Buffer.from(chunk)));
     child.once('error', (cause) => { error = cause.message; });
     child.once('close', (code) => { clearTimeout(timer); resolve({ code, stdout: Buffer.concat(stdout).toString('utf8'), stderr: Buffer.concat(stderr).toString('utf8'), ...(error ? { error } : {}) }); });
+    child.stdin.on('error', () => undefined); // 没读完输入就结束了；原因在退出码和 stderr 里。
     child.stdin.end(stdin ?? undefined);
   });
 }
@@ -320,6 +321,7 @@ export class WslTestRunner implements CommandRunner {
     child.stderr.on('data', (chunk) => append(runtimeErrors, Buffer.from(chunk)));
     child.once('error', (error) => { spawnError = error.message; settleIdentity(); });
     const close = new Promise<{ code: number | null; signal: NodeJS.Signals | null }>((resolve) => child.once('close', (code, childSignal) => { settleIdentity(); resolve({ code, signal: childSignal }); }));
+    child.stdin.on('error', () => undefined);
     child.stdin.end(JSON.stringify(request));
     const stop = async (): Promise<boolean> => {
       if (stopping) return stopping;
@@ -330,10 +332,12 @@ export class WslTestRunner implements CommandRunner {
           if (timer) clearTimeout(timer);
         }
         if (guestPid === null || !guestStarttime) { if (child.pid) await killTree(child.pid, 'win32'); return false; }
-        const control = { ...runtimeRequest(this.proof, this.options, this.runtimeSource), mode: 'control', marker, pid: guestPid, starttime: guestStarttime, stagedRoot };
-        const result = await invokeWsl(this.options, this.runtimeSource, [], JSON.stringify(control), 12_000);
         let confirmed = false;
-        try { confirmed = result.code === 0 && JSON.parse(result.stdout).confirmed === true; } catch { confirmed = false; }
+        try {
+          const control = { ...runtimeRequest(this.proof, this.options, this.runtimeSource), mode: 'control', marker, pid: guestPid, starttime: guestStarttime, stagedRoot };
+          const result = await invokeWsl(this.options, this.runtimeSource, [], JSON.stringify(control), 12_000);
+          confirmed = result.code === 0 && JSON.parse(result.stdout).confirmed === true;
+        } catch { confirmed = false; }
         if (child.pid) await killTree(child.pid, 'win32');
         return confirmed;
       })();
