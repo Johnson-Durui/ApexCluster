@@ -83,10 +83,16 @@ const FAILURE = [
   /^test (.+) \.\.\. FAILED$/gm, // cargo
 ];
 
+/** node:test marks a group with a failed test as failed, too. Its list at the end has the tests only. */
+const withoutGroups = text => {
+  const [before, ...lists] = text.split(/^✖ failing tests:$/m);
+  return lists.length ? lists.map(list => list.split(/^(?:> |▶ |✔ |ℹ )/m)[0]).join('\n') : before;
+};
+
 /** The few lines a person would look for first: names of failed tests, else lines that say error, else the end. */
 export function reasons(text, limit = 3) {
   const lines = text.split('\n').map(line => line.trim()).filter(Boolean);
-  const named = [...new Set(FAILURE.flatMap(pattern => [...text.matchAll(pattern)].map(match => match[1].trim())))];
+  const named = [...new Set(FAILURE.flatMap((pattern, index) => [...(index ? text : withoutGroups(text)).matchAll(pattern)].map(match => match[1].trim())))];
   if (named.length) return { lines: named.slice(0, limit), more: Math.max(0, named.length - limit) };
   const errors = lines.filter(line => /\berror\b|\bcannot find\b|\bnot found\b|\bexpected\b/i.test(line) && !/^(npm (err!|error) (code|path|command|errno|syscall|a complete log)|\d+ errors?$)/i.test(line));
   return { lines: (errors.length ? errors : lines.slice(-limit)).slice(0, limit), more: 0 };
