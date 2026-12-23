@@ -96,6 +96,51 @@ test('a forger who fixes the seal still has to make the list fit the code', t =>
   assert.equal(runs(), 1);
 });
 
+const COUNTED = { 'a.test.mjs': "import { test } from 'node:test';\ntest('one', () => {});\ntest('two', () => {});\n" };
+
+test('a forged number of tests, a removed note, another list: with a new seal, but they do not come out again', t => {
+  const repo = lab(t, COUNTED);
+  repo.write({ 'a.test.mjs': COUNTED['a.test.mjs'].replace(/test\('two.*\n/, ''), 'b.txt': 'new\n' });
+  assert.equal(repo.run(['--check', 'node --test a.test.mjs']).status, 3);
+  const honest = repo.receipt();
+  const second = change => { writeFileSync(repo.file('receipt.json'), JSON.stringify(honest)); rewrite(repo, change, true); return repo.run(['verify', '--yes']); };
+
+  const fine = second(() => {});
+  assert.equal(fine.status, 0, fine.all);
+  assert.match(fine.out, /still SEE NOTES/);
+  assert.match(fine.out, /Not checked, because nobody can/);
+
+  const counts = second(record => { Object.assign(record.checks[0].tests[0], { total: 214, passed: 214 }); });
+  assert.equal(counts.status, 1);
+  assert.match(counts.out, /then 214 passed, now 1 passed/);
+
+  const notes = second(record => { Object.assign(record, { marks: [], accepted: true, verdict: 'passed' }); });
+  assert.equal(notes.status, 1);
+  assert.match(notes.out, /The notes.*2 not on the paper/);
+  assert.match(notes.out, /gone 1 test/);
+
+  const list = second(record => { record.code.changed = record.code.changed.filter(item => item.path !== 'a.test.mjs'); });
+  assert.equal(list.status, 1);
+  assert.match(list.out, /does not fit the code/);
+});
+
+test('a page that shows something else than its data does not hold', t => {
+  const { repo, outside } = setup(t);
+  writeFileSync(outside, 'bad');
+  assert.equal(repo.run(['--check', 'node check.mjs']).status, 1);
+  const file = repo.file('receipt.html');
+  const html = readFileSync(file, 'utf8');
+  assert.equal(repo.run(['verify', file, '--yes']).status, 0, 'as it was printed');
+  writeFileSync(file, html.replaceAll('\n', '\r\n'));
+  assert.equal(repo.run(['verify', file, '--yes']).status, 0, 'sent by mail, with other line endings');
+  assert.match(html, />SENT BACK</);
+  writeFileSync(file, html.replace('>SENT BACK<', '>PASSED<'));
+  const result = repo.run(['verify', file, '--yes']);
+  assert.equal(result.status, 1);
+  assert.match(result.out, /does not show what its data say/);
+  assert.match(result.out, /still SENT BACK/);
+});
+
 test('not a receipt, no receipt', t => {
   const repo = lab(t, { 'x.json': '{"format":"something else"}' });
   assert.match(repo.run(['verify']).err, /no receipt/i);

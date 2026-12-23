@@ -115,6 +115,16 @@ test('receipts printed by a terminal or a hook are in the pile too', { timeout: 
   const [entry] = desk.overview(workspace).receipts;
   assert.deepEqual([entry?.id, entry?.source, entry?.verdict, entry?.checks], ['terminal', 'terminal', 'passed', ['node ok.mjs']]);
   assert.equal(desk.read(workspace, 'terminal').record?.verdict, 'passed');
+  // A repository from somebody else may bring a file that only looks like a receipt. The others in the pile still show.
+  const file = path.join(workspace.path, '.receipt', 'receipt.json');
+  const good = JSON.parse(readFileSync(file, 'utf8')) as Record<string, unknown>;
+  for (const wrong of [{ issuedAt: 'x' }, { checks: [{ command: 5 }] }, { code: null }]) {
+    writeFileSync(file, JSON.stringify({ ...good, ...wrong }));
+    assert.deepEqual(desk.overview(workspace).receipts, [], JSON.stringify(wrong));
+    const shown = spawnSync(process.execPath, [tool, 'show', '--lang', 'en'], { cwd: workspace.path, encoding: 'utf8', windowsHide: true });
+    assert.equal(shown.status, 2);
+    assert.match(shown.stderr, /^\S.* is not a receipt\.\n$/, 'one sentence, no stack trace');
+  }
 });
 
 test('over HTTP: only with the token, only for granted folders, and no way out of the drawer', { timeout: 120_000 }, async t => {

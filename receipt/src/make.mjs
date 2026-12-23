@@ -2,18 +2,19 @@
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { arch, platform, release, tmpdir, version } from 'node:os';
 import path from 'node:path';
-import { plain } from './claim.mjs';
+import { countIn, plain } from './claim.mjs';
 import { counts, reasons } from './counts.mjs';
-import { drift, freeze, makeRepository, open, restore, untreated } from './freeze.mjs';
-import { git, Problem } from './git.mjs';
+import { drift, freeze, leftOut, makeRepository, open, restore, untreated } from './freeze.mjs';
+import { git, list, Problem } from './git.mjs';
 import { page } from './page.mjs';
 import { baseOf, describe, drawer, FORMAT, judge, put, sealOf } from './record.mjs';
 import { discreet, environment, inside, run, withTools } from './run.mjs';
 import { bringIn, installation, usualChecks } from './setup.mjs';
 import { end, head, item } from './slip.mjs';
-import { loader, reach, weaker } from './weaker.mjs';
+import { holdsTests, loader, reach, weaker } from './weaker.mjs';
 
 export const VERSION = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
+export const TOOL = `apexcluster-receipt ${VERSION}`;
 
 /** A room of our own outside the repository: the copy, and git's working files beside it. */
 function room(repo) {
@@ -59,7 +60,7 @@ const now = () => {
 };
 
 /**
- * @param {object} options  cwd, checks, setup, withFiles, link, env, timeoutMs, maxFile, base, out, claim, by, acceptNotes, keep, code
+ * @param {object} options  cwd, checks, setup, withFiles, link, env, timeoutMs, maxFile, base, began, start, out, claim, by, acceptNotes, keep, code
  * @param {object} w        the words (en or zh)
  * @param {object} printer  where the paper comes out: rows(rows), busy(name, time), tear(up)
  */
@@ -67,7 +68,7 @@ export async function make(options, w, printer) {
   const repo = open(options.cwd);
   const wanted = options.checks.length ? options.checks : usualChecks(options.cwd, repo.top);
   if (!wanted.length) throw new Problem('no-checks');
-  const base = baseOf(repo, options.base);
+  const start = options.start ?? baseOf(repo, options.base, options.began);
   const out = options.out ?? path.join(repo.top, '.receipt');
   const { root, work, copy } = room(repo);
   let kept = options.keep;
@@ -76,11 +77,12 @@ export async function make(options, w, printer) {
     makeRepository(frozen, parts, copy, work);
     const asTheyAre = untreated(parts);
     const here = path.join(copy, repo.folder);
-    const { code, changed } = describe(frozen, base);
+    const { code, changed, unseen } = describe(frozen, start);
     code.broughtIn = bringIn({ copied: options.withFiles, linked: options.link }, repo.top, copy);
 
     const { env, removed, hidden } = environment(repo.top, options.env);
     const discretion = { hidden, folders: [copy, repo.top, root] };
+    code.baseSubject &&= discreet(code.baseSubject, discretion);
     const load = loader(copy);
 
     const found = options.setup ? null : installation(here, copy);
@@ -88,10 +90,10 @@ export async function make(options, w, printer) {
     const installs = options.setup?.map(command => ({ folder: here, command })) ?? (found && !linked ? [found] : []);
     const waiting = (command, folder) => ({ command, ...(folder === here ? {} : { folder: path.relative(copy, folder).replaceAll('\\', '/') || '.' }), outcome: 'not-run' });
     const record = {
-      format: FORMAT, tool: `apexcluster-receipt ${VERSION}`, issuedAt: now(),
+      format: FORMAT, tool: TOOL, issuedAt: now(),
       code, claim: options.claim ? plain(options.claim).trim() || null : null,
       people: { author: options.by ? plain(options.by).trim() || null : null, checker: null },
-      machine: { ...place(), secretsRemoved: Object.keys(removed).length, letThrough: options.env.filter(name => process.env[name] !== undefined) },
+      machine: { ...place(), secretsRemoved: Object.keys(hidden).filter(name => name in removed).length, letThrough: options.env.filter(name => process.env[name] !== undefined) },
       setup: installs.map(({ command, folder }) => waiting(command, folder)),
       checks: wanted.map(command => ({ ...waiting(command, here), ...scriptBehind(command, repo.folder, load) })),
       marks: [], accepted: Boolean(options.acceptNotes), verdict: 'unfinished',
@@ -135,6 +137,11 @@ export async function make(options, w, printer) {
 
     if (!options.code) code.movedOn = drift(frozen);
     record.marks = [...weaker({ changed, folder: repo.folder, commands: wanted, now: load, at: frozen.at }), ...observed(record), ...asTheyAre];
+    const unseenTests = options.code ? [] : ignoredTests(repo).filter(name => !code.broughtIn.some(item => name === item.path || name.startsWith(`${item.path}/`)));
+    if (unseenTests.length) record.marks.push({ level: 'note', kind: 'tests-ignored', paths: unseenTests });
+    const absent = leftOut(frozen);
+    if (absent.length) record.marks.push({ level: 'note', kind: 'from-index', paths: absent });
+    if (unseen) record.marks.push({ level: 'note', kind: 'not-compared', commit: code.base.slice(0, 7) });
     if (record.accepted && record.marks.some(mark => mark.level === 'doubt')) record.marks.push({ level: 'note', kind: 'accepted' });
     record.verdict = judge(record);
     store();
@@ -159,9 +166,39 @@ function scriptBehind(command, folder, load) {
   return script ? { script: script.text } : {};
 }
 
+/** Folders that git ignores for good reason: installed packages, builds, caches. Nobody writes tests there. */
+const PRODUCED = /^(node_modules|bower_components|vendor|dist|build|out|target|coverage|obj|bin|env|venv|site-packages|__pycache__|\..+)$/;
+
+/** Tests that lie in the folder but are ignored by git: they are not in the frozen code, so nobody ran them. */
+function ignoredTests(repo) {
+  const found = [];
+  let left = 20_000;
+  const walk = folder => {
+    for (const entry of readdirSync(path.join(repo.top, folder), { withFileTypes: true })) {
+      if (!left--) return;
+      const name = `${folder}${entry.name}`;
+      if (entry.isDirectory()) { if (!PRODUCED.test(entry.name)) walk(`${name}/`); } else if (entry.isFile() && holdsTests(name)) found.push(name);
+    }
+  };
+  for (const name of list(git(['ls-files', '--others', '--ignored', '--exclude-standard', '--directory', '-z'], { cwd: repo.top }))) {
+    if (name.split('/').some(part => PRODUCED.test(part))) continue;
+    if (name.endsWith('/')) walk(name);
+    else if (holdsTests(name)) found.push(name);
+  }
+  // A test that was compiled lies next to its source, and the source did run.
+  const compiled = name => /\.[cm]?jsx?$/.test(name) && ['.ts', '.tsx', '.mts', '.cts'].some(end => existsSync(path.join(repo.top, name.replace(/\.[cm]?jsx?$/, end))));
+  return found.filter(name => !compiled(name));
+}
+
 /** What the run itself showed, beside pass and fail. */
-function observed({ checks, setup, code, machine }) {
+function observed({ checks, setup, code, machine, claim }) {
   const marks = [];
+  // It named a number of tests, and another number passed. One check alone may be meant, or all of them together.
+  const said = countIn(claim);
+  const found = checks.map(check => (check.tests ?? []).filter(tests => tests.unit !== 'packages')).filter(tests => tests.length);
+  const sum = (tests, key) => tests.reduce((total, item) => total + item[key], 0);
+  const fair = [...found, found.flat()].flatMap(tests => [sum(tests, 'passed'), sum(tests, 'total')]);
+  if (said !== null && found.length && !fair.includes(said)) marks.push({ level: 'doubt', kind: 'other-number', said, passed: sum(found.flat(), 'passed') });
   for (const check of checks) {
     for (const tests of check.tests ?? []) {
       if (check.outcome === 'passed' && tests.total === 0) marks.push({ level: 'doubt', kind: 'no-tests', command: check.command });
@@ -191,7 +228,7 @@ function hints(record, texts, { repo, removed, here }) {
   const modules = /Cannot find (?:module|package) '([^']+)'/.exec(failed);
   return [
     ...ignored.slice(0, 3).map(name => ['left-out', name]),
-    ...Object.keys(removed).filter(mentioned).slice(0, 3).map(name => ['secret', name]),
+    ...Object.keys(removed).filter(name => name.length > 3 && mentioned(name)).slice(0, 3).map(name => ['kept-out', name]),
     ...(modules && !record.setup.length && existsSync(path.join(repo.top, 'node_modules')) && !existsSync(path.join(here, 'node_modules')) ? [['not-installed', modules[1]]] : []),
   ];
 }

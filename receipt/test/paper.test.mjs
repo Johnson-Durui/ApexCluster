@@ -28,7 +28,9 @@ const record = more => ({
     { level: 'doubt', kind: 'newly-skipped', path: 'test/a.test.mjs', line: 88, text: "test.skip('x')" }, { level: 'doubt', kind: 'fewer-assertions', path: 'test/a.test.mjs', before: 12, after: 3 },
     { level: 'doubt', kind: 'script-edited', path: 'package.json', name: 'test', before: 'vitest run', after: 'echo ok' }, { level: 'doubt', kind: 'exit-masked', name: 'test', text: 'vitest || true' },
     { level: 'doubt', kind: 'no-tests', command: 'npm test' }, { level: 'doubt', kind: 'green-with-failures', command: 'npm test', count: 2 },
-    ...['tests-edited', 'snapshots-edited', 'rules-edited', 'moved-on'].map(kind => ({ level: 'note', kind, paths: ['a', 'b', 'c', 'd', 'e'] })), { level: 'note', kind: 'reused', command: 'go test', count: 2 },
+    { level: 'doubt', kind: 'tests-gone', path: 'edge.test.js', to: 'edge.test.js.off', count: 2, names: ['one', 'two'], deleted: false }, { level: 'doubt', kind: 'tests-gone', path: 'FooTest.java', count: 0, names: [], deleted: true },
+    { level: 'doubt', kind: 'other-number', said: 30, passed: 4 }, { level: 'doubt', kind: 'check-edited', path: 'scripts/check.js', command: 'npm test' }, { level: 'note', kind: 'check-edited', path: 'Makefile', command: 'make test' }, { level: 'note', kind: 'not-compared', commit: '4c85503' },
+    ...['tests-edited', 'snapshots-edited', 'rules-edited', 'moved-on', 'tests-moved', 'test-files-gone', 'tests-ignored', 'from-index'].map(kind => ({ level: 'note', kind, paths: ['a', 'b', 'c', 'd', 'e'] })), { level: 'note', kind: 'reused', command: 'go test', count: 2 },
     { level: 'note', kind: 'rewrote', command: 'npm run lint', paths: ['a.txt'] }, { level: 'note', kind: 'submodule', path: 'vendor/lib' }, { level: 'note', kind: 'link', path: 'x', target: '../y' },
     { level: 'note', kind: 'brought', how: 'copied', paths: ['.env'] }, { level: 'note', kind: 'environment', names: ['KEY'] }, { level: 'note', kind: 'accepted' },
   ],
@@ -73,6 +75,10 @@ test('the page and the file give the same receipt back, and nothing else is one'
     assert.equal(shown.claim, 'All </script> tests pass ');
   }
   for (const text of ['', '{}', '[]', 'null', '<html></html>', '{"format":"apexcluster-receipt/1"}']) assert.equal(readIn(text), null, text);
+  // Put together wrongly, by accident or on purpose: no receipt, and no crash.
+  const broken = [{ issuedAt: 'x' }, { issuedAt: 5 }, { verdict: 'fine' }, { checks: [] }, { checks: [null] }, { checks: [{ command: 5, outcome: {} }] }, { marks: null }, { setup: 'npm ci' }, { people: null }, { code: { tree: TREE } }, { code: { ...record().code, tree: '<b>' } }];
+  for (const more of broken) assert.equal(readIn(JSON.stringify(record(more))), null, JSON.stringify(more));
+  assert.ok(readIn(JSON.stringify(record({ marks: [{ level: 'note', kind: 'tests-edited' }, { level: 'note', kind: 'constructor' }, { level: 'note', kind: 'from a later version' }] }))), 'a note that is not known here is shown by its name');
 });
 
 test('no line is wider than the paper, whatever comes in', () => {
@@ -135,6 +141,9 @@ test('a claim is quoted without its pictures, and a claim with numbers never get
   const said = more => slip(record({ marks: [], ...more }), en).filter(row => row.type === 'pair').slice(-2).map(row => `${row.left}: ${row.right}`);
   assert.deepEqual(said({ claim: '✅ All 214 tests pass! 🎉' }), ['It said: All 214 tests pass!', 'Measured: 211 passed, 3 failed, and 3 other checks did not pass']);
   assert.deepEqual(said({ claim: 'All 214 tests pass', checks: [{ command: 'x', outcome: 'passed', exitCode: 0, durationMs: 1 }] }), ['It said: All 214 tests pass', 'Measured: 1 check passed, no tests counted']);
+  // The same tests may run in two checks: their numbers stand side by side and are not added up.
+  const twice = ['npm test', 'npm run all'].map(command => ({ command, outcome: 'passed', exitCode: 0, durationMs: 1, tests: [{ runner: 'node:test', total: 3, passed: 3, failed: 0, skipped: 0 }] }));
+  assert.deepEqual(said({ claim: 'All 3 tests pass', checks: twice }), ['It said: All 3 tests pass', 'Measured: npm test: 3 passed; npm run all: 3 passed']);
 });
 
 test('the verdict: failures weigh more than notes, an interrupted run is no result', () => {

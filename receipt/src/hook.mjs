@@ -33,13 +33,14 @@ export async function hook(options, w) {
     try { seen = JSON.parse(readFileSync(notebook, 'utf8')); } catch { /* the first time */ }
     const session = seen.session === input.session_id ? seen : { session: input.session_id, returns: 0 };
     const { tree } = snapshot(repo, work, options.maxFile);
-    if (session.tree === tree) return 0; // already answered for exactly this code
+    // Already answered for exactly this code. When the answer was no, the person hears it again: silence would sound like a yes.
+    if (session.tree === tree) return answer(session.verdict && session.verdict !== 'passed' ? { systemMessage: w.hook.same(w.stamp[session.verdict], path.relative(cwd, path.join(folder, 'receipt.html'))) } : null);
     if (untouched(repo, tree, input.transcript_path)) return 0;
 
-    const { record, out } = await make({ ...options, cwd, out: folder, claim: options.claim ?? claimIn(input.last_assistant_message) }, w, new Printer({ write() {} }));
+    const { record, out } = await make({ ...options, cwd, out: folder, began: before(repo, input.transcript_path), claim: options.claim ?? claimIn(input.last_assistant_message) }, w, new Printer({ write() {} }));
     const back = record.verdict !== 'passed' && session.returns < RETURNS;
     if (!existsSync(folder)) drawer(folder);
-    put(notebook, JSON.stringify({ ...session, tree: record.code.tree, returns: session.returns + (back ? 1 : 0) }));
+    put(notebook, JSON.stringify({ ...session, tree: record.code.tree, verdict: record.verdict, returns: session.returns + (back ? 1 : 0) }));
     const file = path.relative(cwd, path.join(out, 'receipt.html'));
     if (record.verdict === 'passed') return answer({ systemMessage: w.hook.passed(record.checks.length, file) });
     if (!back) return answer({ systemMessage: w.hook.enough(RETURNS, w.stamp[record.verdict], file) });
@@ -50,6 +51,15 @@ export async function hook(options, w) {
     if (error.code === 'not-a-repository') return 0;
     return answer({ systemMessage: w.hook.none(why) });
   } finally { rmSync(work, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); }
+}
+
+/** The last commit from before this conversation. What the agent has committed since then belongs to its change. */
+function before(repo, transcript) {
+  try {
+    const began = Math.floor(statSync(transcript).birthtimeMs / 1000);
+    const walk = (...args) => git(['rev-list', '--first-parent', ...args, 'HEAD'], { cwd: repo.top }).trim();
+    return began > 0 && (walk('-1', `--min-age=${began}`) || walk('--max-parents=0')) || undefined;
+  } catch { return undefined; }
 }
 
 /** A conversation that changed no code needs no receipt: the folder is as committed, and the commit is older than the session. */

@@ -1,7 +1,7 @@
 // What the fingerprint covers. The receipt is only worth something when "this code" means exactly this code.
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, readFileSync, statSync, utimesSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readFileSync, utimesSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
 import { git, lab, NODE, photograph, WINDOWS } from './lab.mjs';
@@ -42,13 +42,17 @@ test('making a receipt leaves no trace in the repository: index, HEAD, stash, ob
   assert.equal(repo.git('status', '--porcelain'), 'MM a.txt\n?? new.txt', 'the receipt folder hides itself from git');
 });
 
-test('an edit of the same size within the same second is not missed', t => {
-  const repo = lab(t, { ...OK, 'a.txt': 'aaaa\n' });
+test('an edit of the same size that keeps the old date is not missed', t => {
+  // Git remembers size and date of every file and believes them when the index is newer. These settings, which a repository
+  // can bring along, leave nothing else to notice it by.
+  const repo = lab(t, { ...OK, 'a.txt': 'aaaa\n' }, { config: { 'core.trustctime': 'false', 'core.checkStat': 'minimal' } });
   const file = path.join(repo.dir, 'a.txt');
-  // Same length, and the clock of the file set back to what the index remembers: only reading the file can tell.
-  const { atime, mtime } = statSync(file);
+  const old = new Date('2025-01-01T00:00:00Z');
+  utimesSync(file, old, old);
+  repo.git('update-index', '--refresh');
   writeFileSync(file, 'bbbb\n');
-  utimesSync(file, atime, mtime);
+  utimesSync(file, old, old);
+  assert.equal(repo.git('status', '--porcelain'), '', 'git itself does not see it');
   repo.run(['--check', 'node ok.mjs']);
   assert.deepEqual(repo.receipt().code.changed.map(item => item.path), ['a.txt']);
 });
@@ -62,6 +66,17 @@ test('an edit hidden with assume-unchanged is still part of the code', t => {
   assert.deepEqual(repo.receipt().code.changed.map(item => item.path), ['a.txt']);
 });
 
+test('an edit hidden with skip-worktree is part of the code; a file that is not there is taken from the index, and named', t => {
+  const repo = lab(t, { 'add.mjs': 'export const add = (a, b) => a + b;\n', 'check.mjs': "import { add } from './add.mjs';\nprocess.exit(add(1, 2) === 3 ? 0 : 1);\n", 'far.txt': 'one\n' });
+  repo.git('update-index', '--skip-worktree', 'add.mjs', 'far.txt');
+  repo.write({ 'add.mjs': 'export const add = () => 0;\n', 'far.txt': null });
+  assert.equal(repo.git('status', '--porcelain'), '');
+  const result = repo.run(['--check', 'node check.mjs']);
+  assert.equal(result.status, 1, result.all);
+  assert.deepEqual(repo.receipt().code.changed.map(item => item.path), ['add.mjs']);
+  assert.deepEqual(repo.receipt().marks.find(mark => mark.kind === 'from-index').paths, ['far.txt']);
+});
+
 test('a sparse checkout does not turn the files it leaves out into deletions', t => {
   const repo = lab(t, { ...OK, 'big/data.txt': 'one\n' });
   repo.git('sparse-checkout', 'set', '--no-cone', '/*', '!/big/');
@@ -69,13 +84,14 @@ test('a sparse checkout does not turn the files it leaves out into deletions', t
   const result = repo.run(['--check', 'node ok.mjs']);
   assert.equal(result.status, 0, result.all);
   assert.equal(repo.receipt().code.tree, repo.git('rev-parse', 'HEAD^{tree}'));
+  assert.match(result.out, /Not in this folder, checked as git has them:\s+big\/data\.txt/);
 });
 
 test('line endings: a CRLF checkout of LF content is unchanged, and the copy has what a fresh clone has here', t => {
   const repo = lab(t, { 'eol.mjs': "import { readFileSync } from 'node:fs';\nconsole.log(JSON.stringify(readFileSync('a.txt', 'utf8')));\n", 'a.txt': 'one\ntwo\n' });
   repo.git('config', 'core.autocrlf', 'true');
   repo.write({ 'a.txt': 'one\r\ntwo\r\n' });
-  const result = repo.run(['--check', 'node eol.mjs']);
+  const result = repo.run(['--check', 'node eol.mjs', '--base', 'HEAD']);
   assert.equal(result.status, 0, result.all);
   assert.deepEqual(repo.receipt().code.changed, []);
   assert.equal(repo.receipt().code.tree, repo.git('rev-parse', 'HEAD^{tree}'));

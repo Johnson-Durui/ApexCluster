@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
-import { claimIn } from '../src/claim.mjs';
+import { claimIn, countIn } from '../src/claim.mjs';
 import { lab } from './lab.mjs';
 
 const CLAUDE = { session_id: 'abc123', transcript_path: null, permission_mode: 'default', hook_event_name: 'Stop', stop_hook_active: false, last_assistant_message: "I've completed the change. All 214 tests pass.\n\nHere's a summary…", background_tasks: [], session_crons: [] };
@@ -52,11 +52,34 @@ test('when it passes the agent may stop, and the person sees one line', t => {
 test('the same code is not checked twice, new code is', t => {
   const { repo, stop, runs } = setup(t);
   assert.equal(stop().decision, 'block');
-  assert.equal(stop({ stop_hook_active: true }), null, 'nothing changed since: the agent has said what it had to say');
+  // Nothing changed since: it does not run again, but the person hears that the answer is still no.
+  const again = stop({ stop_hook_active: true });
+  assert.equal(again.decision, undefined);
+  assert.match(again.systemMessage, /Nothing has changed.*SENT BACK/);
   assert.equal(runs(), 1);
   repo.write({ 'state.txt': 'good\n' });
   assert.match(stop({ stop_hook_active: true }).systemMessage, /passed/);
   assert.equal(runs(), 2);
+  assert.equal(stop({ stop_hook_active: true }), null, 'passed, and nothing changed since: there is nothing to say');
+});
+
+test('what the agent has committed during the conversation is part of its change', async t => {
+  const TESTS = "import { test } from 'node:test';\ntest('one', () => {});\ntest('two', () => {});\n";
+  const repo = lab(t, { 'a.test.mjs': TESTS });
+  repo.commit('from before');
+  await new Promise(resolve => setTimeout(resolve, 1100)); // git counts in seconds
+  const transcript = path.join(repo.home, 'conversation.jsonl');
+  writeFileSync(transcript, '{}\n');
+  await new Promise(resolve => setTimeout(resolve, 1100));
+  repo.write({ 'a.test.mjs': TESTS.replace(/test\('two.*\n/, '') });
+  repo.commit('quietly drop a test');
+  repo.write({ 'b.txt': 'innocent\n' });
+  repo.commit('something else');
+  const result = repo.run(['hook', '--check', 'node --test a.test.mjs'], { input: JSON.stringify({ ...CLAUDE, cwd: repo.dir, transcript_path: transcript }) });
+  const answer = JSON.parse(result.out);
+  assert.equal(answer.decision, 'block', result.out);
+  assert.match(answer.reason, /"two"/);
+  assert.match(answer.reason, /Since .* from before/);
 });
 
 test('after three returns the person decides', t => {
@@ -97,7 +120,9 @@ test('weakened tests go back once, with the notes', t => {
   const answer = stop();
   assert.equal(answer.decision, 'block');
   assert.match(answer.reason, /SEE NOTES/);
-  assert.equal(stop({ stop_hook_active: true }), null);
+  const again = stop({ stop_hook_active: true });
+  assert.equal(again.decision, undefined, 'once is enough');
+  assert.match(again.systemMessage, /still says SEE NOTES/);
 });
 
 test('Codex CLI sends other fields and gets the same answers', t => {
@@ -110,6 +135,11 @@ test('when no receipt can be made, nobody is told that there is one', t => {
   const { stop } = setup(t);
   assert.match(stop({}, []).systemMessage, /No receipt/);
   assert.match(stop({}, ['--check', 'node check.mjs', '--with', 'missing.env']).systemMessage, /No receipt.*missing\.env/);
+});
+
+test('the number of tests in a claim, and no other number', () => {
+  for (const [claim, number] of [['Fixed, all 30 tests pass', 30], ['All 1,214 unit tests are passing.', 1214], ['214 tests passed', 214], ['Done: 30/30 green', 30], ['12 passed, 0 failed', 12], ['全部 30 项测试通过', 30], ['32 项测试都通过了', 32], ['改好了，30 个用例全部通过', 30],
+    ['I added 3 tests, and all tests pass', null], ['All 3 new tests pass', null], ['Tests pass on Node 22', null], ['28/30 tests pass', 30], ['Fixed issue 214', null], ['所有测试都通过', null], [null, null]]) assert.equal(countIn(claim), number, String(claim));
 });
 
 test('the claim is the sentence that claims something, word for word', () => {

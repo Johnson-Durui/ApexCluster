@@ -123,10 +123,10 @@ test('tools of the original folder are not used behind your back', t => {
 });
 
 test('secrets are taken out of the environment, counted, and can be let through by name', t => {
-  const repo = lab(t, { 'env.mjs': "console.log(JSON.stringify([process.env.MY_API_KEY, process.env.DATABASE_URL, process.env.HARMLESS, process.env.CI, process.env.npm_lifecycle_event, process.env.INIT_CWD]));\n" });
-  const env = { MY_API_KEY: 'sk-test-0123456789', DATABASE_URL: 'postgres://me:hunter22@db.example.invalid/x', HARMLESS: 'yes', npm_lifecycle_event: 'npx', INIT_CWD: repo.dir };
+  const repo = lab(t, { 'env.mjs': "console.log(JSON.stringify([process.env.MY_API_KEY, process.env.DATABASE_URL, process.env.LC_ALL, process.env.CI, process.env.npm_lifecycle_event, process.env.INIT_CWD, process.env.ENCRYPTION, process.env.STRIPE_LIVE, Boolean(process.env.PATH)]));\n" });
+  const env = { MY_API_KEY: 'sk-test-0123456789', DATABASE_URL: 'postgres://me:hunter22@db.example.invalid/x', LC_ALL: 'C', ENCRYPTION: 'a-secret-by-any-name', STRIPE_LIVE: 'rk_live_0123456789', npm_lifecycle_event: 'npx', INIT_CWD: repo.dir };
   repo.run(['--check', 'node env.mjs'], { env });
-  assert.deepEqual(JSON.parse(readFileSync(repo.file('1.log'), 'utf8')), [null, null, 'yes', 'true', null, null]);
+  assert.deepEqual(JSON.parse(readFileSync(repo.file('1.log'), 'utf8')), [null, null, 'C', 'true', null, null, null, null, true]);
   assert.ok(repo.receipt().machine.secretsRemoved >= 2);
   assert.doesNotMatch(readFileSync(repo.file('receipt.json'), 'utf8'), /hunter22|sk-test/);
   repo.run(['--check', 'node env.mjs', '--env', 'MY_API_KEY'], { env });
@@ -135,6 +135,36 @@ test('secrets are taken out of the environment, counted, and can be let through 
   assert.doesNotMatch(readFileSync(repo.file('receipt.json'), 'utf8'), /sk-test/);
   assert.doesNotMatch(readFileSync(repo.file('receipt.html'), 'utf8'), /sk-test/);
   assert.deepEqual(repo.receipt().machine.letThrough, ['MY_API_KEY']);
+});
+
+test('a variable that a check misses is named', t => {
+  const repo = lab(t, { 'env.mjs': "if (!process.env.DESK_REGION) { console.log('DESK_REGION is not set'); process.exit(1); }\n" });
+  const result = repo.run(['--check', 'node env.mjs'], { env: { DESK_REGION: 'north' } });
+  assert.equal(result.status, 1);
+  assert.match(result.err, /do not get DESK_REGION.*--env DESK_REGION/);
+  assert.equal(repo.run(['--check', 'node env.mjs', '--env', 'DESK_REGION'], { env: { DESK_REGION: 'north' } }).status, 0);
+});
+
+test('the claim names a number of tests and another number ran: no green stamp', t => {
+  const repo = lab(t, { 'a.test.mjs': "import { test } from 'node:test';\ntest('one', () => {});\ntest('two', () => {});\n" });
+  const check = ['--check', 'node --test a.test.mjs'];
+  const result = repo.run([...check, '--claim', 'Fixed, all 30 tests pass.']);
+  assert.equal(result.status, 3, result.all);
+  assert.match(result.out, /It said 30 tests, and 2 passed/);
+  assert.match(result.out, /SEE NOTES/);
+  assert.equal(repo.run([...check, '--claim', 'All 2 tests pass']).status, 0);
+  assert.equal(repo.run([...check, ...check, '--claim', 'All 4 tests pass']).status, 0, 'both checks together');
+  assert.equal(repo.run([...check, '--claim', 'Done, everything works']).status, 0);
+});
+
+test('tests that git ignores are named: nobody ran them', t => {
+  const repo = lab(t, { 'ok.mjs': '', '.gitignore': 'local/\nnode_modules/\n*.log\n' });
+  repo.write({ '.git/info/exclude': 'edge.test.mjs\n', 'edge.test.mjs': "throw new Error('broken');\n", 'local/deep/more.test.ts': '', 'local/notes.txt': '', 'local/built.test.ts': '', 'local/built.test.js': '', 'node_modules/a/a.test.js': '', 'x.log': '' });
+  const result = repo.run(['--check', 'node ok.mjs']);
+  assert.equal(result.status, 0, result.all);
+  assert.deepEqual(repo.receipt().marks.find(mark => mark.kind === 'tests-ignored').paths, ['edge.test.mjs', 'local/built.test.ts', 'local/deep/more.test.ts']);
+  repo.run(['--check', 'node ok.mjs', '--with', 'edge.test.mjs', '--with', 'local']);
+  assert.equal(repo.receipt().marks.find(mark => mark.kind === 'tests-ignored'), undefined);
 });
 
 test('a check that rewrites the code cannot change what the next check sees', t => {

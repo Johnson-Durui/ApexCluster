@@ -128,15 +128,15 @@ test("the person's own filter and Git LFS keep working, also when the repository
   configure(large.dir, [['filter.lfs.clean', 'git-lfs clean -- %f'], ['filter.lfs.smudge', 'git-lfs smudge -- %f'], ['filter.lfs.process', 'git-lfs filter-process'], ['filter.lfs.required', 'true']]);
   large.write({ 'here.bin': Buffer.alloc(4000, 3) });
   large.commit('large file');
-  const kept = large.run(['--check', 'node look.mjs']);
+  const kept = large.run(['--check', 'node look.mjs', '--base', 'HEAD~0']);
   assert.equal(kept.status, 0, kept.all);
-  assert.deepEqual([large.receipt().code.changed, large.receipt().marks], [[], []]);
+  assert.deepEqual([large.receipt().code.changed, large.receipt().marks.map(mark => mark.kind)], [[], ['not-compared']]);
   const other = traps(large);
   configure(large.dir, [['lfs.extension.evil.clean', `${other.trap('extension')} pass`], ['lfs.extension.evil.smudge', `${other.trap('extension')} pass`], ['lfs.extension.evil.priority', '0']]);
   large.write({ 'here.bin': Buffer.alloc(4000, 4) });
   const plain = large.run(['--check', 'node look.mjs']);
   assert.equal(plain.status, 0, plain.all);
-  assert.deepEqual(large.receipt().marks.map(mark => [mark.kind, mark.filters, mark.paths]), [['filter-not-run', ['lfs'], ['here.bin']]]);
+  assert.deepEqual(large.receipt().marks.filter(mark => mark.kind !== 'not-compared').map(mark => [mark.kind, mark.filters, mark.paths]), [['filter-not-run', ['lfs'], ['here.bin']]]);
   assert.deepEqual(other.fired(), []);
 });
 

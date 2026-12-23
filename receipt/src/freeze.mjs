@@ -60,14 +60,22 @@ export function snapshot(repo, work, maxFile) {
   // Start from a copy of the real index: it knows which files a sparse checkout leaves out, and which ignored files were added on purpose.
   if (existsSync(repo.index)) copyFileSync(repo.index, at.index);
   distrust(at.index);
-  // Tags: ? untracked, C changed, a small letter when someone told git not to look at a file ("assume unchanged").
+  // Tags: ? untracked, C changed, a small letter ("assume unchanged") or S ("skip worktree") when someone told git not to look at a file.
   const entries = list(git(['ls-files', '-z', '-v', '--stage', '--cached', '--modified', '--others', '--exclude-standard'], at)).map(line => {
     const [, tag, mode, file] = line[0] === '?' ? [, '?', '', line.slice(2)] : /^(.) (\d+) \w+ \d\t([\s\S]+)$/.exec(line);
     return { tag, file, module: mode === '160000' };
   });
-  const hidden = entries.filter(({ tag }) => /[a-z]/.test(tag)).map(({ file }) => file);
-  if (hidden.length) git(['update-index', '-z', '--no-assume-unchanged', '--stdin'], { ...at, input: `${hidden.join('\0')}\0` });
-  const large = entries.filter(({ tag, file }) => /[?Ca-z]/.test(tag) && (lstatSync(path.join(repo.top, file), { throwIfNoEntry: false })?.size ?? 0) > maxFile);
+  const found = file => lstatSync(path.join(repo.top, file), { throwIfNoEntry: false });
+  // Those marks go, in our index, so that what really lies in the folder is frozen. Only a file that a sparse checkout
+  // left out keeps its mark: it is taken from the index, and the paper names it.
+  const absent = entries.filter(({ tag, file }) => /s/i.test(tag) && !found(file)).map(({ file }) => file);
+  const look = (flag, letters) => {
+    const names = entries.filter(({ tag, file }) => letters.test(tag) && !absent.includes(file)).map(({ file }) => file);
+    if (names.length) git(['update-index', '-z', flag, '--stdin'], { ...at, input: `${names.join('\0')}\0` });
+  };
+  look('--no-assume-unchanged', /[a-z]/);
+  look('--no-skip-worktree', /s/i);
+  const large = entries.filter(({ tag, file }) => /[?CSa-z]/.test(tag) && (found(file)?.size ?? 0) > maxFile);
   if (large.length) throw new Problem('large-file', [...new Set(large.map(({ file }) => file))].slice(0, 5).join(', '));
 
   distrust(at.index);
@@ -85,8 +93,11 @@ export function snapshot(repo, work, maxFile) {
     const inner = snapshot(open(folder), work, maxFile);
     return { path: file, commit, tree: inner.tree, changed: inner.tree !== treeOf(inner.repo, commit) || inner.modules.some(item => item.changed), inner };
   });
-  return { repo, tree, modules, at, links: special.filter(([, mode]) => mode === '120000').map(([, , id, file]) => ({ path: file, id })) };
+  return { repo, tree, modules, absent: [...new Set(absent)], at, links: special.filter(([, mode]) => mode === '120000').map(([, , id, file]) => ({ path: file, id })) };
 }
+
+/** Files that are not in the folder and were frozen as the index has them. */
+export const leftOut = (frozen, prefix = '') => [...frozen.absent.map(name => prefix + name), ...frozen.modules.flatMap(item => item.inner ? leftOut(item.inner, `${prefix}${item.path}/`) : [])];
 
 /** Everything that changed in the folder since it was frozen, by name. */
 export function drift(frozen, prefix = '') {
@@ -96,11 +107,10 @@ export function drift(frozen, prefix = '') {
 
 /** Write a snapshot out as a fresh folder and prove, file by file, that the folder holds the same code. */
 function unpack(frozen, target, work, prefix = '') {
-  const whole = ['-c', 'core.sparseCheckout=false'];
   const at = { ...view(frozen.repo, work, target), prefix };
   mkdirSync(target, { recursive: true });
-  git([...whole, 'read-tree', frozen.tree], at);
-  git([...whole, 'checkout-index', '--all', '--force', '--index'], at);
+  git(['read-tree', frozen.tree], at);
+  git(['checkout-index', '--all', '--force', '--index'], at);
   const wrong = altered(at, ['--others']);
   if (wrong.length) throw new Problem('copy-differs', wrong.slice(0, 5).join(', '));
   return [at, ...frozen.modules.flatMap(item => item.inner ? unpack(item.inner, path.join(target, item.path), work, `${prefix}${item.path}/`) : [])];
@@ -125,7 +135,7 @@ export function untreated(parts) {
  */
 export function freeze(repo, target, work, maxFile, tree) {
   if (tree) {
-    const frozen = { repo, tree, modules: [], links: [], at: view(repo, work) };
+    const frozen = { repo, tree, modules: [], links: [], absent: [], at: view(repo, work) };
     return { frozen, parts: unpack(frozen, target, work) };
   }
   for (let attempt = 1; ; attempt++) {

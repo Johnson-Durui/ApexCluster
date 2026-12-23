@@ -62,8 +62,9 @@ async function main() {
   const paper = existsSync(name) && statSync(name).isDirectory() ? path.join(name, 'receipt.json') : name;
   if (command === 'verify') return await verify(paper, options, words, printer) ? 0 : 1;
   const { record, intact } = load(paper);
-  if (values.html) writeFileSync(values.html, page(record, words));
+  if (values.html && intact) writeFileSync(values.html, page(record, words));
   await printer.tear(true);
+  if (!intact) await printer.rows([{ type: 'note', tone: 'warn', text: `${words.verify.paper}: ${words.verify.altered}` }]);
   await printer.rows(slip(record, words));
   await printer.tear(false);
   if (!intact) { process.stderr.write(`\n${words.verify.paper}: ${words.verify.altered}\n`); return 1; }

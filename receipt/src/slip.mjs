@@ -5,6 +5,12 @@ export const oneLine = text => String(text).replace(/\s+/g, ' ').trim();
 /** A thermal printer has no emoji. Digits, letters and signs stay. */
 const noPictures = text => text.replace(/[\p{Extended_Pictographic}\u200d\ufe0f]/gu, char => /[\u0000-\u00ff]/.test(char) ? char : '').replace(/\s+/g, ' ').trim();
 export const cutTo = (text, length) => [...text].length > length ? `${[...text].slice(0, length - 1).join('')}…` : text;
+/** Shorten a text to a number of columns; a Chinese character takes two. */
+const within = (text, columns) => {
+  let used = 0;
+  const end = [...text].findIndex(char => (used += char > '\u2e7f' ? 2 : 1) > columns);
+  return end < 0 ? text : `${[...text].slice(0, end - 1).join('').trimEnd()}…`;
+};
 const pair = (left, right, more) => ({ type: 'pair', left, right: String(right), ...more });
 
 /** 2026-12-22T15:04:31+08:00 to 2026-12-22 15:04:31 +08:00: the time of the place where it was printed. */
@@ -23,6 +29,7 @@ export function head(record, w) {
     ...(code.folder ? [pair(w.inFolder, oneLine(code.folder))] : []),
     ...(run ? [pair(w.agreed, w.before(run.contract.slice(0, 12)))] : []),
     pair(w.change, code.changed.length ? `${w.files(code.changed.length)}${code.added === undefined ? '' : `  +${code.added}  -${code.removed}`}` : w.unchanged),
+    ...(code.base === undefined ? [] : [pair(w.since, code.base ? oneLine(`${code.base.slice(0, 7)} ${within(oneLine(code.baseSubject ?? ''), 28)}`) : w.nothing)]),
     ...(people.author ? [pair(w.author, oneLine(people.author)), pair(w.checker, people.checker ? oneLine(people.checker) : w.program)] : []),
     { type: 'rule' },
   ];
@@ -65,11 +72,19 @@ export function measured(record, w) {
   const sum = key => found.reduce((total, tests) => total + tests[key], 0);
   if (!found.length) return w.uncounted(record.checks.filter(good).length, record.checks.filter(check => !good(check)).length);
   const other = record.checks.filter(check => !good(check) && !check.tests?.some(tests => tests.failed)).length;
+  // Two checks may run the same tests. Their numbers stand side by side; a sum would count them twice.
+  const counted = record.checks.filter(check => check.tests?.some(tests => tests.unit !== 'packages'));
+  if (counted.length > 1) return counted.map(check => `${oneLine(check.command)}: ${check.tests.map(w.tests).join(', ')}`).join('; ') + (other ? w.other(other) : '');
   return w.tests({ passed: sum('passed'), failed: sum('failed'), skipped: sum('skipped') }) + (other ? w.other(other) : '');
 }
 
+/** A note in words. A receipt from another version, or from anybody, may hold one that is not known here. */
+const said = (mark, w) => {
+  try { return (Object.hasOwn(w.notes, mark.kind) ? w.notes[mark.kind](mark) : [mark.kind]).map(oneLine); }
+  catch { return [oneLine(mark.kind)]; }
+};
 const notes = (record, w) => record.marks.flatMap(mark => {
-  const lines = (w.notes[mark.kind]?.(mark) ?? [mark.kind]).map(oneLine);
+  const lines = said(mark, w);
   return [{ type: 'note', text: lines[0], tone: mark.level === 'doubt' ? 'warn' : undefined }, ...lines.slice(1).map(text => ({ type: 'quote', text: cutTo(text, 120) }))];
 });
 
@@ -85,7 +100,7 @@ export function end(record, w) {
   } else rows.push(pair(w.checks(record.checks.length), w.tally(passed, record.checks.length - passed), { strong: true }));
   rows.push({ type: 'stamp', text: w.stamp[record.verdict], tone: { passed: 'good', failed: 'bad', doubt: 'warn', unfinished: 'faint' }[record.verdict] });
   rows.push({ type: 'code', text: record.code.tree });
-  const small = record.sample ? [w.sample] : record.run ? [w.smallRun, w.evidence(record.run.trace.slice(0, 12))] : [w.small, w.recheck];
+  const small = record.sample ? [w.sample] : record.run ? [w.smallRun, w.evidence(record.run.trace.slice(0, 12))] : [w.small, w.recheck(oneLine(record.tool))];
   rows.push(...small.map(text => ({ type: 'small', text })), { type: 'motto', text: w.motto });
   return rows;
 }

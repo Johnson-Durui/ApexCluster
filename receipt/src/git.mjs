@@ -47,13 +47,13 @@ function tools(cwd) {
 }
 
 /** Settings that could make git skip a file, trust a cache, run a program or stop with a question. */
-const STEADY = [['core.fsmonitor', 'false'], ['core.untrackedCache', 'false'], ['core.splitIndex', 'false'], ['core.safecrlf', 'false'], ['core.hooksPath', '/dev/null'],
+const STEADY = [['core.sparseCheckout', 'false'], ['core.fsmonitor', 'false'], ['core.untrackedCache', 'false'], ['core.splitIndex', 'false'], ['core.safecrlf', 'false'], ['core.hooksPath', '/dev/null'],
   ['log.showSignature', 'false'], ['submodule.recurse', 'false'], ['add.ignoreErrors', 'false'], ['advice.addEmbeddedRepo', 'false'], ['gc.auto', '0']];
 
 /** Through the environment, not with -c: that cuts at the first equals sign, and a name with one in it would escape. */
 function start(args, { cwd, env = {}, input }, { settings = [], variables = {} } = {}) {
   const { file, env: search } = tools(cwd);
-  const all = { ...withoutSteering(), ...search, GIT_OPTIONAL_LOCKS: '0', GIT_TERMINAL_PROMPT: '0', LC_ALL: 'C', ...variables, ...env };
+  const all = { ...withoutSteering(), ...search, GIT_OPTIONAL_LOCKS: '0', GIT_TERMINAL_PROMPT: '0', GIT_NO_REPLACE_OBJECTS: '1', GIT_GRAFT_FILE: '/dev/null', LC_ALL: 'C', ...variables, ...env };
   let count = Number(all.GIT_CONFIG_COUNT) || 0;
   for (const [key, value] of [...STEADY, ...settings]) {
     all[`GIT_CONFIG_KEY_${count}`] = key;

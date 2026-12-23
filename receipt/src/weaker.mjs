@@ -41,9 +41,17 @@ const LANGUAGES = [
   },
 ];
 
-const TEST_FILE = /(^|\/)(__tests__|tests?|specs?|e2e)\/|\.(test|spec|e2e|cy)\.[cm]?[jt]sx?$|(^|\/)(test_[^/]*|[^/]*_test|conftest)\.py$|_test\.go$/;
+/** Names by which test runners find their files, wherever they lie. A file that loses such a name is no longer run. */
+const BY_NAME = /(^|\/)tests?\.[cm]?[jt]sx?$|(^|\/)test-[^/]*\.[cm]?[jt]sx?$|[-_]tests?\.[cm]?[jt]sx?$|\.(test|spec|e2e|cy)\.[cm]?[jt]sx?$|(^|\/)(test_[^/]*|[^/]*_test|tests?)\.py$|_test\.go$|[a-z0-9_](Tests?|Spec|IT)\.(java|kt|scala|groovy|cs|fs|swift|php)$|_(spec|test)\.(rb|exs|dart|cc|cpp|php)$/;
+const TEST_FILE = new RegExp(String.raw`(^|\/)(__tests__|tests?|specs?|e2e)\/|(^|\/)conftest\.py$|${BY_NAME.source}`);
+/** By its name a file with tests, in whatever language. */
+export const holdsTests = name => BY_NAME.test(name) || TEST_FILE.test(name) && LANGUAGES.some(language => language.file.test(name)) && !/(^|\/)conftest\.py$/.test(name);
 const RECORDED = /\.snap$|(^|\/)__(snapshots|image_snapshots)__\//;
-const RULES = /(^|\/)((vitest|jest|playwright|cypress|karma|ava|eslint|biome)\.(config|workspace)\.\w+|\.(mocharc|eslintrc|nycrc)(\.\w+)?|biome\.jsonc?|pytest\.ini|tox\.ini|setup\.cfg|tsconfig[\w.-]*\.json)$/;
+const RULES = /(^|\/)((vitest|jest|playwright|cypress|karma|ava|eslint|biome)\.(config|workspace)\.\w+|\.(mocharc|eslintrc|nycrc)(\.\w+)?|vite\.config\.\w+|biome\.jsonc?|pytest\.ini|tox\.ini|setup\.cfg|tsconfig[\w.-]*\.json)$/;
+
+/** Files that decide how a check ends when a command names them. */
+const PROGRAM = /(^|\/)[^./]+$|\.([cm]?[jt]sx?|py|sh|bash|zsh|ps1|cmd|bat|rb|pl|php|lua)$/;
+const RECIPES = [[/\bg?make\b/, /^(GNUm|[Mm])akefile$/], [/\bjust\b/, /^\.?[Jj]ustfile$/], [/\btask\b/, /^[Tt]askfile(\.dist)?\.ya?ml$/], [/\brake\b/, /^[Rr]akefile(\.rb)?$/]];
 
 /** Skipped only where a system or a tool is missing: common and honest, so it is named and does not hold up the stamp. */
 const DEPENDS = /\b(?:skip|only|todo)\s*:\s*(?!\s|true\b|["'`\d])|\b(?:skipIf|runIf|skipUnless)\s*\((?!\s*true\b)/i;
@@ -101,7 +109,18 @@ export function reach(line, folder, load, found = new Map()) {
   return [...found.values()];
 }
 
-const scriptsOf = text => { try { return JSON.parse(text).scripts ?? {}; } catch { return {}; } };
+const parsed = text => { try { return JSON.parse(text) ?? {}; } catch { return {}; } };
+const scriptsOf = text => parsed(text).scripts ?? {};
+/** The settings of test and lint tools that live inside a file with other things. */
+const settingsIn = (name, text) => name.endsWith('.toml')
+  ? text.replace(/\r/g, '').split(/^(?=\[)/m).filter(part => /^\[+tool\.(pytest|coverage|tox|ruff|mypy|pyright|pylint)\b/.test(part)).map(part => part.trim()).join('\n')
+  : JSON.stringify(['jest', 'mocha', 'ava', 'tap', 'vitest', 'c8', 'nyc', 'eslintConfig', 'xo'].map(key => parsed(text)[key] ?? null));
+
+/** The files that a command line names, as paths in this repository: "node scripts/check" leads to scripts/check.js. */
+function named(line, folder) {
+  const words = (line.match(/"[^"]*"|'[^']*'|[^\s"'&|;()<>=]+/g) ?? []).map(word => word.replace(/^["']|["']$/g, '').replaceAll('\\', '/')).filter(word => word && !word.startsWith('-'));
+  return new Set(words.map(word => path.posix.join(folder, word)).flatMap(name => [name, ...['.js', '.mjs', '.cjs', '.ts', '/index.js'].map(end => name + end)]));
+}
 
 /** The scripts of any package.json in the frozen code, each one read once. */
 export function loader(copy) {
@@ -124,11 +143,14 @@ export function weaker({ changed, folder, commands, now, at }) {
   const doubt = (kind, more) => marks.push({ level: 'doubt', kind, ...more });
   const note = (kind, more) => marks.push({ level: 'note', kind, ...more });
 
-  const wanted = changed.filter(item => LANGUAGES.some(language => language.file.test(item.path)) && (TEST_FILE.test(item.path) || TEST_FILE.test(item.oldPath) || item.path.endsWith('.rs')));
-  const manifests = changed.filter(item => path.posix.basename(item.path) === 'package.json');
-  const contents = blobs([...wanted.flatMap(item => [item.before, item.after]), ...manifests.map(item => item.before)].filter(id => !/^0+$/.test(id)), at);
+  const isTest = name => TEST_FILE.test(name) || name.endsWith('.rs');
+  const wanted = changed.filter(item => isTest(item.path) || isTest(item.oldPath));
+  const manifests = changed.filter(item => /^(package\.json|pyproject\.toml)$/.test(path.posix.basename(item.path)));
+  const contents = blobs([...wanted, ...manifests].flatMap(item => [item.before, item.after]).filter(id => !/^0+$/.test(id)), at);
   const text = id => contents.has(id) ? String(contents.get(id)) : '';
-  const files = wanted.map(item => ({ ...item, was: read(item.oldPath, text(item.before)), is: read(item.path, text(item.after)) }));
+  // "edge.test.js" renamed to "edge.test.js.off", or to "edge.js": the tests are still in the folder, and nobody runs them.
+  const away = item => item.status === 'R' && isTest(item.oldPath) && (!isTest(item.path) || BY_NAME.test(item.oldPath) && !BY_NAME.test(item.path));
+  const files = wanted.map(item => ({ ...item, away: away(item), was: read(item.oldPath, text(item.before)), is: read(away(item) ? '' : item.path, text(item.after)) }));
 
   // Tests that only moved to another file or got a new name are not missed: names are compared over the whole change.
   const allNow = files.flatMap(file => file.is.tests);
@@ -136,8 +158,16 @@ export function weaker({ changed, folder, commands, now, at }) {
   const gone = without(allBefore, allNow);
   for (const file of files) {
     const missing = without(file.was.tests, file.is.tests).filter(name => gone.includes(name));
-    if (missing.length) (allNow.length < allBefore.length ? doubt : note)('tests-gone', { path: file.path, count: missing.length, names: missing.slice(0, 3), deleted: file.status === 'D' });
+    const lost = { path: file.oldPath, count: missing.length, names: missing.slice(0, 3), deleted: file.status === 'D', ...(file.away ? { to: file.path } : {}) };
+    if (missing.length) (file.away || allNow.length < allBefore.length ? doubt : note)('tests-gone', lost);
+    // Its tests could not be counted, because their names are computed or the language is not known here. The file is gone all the same.
+    else if ((file.status === 'D' || file.away) && !file.was.tests.length && (file.was.assertions || BY_NAME.test(file.oldPath))) doubt('tests-gone', lost);
   }
+  const told = new Set(marks.map(mark => mark.path));
+  const deleted = changed.filter(item => (item.status === 'D' || away(item)) && TEST_FILE.test(item.oldPath) && !RECORDED.test(item.oldPath) && !told.has(item.oldPath));
+  if (deleted.length) note('test-files-gone', { paths: deleted.map(item => item.oldPath) });
+  const moved = changed.filter(item => item.status === 'R' && !away(item) && TEST_FILE.test(item.oldPath) && !RECORDED.test(item.oldPath));
+  if (moved.length) note('tests-moved', { paths: moved.map(item => `${item.oldPath} -> ${item.path}`) });
   for (const file of files) {
     for (const item of without(file.is.skips, file.was.skips, skip => skip.text)) (item.when ? note : doubt)('newly-skipped', { path: file.path, line: item.line, text: item.text, ...(item.when ? { when: true } : {}) });
     const lost = file.was.assertions - file.is.assertions;
@@ -147,14 +177,15 @@ export function weaker({ changed, folder, commands, now, at }) {
   if (touched.length) note('tests-edited', { paths: touched.map(item => item.path) });
   const recorded = changed.filter(item => RECORDED.test(item.path) && item.status !== 'A');
   if (recorded.length) note('snapshots-edited', { paths: recorded.map(item => item.path) });
-  const rules = changed.filter(item => RULES.test(item.path) && item.status !== 'A');
-  if (rules.length) note('rules-edited', { paths: rules.map(item => item.path) });
+  const rules = changed.filter(item => item.status !== 'A' && (RULES.test(item.oldPath) || manifests.includes(item) && settingsIn(item.oldPath, text(item.before)) !== settingsIn(item.oldPath, text(item.after))));
+  if (rules.length) note('rules-edited', { paths: rules.map(item => item.oldPath) });
 
   // The scripts behind the checks: the ones that ran, and the ones that would have run before the change.
-  const earlier = new Map(manifests.map(item => [item.path, scriptsOf(text(item.before))]));
+  const earlier = new Map(manifests.filter(item => item.path.endsWith('.json')).map(item => [item.path, scriptsOf(text(item.before))]));
   const before = place => earlier.get(path.posix.join(place, 'package.json')) ?? now(place);
   const seen = new Set();
-  for (const script of commands.flatMap(command => [...reach(command, folder, now), ...reach(command, folder, before)])) {
+  const behind = commands.map(command => [command, [...reach(command, folder, now), ...reach(command, folder, before)]]);
+  for (const script of behind.flatMap(([, scripts]) => scripts)) {
     const key = `${script.folder}\0${script.name}`;
     if (seen.has(key)) continue;
     seen.add(key);
@@ -164,6 +195,22 @@ export function weaker({ changed, folder, commands, now, at }) {
     if (is && swallows(is)) doubt('exit-masked', { name: script.name, text: is });
   }
   for (const command of commands) if (swallows(command)) doubt('exit-masked', { text: command });
+
+  // The files those commands run: a check that was rewritten into a yes has a clean command line.
+  const known = item => files.some(file => file.path === item.path && (file.was.tests.length || file.was.assertions));
+  const judges = changed.filter(item => item.status !== 'A' && !RULES.test(item.oldPath) && !manifests.includes(item) && !known(item) && !told.has(item.oldPath));
+  const asked = new Set();
+  for (const [command, scripts] of behind) {
+    for (const { folder: place, text: line } of [{ folder, text: command }, ...scripts]) {
+      const names = named(line, place);
+      for (const item of judges) {
+        const recipe = path.posix.dirname(item.oldPath) === (place || '.') && RECIPES.some(([program, file]) => program.test(line) && file.test(path.posix.basename(item.oldPath)));
+        if (asked.has(item) || !recipe && !names.has(item.oldPath)) continue;
+        asked.add(item);
+        (PROGRAM.test(item.oldPath) && !recipe ? doubt : note)('check-edited', { path: item.oldPath, command });
+      }
+    }
+  }
   return marks;
 }
 

@@ -33,6 +33,6 @@ test('shell syntax is recognised outside quotes only', () => {
 });
 
 test('lines whose exit code cannot be believed', () => {
-  for (const line of ['npm test || true', 'npm test | tee log', 'npm test ; exit 0', 'npm test || exit 0', 'a || :', 'npm test || exit /b 0', 'a || echo failed', 'a & exit 0']) assert.equal(swallows(line), true, line);
-  for (const line of ['npm test', 'a && b', 'a || exit 1', 'grep "a|b" file', "node -e 'a || true'", 'a || truent', 'a; b', 'a & b']) assert.equal(swallows(line), false, line);
+  for (const line of ['npm test || true', 'npm test | tee log', 'npm test ; exit 0', 'npm test || exit 0', 'a || :', 'npm test || exit /b 0', 'a || echo failed', 'a & exit 0', 'node c.js & echo done', 'a; b', 'a & b', 'npm test &', 'npm test 2>&1; echo $?']) assert.equal(swallows(line), true, line);
+  for (const line of ['npm test', 'a && b', 'a || exit 1', 'grep "a|b" file', "node -e 'a || true'", 'a || truent', 'cd web; npm test', 'export X=1; npm test', 'npm test 2>&1', 'npm test &> log', 'find . -exec node --check {} \\;', "node -e 'a; b & c'"]) assert.equal(swallows(line), false, line);
 });

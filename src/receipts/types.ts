@@ -35,7 +35,9 @@ export interface ReceiptRecord {
     folder?: string;
     branch?: string | null;
     commit?: string | null;
+    /** The commit from which the change is counted, and its first line. */
     base?: string | null;
+    baseSubject?: string | null;
     tree: string;
     changed: { status: string; path: string; oldPath?: string; mode?: string; blob?: string }[];
     added?: number;

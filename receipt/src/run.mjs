@@ -17,6 +17,18 @@ const SECRET_VALUE = /:\/\/[^\s/:@]*:[^\s/@]+@|^(sk-|sk_|gh[pousr]_|github_pat_|
 /** Left by whatever started us (npx, npm, a test runner, a shell). A check must start as if from a fresh terminal. */
 const LEFTOVER = /^(npm_(lifecycle|package)_.*|npm_(command|execpath|node_execpath)|npm_config_(local_prefix|yes|call|package|user_agent|noproxy|node_gyp|init_module)|init_cwd|pwd|oldpwd|color|force_color|clicolor_force|node_test_context|node_v8_coverage|vitest.*|jest_worker_id|pytest_current_test)$/i;
 
+/**
+ * What a check gets from the environment: the names by which a system, a language and its tools find their folders.
+ * Everything else stays out, because a key can have any name.
+ */
+const ORDINARY = new RegExp(`^(${[
+  'path|pathext|home|homedrive|homepath|userprofile|user|username|logname|shell|lang|language|lc_\\w+|tz|term|te?mp|tmpdir|display|wayland_display|xdg_\\w+|ld_library_path|dyld_\\w+',
+  'systemroot|systemdrive|windir|comspec|os|(common)?program(files|data|w6432)(\\(x86\\)|\\(arm\\))?|(local)?appdata|public|allusersprofile|computername|number_of_processors|processor_\\w+|psmodulepath|msystem|sessionname',
+  'ci|github_actions|runner_\\w+|agent_toolsdirectory|(https?|all|no|ftp)_proxy|ssl_cert_(file|dir)|requests_ca_bundle|curl_ca_bundle|source_date_epoch',
+  '(node|npm_config|nvm|fnm|volta|corepack|pnpm|yarn|bun|deno|python|pip|pipx|uv|poetry|pyenv|conda|cargo|rust|rustup|java|jdk|gradle|maven|m2|kotlin|android|dotnet|nuget|gem|rbenv|bundle|ruby|php|composer|asdf|mise|cmake|pkg_config|ccache|sccache|playwright|puppeteer|chrome|cypress|git_ssl)_\\w+',
+  'go[a-z0-9]+|pythonpath|pythonhome|virtual_env|cc|cxx|c(xx|pp)?flags|ldflags|include|lib|libpath|makeflags|sdkroot|developer_dir|vs\\d+comntools|vc\\w*dir|windowssdk\\w*',
+].join('|')})$`, 'i');
+
 const same = (a, b) => WINDOWS ? a.toLowerCase() === b.toLowerCase() : a === b;
 const flat = value => { const text = value.replaceAll('\\', '/'); return WINDOWS ? text.toLowerCase() : text; };
 export const inside = (file, folder) => {
@@ -26,8 +38,8 @@ export const inside = (file, folder) => {
 };
 
 /**
- * The environment for the checks: ours, without secrets, without anything that points back into the original folder.
- * Returns the names and values that were taken out, so that no value can end up on the paper.
+ * The environment for the checks: the ordinary part of ours, without secrets, without anything that points back into the
+ * original folder. Returns what was kept out, and the values of secrets, so that none can end up on the paper.
  */
 export function environment(original, letThrough) {
   const env = {};
@@ -35,10 +47,9 @@ export function environment(original, letThrough) {
   const hidden = {};
   for (const [name, value] of Object.entries(withoutSteering())) {
     if (LEFTOVER.test(name)) continue;
-    if (SECRET_NAME.test(name) || SECRET_VALUE.test(value)) {
-      hidden[name] = value;
-      if (!letThrough.some(item => same(item, name))) { removed[name] = value; continue; }
-    }
+    const secret = SECRET_NAME.test(name) || SECRET_VALUE.test(value);
+    if (secret) hidden[name] = value;
+    if ((secret || !ORDINARY.test(name)) && !letThrough.some(item => same(item, name))) { removed[name] = value; continue; }
     if (!flat(value).includes(flat(original))) { env[name] = value; continue; }
     // A search path keeps its other folders. Any other variable that names the original folder would lead a check back to it.
     const home = path.dirname(process.execPath);
@@ -119,7 +130,8 @@ export function run(command, { cwd, env, timeoutMs, log }) {
       running = null;
       clearTimeout(timer);
       clearTimeout(lapse);
-      // Whatever it left running belongs to this check and ends with it.
+      // Whatever it left running belongs to this check and ends with it. Windows has no group to end: there a program that
+      // the check cut loose goes on, and the README says so.
       if (!WINDOWS) kill('SIGKILL');
       const durationMs = Math.round(performance.now() - began);
       const cut = bytes > KEEP;

@@ -50,10 +50,15 @@ export function split(line, windows = WINDOWS) {
 
 const isVariable = (line, i) => line[i] === '%' && /^%[^%\s"]+%/.test(line.slice(i));
 
-/** Can the exit code of this line be believed? A pipe reports only its last command; `|| true` reports success. */
+/** Words that only lead up to a command: when one of them fails, the command after it fails too or does not start. */
+const LEADING = /^(cd|export|set|unset|source|\.|if|then|else|elif|fi|for|while|until|do|done|case|esac|\{|\}|\(|\w+=\S*)(\s|$)/;
+
+/** Can the exit code of this line be believed? A pipe and a row of commands report only their last one; `|| true` reports success. */
 export const swallows = line => {
   const bare = line.replace(/'[^']*'|"(?:\\.|[^"\\])*"/g, '""');
-  return /(^|[^|])\|(?!\|)/.test(bare) || /\|\|\s*(true|:|exit(\s+\/b)?\s+0|echo|ver|cd\s*\.)(?![\w-])/i.test(bare) || /[;&]\s*(true|exit(\s+\/b)?\s+0)\s*$/i.test(bare);
+  return /(^|[^|])\|(?!\|)/.test(bare) || /\|\|\s*(true|:|exit(\s+\/b)?\s+0|echo|ver|cd\s*\.)(?![\w-])/i.test(bare) || /[;&]\s*(true|exit(\s+\/b)?\s+0)\s*$/i.test(bare)
+    || /(^|[^&>])&\s*$/.test(bare)
+    || bare.replace(/[<>]&\d?|&>>?|\\[;&]/g, ' ').split(/;|(?<!&)&(?!&)|\n/).map(part => part.trim()).filter(Boolean).slice(0, -1).some(part => !LEADING.test(part));
 };
 
 /** What the operating system has to start for this command. `null` when there is no such program. */

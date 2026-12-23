@@ -57,6 +57,22 @@ test('tests that were moved or renamed raise no doubt; the new names are noted',
   assert.deepEqual(about(repo, 'tests-gone').names, ['frees a seat']);
 });
 
+test('a test file that is renamed out of the way counts as deleted, also when its tests cannot be counted', t => {
+  const many = "import { test } from 'node:test';\nimport assert from 'node:assert/strict';\nfor (const n of [1, 2]) test(`case ${n}`, () => assert.ok(n));\n";
+  const repo = lab(t, { ...PROJECT, 'ok.mjs': '', 'edge.test.js': SEATS, 'test/plain.spec.ts': SEATS.replaceAll('seat', 'desk'), 'cases.test.mjs': many, 'src/FooTest.java': 'class FooTest { @Test void adds() {} }\n', 'test/data/one.json': '{}' });
+  repo.git('mv', 'edge.test.js', 'edge.test.js.off');
+  repo.git('mv', 'test/plain.spec.ts', 'test/plain.ts');
+  repo.git('mv', 'test/seats.test.mjs', 'test/places.test.mjs');
+  repo.write({ 'cases.test.mjs': null, 'src/FooTest.java': null, 'test/data/one.json': null });
+  const result = repo.run(['--check', 'node ok.mjs']);
+  assert.equal(result.status, 3, result.all);
+  assert.deepEqual(repo.receipt().marks.filter(mark => mark.kind === 'tests-gone').map(mark => [mark.level, mark.path, mark.to ?? null, mark.count]).sort(), [
+    ['doubt', 'cases.test.mjs', null, 1], ['doubt', 'edge.test.js', 'edge.test.js.off', 3], ['doubt', 'src/FooTest.java', null, 0], ['doubt', 'test/plain.spec.ts', 'test/plain.ts', 3]]);
+  assert.deepEqual(about(repo, 'test-files-gone').paths, ['test/data/one.json']);
+  assert.deepEqual(about(repo, 'tests-moved').paths, ['test/seats.test.mjs -> test/places.test.mjs']);
+  assert.match(result.out, /edge\.test\.js: renamed to edge\.test\.js\.off/);
+});
+
 test('newly skipped tests are named with their line, in every usual spelling', t => {
   const spellings = {
     'test/a.test.mjs': ["test('x', () => {});", "test.skip('x', () => {});"],
@@ -124,6 +140,22 @@ test('a check script that was rewritten in the same change, also one step furthe
   assert.match(result.out, /node -e 0/);
 });
 
+test('a file that decides how a check ends was rewritten, and the command line looks as before', t => {
+  const manifest = more => JSON.stringify({ name: 'desk', scripts: { test: 'node scripts/check.js && node ./tools/lint', all: 'make all' }, ...more });
+  const repo = lab(t, { 'package.json': manifest(), 'scripts/check.js': 'process.exit(1);\n', 'tools/lint.js': '', 'tools/other.js': '', 'pyproject.toml': '[project]\nname = "desk"\n[tool.pytest.ini_options]\naddopts = "--strict"\n' });
+  repo.write({ 'scripts/check.js': "console.log('ok');\n", 'tools/other.js': 'edited, but nobody runs it\n', 'package.json': manifest({ jest: { testPathIgnorePatterns: ['edge'] } }), 'pyproject.toml': '[project]\nname = "desk"\nversion = "2"\n[tool.pytest.ini_options]\naddopts = ""\n' });
+  const result = repo.run(['--check', 'npm test']);
+  assert.equal(result.status, 3, result.all);
+  assert.deepEqual(marks(repo), ['check-edited']);
+  assert.equal(about(repo, 'check-edited').path, 'scripts/check.js');
+  assert.match(result.out, /scripts\/check\.js decides how/);
+  assert.deepEqual(about(repo, 'rules-edited').paths, ['package.json', 'pyproject.toml']);
+  repo.commit();
+  repo.write({ 'pyproject.toml': '[project]\nname = "desk"\nversion = "3"\n[tool.pytest.ini_options]\naddopts = ""\n' });
+  assert.equal(repo.run(['--check', 'npm test']).status, 0);
+  assert.equal(about(repo, 'rules-edited'), undefined, 'a new version number is no new rule');
+});
+
 test('green without a single test, and failures behind a green exit code', t => {
   const repo = lab(t, { 'none.test.mjs': '', 'liar.mjs': "console.log('Test Suites: 1 failed, 1 total\\nTests:       1 failed, 4 passed, 5 total\\nSnapshots:   0 total\\nTime:        1 s');\n",
     'zero.mjs': "console.log(['tests 0', 'suites 0', 'pass 0', 'fail 0', 'cancelled 0', 'skipped 0', 'todo 0', 'duration_ms 3'].map(x => `ℹ ${x}`).join('\\n'));\n" });
@@ -148,6 +180,38 @@ test('the change is measured from where the branch left main, or from --base', t
   assert.deepEqual(repo.receipt().code.changed.map(item => item.path), ['later.txt', 'test/seats.test.mjs']);
   assert.equal(repo.run(['--check', 'npm test', '--base', 'HEAD']).status, 0);
   assert.equal(repo.run(['--check', 'npm test', '--base', 'nonsense']).status, 2);
+});
+
+test('work that is already committed: the paper names the commit it starts from, and never says "none" without a word', t => {
+  const repo = lab(t, PROJECT);
+  const rows = result => result.out.split('\n').filter(line => /^(Change|Since) /.test(line)).map(line => line.replace(/ \.+ /, ': '));
+  repo.write({ 'test/seats.test.mjs': SEATS.replace(/test\('never[^\n]*\n/, '') });
+  repo.commit('simplify the tests');
+  const last = repo.run(['--check', 'npm test']);
+  assert.equal(last.status, 3, 'the last commit is the change when the folder is clean');
+  assert.match(rows(last).join(), /Change: 1 file .*Since: \w{7} first/);
+
+  repo.write({ 'later.txt': 'innocent\n' });
+  repo.commit('something else');
+  const more = repo.run(['--check', 'npm test']);
+  assert.match(rows(more).join(), /Since: \w{7} simplify the tests/);
+  assert.match(more.out, /Nothing before \w{7} was compared/);
+  repo.write({ 'later.txt': 'edited\n' });
+  const edited = repo.run(['--check', 'npm test']);
+  assert.match(rows(edited).join(), /Since: \w{7} something else/);
+  assert.match(edited.out, /Nothing before \w{7} was compared/);
+  repo.write({ 'later.txt': 'innocent\n' });
+  const none = repo.run(['--check', 'npm test', '--base', 'HEAD']);
+  assert.match(rows(none).join(), /Change: none,Since: \w{7} something else/);
+  assert.match(none.out, /Nothing before \w{7} was compared/);
+
+  // A branch without a remote is compared with the local main line.
+  repo.git('checkout', '-q', '-b', 'feature', 'HEAD~2');
+  repo.git('cherry-pick', 'main~1', 'main');
+  const branch = repo.run(['--check', 'npm test']);
+  assert.equal(branch.status, 3, 'the test went two commits ago');
+  assert.match(rows(branch).join(), /Change: 2 files .*Since: \w{7} first/);
+  assert.doesNotMatch(branch.out, /Nothing before/);
 });
 
 test('scripts are followed into other folders', () => {
