@@ -639,6 +639,30 @@ export class WorkspaceGateway implements PipelineWorkspaceHost {
     return artifacts;
   }
 
+  /** The writer's changes so far, for a check that starts before the writer's window ends. */
+  changesSoFar(identity: WorkspaceToolIdentity): WorkspaceDiffArtifact[] {
+    const state = this.taskStates.get(identity.task.id);
+    if (!state?.baseline || !this.canWriteMain(identity.chat, identity.task)) return [];
+    this.assertIdentity(identity);
+    this.queueDiff(identity, state, this.freezeWorkspace(identity.chat, state.workspaceId, state.taskId));
+    const artifacts = this.pendingArtifacts.get(identity.invocation.id) ?? [];
+    this.pendingArtifacts.delete(identity.invocation.id);
+    return artifacts;
+  }
+
+  /** What a checker ran on the final version, and what changed in the project after it had looked. */
+  checkerRuns(chat: ChatRecord, checker: AgentTask): { tests: 'passed' | 'failed' | 'none'; drifted: string[] | null } {
+    const state = this.taskStates.get(checker.id);
+    if (!state?.baseline) return { tests: 'none', drifted: [] };
+    const current = state.sourceRevisionAtFreeze >= this.currentSourceRevision(chat, checker.turnId);
+    const runs = current ? state.tests.filter(evidence => evidence.sourceSnapshotId === state.baseline!.id) : [];
+    const tests = !runs.length ? 'none' : runs.every(evidence => evidence.ok) ? 'passed' : 'failed';
+    try {
+      const { created, modified, deleted } = this.registry.workspaceChanges(state.baseline);
+      return { tests, drifted: [...modified, ...created, ...deleted] };
+    } catch { return { tests, drifted: null }; }
+  }
+
   completionIssues(chat: ChatRecord, task: AgentTask): string[] {
     if (task.parentTaskId || task.role !== chatRoster(chat).rootSeat) return [];
     const requiredRevision = this.currentSourceRevision(chat, task.turnId);

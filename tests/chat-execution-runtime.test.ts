@@ -123,7 +123,7 @@ test('legacy runtime recovery does not add execution policy v1 to an existing ro
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 
-test('a v1 root cannot complete two verified work steps without an execution review', async () => {
+test('a v1 root with two verified work steps is asked for an execution review before it may end', async () => {
   let rejection: { accepted: boolean; code: string; issues: string[]; next: string } | undefined;
   const fx = fixture(async (_role, input) => {
     await input.callTool('plan_update', { revision: 0, steps: [
