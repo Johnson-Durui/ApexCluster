@@ -119,7 +119,7 @@ export function bootstrapChats(config: WorkbenchConfig, bridgeToken: string, cwd
     mkdirSync(dataRoot, { recursive: true });
     const info = statfsSync(dataRoot);
     if (info.bavail * info.bsize < 256 * 1024 * 1024) throw new Error('聊天数据盘可用空间少于256MiB');
-    const probe = path.join(dataRoot, `.write-check-${process.pid}`); writeFileSync(probe, 'ok', { flag: 'wx' }); unlinkSync(probe);
+    const probe = path.join(dataRoot, `.write-check-${process.pid}`); writeFileSync(probe, 'ok'); unlinkSync(probe);
     let sessionRoot = dataRoot;
     if (overrides.isolatedSession) {
       const runs = path.join(dataRoot, 'pipeline-runs');
