@@ -27,6 +27,7 @@ jobs:
           node-version: 22
       - name: Run the checks and print the receipt
         run: |
+          code=0
           node receipt/receipt.mjs --lang en --no-animation --timeout 40m \
             --setup "npm ci --no-audit --no-fund" \
             --setup "npm ci --prefix web --no-audit --no-fund" \
@@ -34,7 +35,8 @@ jobs:
             --check "npm test" \
             --check "npm test --prefix receipt" \
             --check "npm --prefix web test" \
-            --check "npm run build:web"
+            --check "npm run build:web" || code=$?
+          if [ "$code" != 0 ] && [ "$code" != 3 ]; then exit "$code"; fi # 3: everything passed, with notes on the receipt
           npm pack ./receipt --pack-destination .receipt
       - name: Attach them
         env:

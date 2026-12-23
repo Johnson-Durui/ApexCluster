@@ -8,8 +8,8 @@ ApexCluster now does one thing first: whoever wrote the code, the checks run aga
 
 ### New
 
-- **The receipt**, a tool of its own in `receipt/`. It works in any git repository, without a key, an account, Docker or a model: `npx --yes https://johnson-durui.github.io/ApexCluster/receipt.tgz --check "npm test"`. It freezes the working folder as a git tree, unpacks that tree outside the repository, installs from the lock file, runs the checks and prints the result next to what the AI had claimed. Tests that vanished, were skipped or assert less, and check scripts edited in the same change, are marked.
-- `receipt verify` runs a receipt again and compares. `receipt hook` lets Claude Code and Codex hand in a receipt whenever they stop, and sends them back to work when a check failed.
+- **The receipt**, a tool of its own in `receipt/`. It works in any git repository, without a key, an account, Docker or a model: `npx --yes https://johnson-durui.github.io/ApexCluster/receipt.tgz --check "npm test"`. It freezes the working folder as a git tree, unpacks that tree outside the repository, installs from the lock file, runs the checks and prints the result next to what the AI had claimed. It names the commit from which the change is counted. Tests that vanished, were renamed out of the way, skipped, ignored by git or assert less are marked on the paper, and so are files behind a check that were edited in the same change, and a claim that names another number of tests than passed.
+- `receipt verify` runs a receipt again and compares code, results, numbers, marks and what the page shows. `receipt hook` lets Claude Code and Codex hand in a receipt whenever they stop, and sends them back to work when a check failed.
 - **Receipts in the workbench**: for a chat, for a project folder, and for a finished step-by-step run. One component, one look, with export as HTML and JSON.
 - `npm run demo` starts the real workbench with a small real repository and prepared model answers. The tests and the receipt are real. No key is needed.
 - A web page that prints a receipt in front of you, and checks in your browser whether one you were sent was changed.

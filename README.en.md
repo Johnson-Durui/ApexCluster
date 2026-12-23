@@ -14,13 +14,13 @@
   <a href="#what-it-cannot-do">What it cannot do</a>
 </p>
 
-# Nobody signs off on their own code.
+# Your AI says it's done. Ask for the receipt.
 
 ApexCluster copies your code, exactly as it is, to a clean place, runs the checks again there, and prints a receipt: which commands ran, how they ended, how long they took, and next to that, what the AI had said. If a check fails, the work goes back.
 
-Anyone who lets AI write code has heard the sentence: "Fixed, all tests pass." Sometimes no test was run. Sometimes they ran in a folder that still held files from last time. Sometimes the test that failed was changed. The receipt above comes from a small tool for booking meeting rooms, where the check for overlapping times said `<=` instead of `<`. The sentence was the same as always, and 5 of 30 tests failed.
+Anyone who lets AI write code has heard the sentence: "Fixed, all tests pass." Sometimes no test was run. Sometimes they ran in a folder that still held files from last time. Sometimes the test that failed was changed. For the receipt above, one character was added to a small tool for booking meeting rooms: `<` became `<=` where times are compared. The sentence is the usual one, and 5 of 30 tests fail.
 
-So when your AI says it's done, ask for the receipt.
+Nobody signs off on their own code. That goes for an AI, too.
 
 ## Print one for your repository
 
@@ -35,11 +35,13 @@ A check can be any command, in any language. You need Node.js 20 and git 2.31 or
 It does four things:
 
 1. **Freeze.** The whole folder, with uncommitted and new files, becomes one git tree hash, and that number is printed on the paper. Your files, your index and your commits are not touched.
-2. **Go somewhere clean.** The copy lies outside your repository, and dependencies are installed again from the lock file. What only worked on your computer shows here.
-3. **Run again.** Every command has a time limit and does not get your secrets.
-4. **Print what happened.** The exit code decides, nobody's word does. Tests that vanished, were skipped or assert less, and check scripts that were edited along the way, are marked on the paper.
+2. **Copy.** The copy lies in a clean place outside your repository, and dependencies are installed again from the lock file. What only worked on your computer shows here.
+3. **Run again.** Every command has a time limit. Of your environment it gets only what a system and its tools need; keys stay out.
+4. **Print what happened.** The exit code decides, nobody's word does. Tests that vanished, were renamed out of the way, skipped or assert less, and check scripts that were edited along the way, are marked on the paper. So is a claim that names another number of tests than passed.
 
-If you do not trust a receipt, `receipt verify` does it once more: is this still the same code, and does it still end the same way?
+The paper also names the commit from which the change is counted: where your branch left the main line, or else the last commit. `--base` names an earlier one.
+
+If you do not trust a receipt, `receipt verify` does it once more: is this still the same code, and do the same results, numbers and marks come out?
 
 ### Let the AI hand it in
 
@@ -118,10 +120,11 @@ None of them needs a key. There is no public record yet of the whole step-by-ste
 
 - The receipt says that these commands ended like this on this code. It does not know whether the checks are any good.
 - It is not a signature. The seal catches a changed number, not somebody who sets out to forge one.
-- The clean copy is no sandbox. Checks run with your rights.
+- The clean copy is no sandbox. Checks run with your rights and can read what you can read. On Windows, a program that a check starts in the background may go on running.
+- It looks for weakened tests with simple patterns, in JavaScript, TypeScript, Python, Go and Rust. It does not find everything.
 - Tests are counted from the output of node:test, vitest, jest, pytest, go test and cargo test. For other tools it prints only passed or failed.
 - In the step-by-step process every part is checked by another vendor; the final check of the whole currently comes from the main author's vendor.
-- It has not been tried on macOS. Linux has only been used on GitHub's machines.
+- It has only been used on Windows. On Linux only the checks on GitHub run it, and macOS has not been tried.
 - The pages "Reviews" and "Process" and part of the settings are in Chinese only.
 
 ## When something else fits better

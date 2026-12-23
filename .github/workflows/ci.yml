@@ -46,9 +46,13 @@ jobs:
       - run: python -m pip install --quiet pytest==9.2.0
       - name: Run the checks and print the receipt
         shell: bash
+        env:
+          BEFORE: ${{ github.event.before }}
         run: |
           code=0
-          node receipt/receipt.mjs --lang en --no-animation --timeout 40m \
+          base=() # a branch is compared with main, and main with what it was before this push
+          if [ "$GITHUB_REF" = refs/heads/main ] && git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then base=(--base "$BEFORE"); fi
+          node receipt/receipt.mjs "${base[@]}" --lang en --no-animation --timeout 40m \
             --setup "npm ci --no-audit --no-fund" \
             --setup "npm ci --prefix web --no-audit --no-fund" \
             --check "npm run typecheck" \
