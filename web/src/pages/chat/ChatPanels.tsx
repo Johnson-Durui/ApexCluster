@@ -5,10 +5,11 @@ import type { AgentTask, ChatArtifact, ChatAttachment, ChatMessage, ChatRecord, 
 import { chatApi } from '../../lib/chat-api';
 import { Icon, Modal } from '../../components/ui';
 import { seatHandlers } from '../../components/seatFocus';
+import { useI18n, type Locale } from '../../lib/i18n';
 import { duration } from '../../lib/labels';
 import type { ToolEvidence } from './chatModel';
 import type { ArtifactListExtraProps, AttachmentListExtraProps, TaskTreeExtraProps } from './workspaceContracts';
-import { seatLabel, seatStyle, TASK_WORD } from './thread/seats';
+import { seatLabel, seatStyle, taskWord } from './thread/seats';
 import './panels.css';
 
 export { ActivityList } from './thread/TurnBlock';
@@ -21,6 +22,7 @@ const hoverOnly = (seat: string) => {
 };
 
 function TaskBranch({ task, tasks, invocations, fanoutGroups, clampGoals }: { task: AgentTask; tasks: AgentTask[]; invocations: Invocation[]; fanoutGroups: NonNullable<ChatRecord['fanoutGroups']>; clampGoals: boolean }) {
+  const { locale, t } = useI18n();
   const [open, setOpen] = useState(false);
   const children = tasks.filter(candidate => candidate.parentTaskId === task.id);
   const invocation = invocations.filter(item => item.taskId === task.id).at(-1);
@@ -29,7 +31,7 @@ function TaskBranch({ task, tasks, invocations, fanoutGroups, clampGoals }: { ta
   return <li className="task-branch">
     <div className="task-row" {...hoverOnly(task.role)} style={seatStyle(task.role)}>
       <span className={`history-dot ${task.status}`} aria-hidden="true" />
-      <span><b>{seatLabel(task.role)}{task.profileId && task.profileId !== 'general' ? ` · ${profileLabels[task.profileId]}` : ''}</b><small className={long && !open ? 'is-clamped' : undefined}>{task.goal}</small>{long ? <button type="button" className="btn-reset task-more" aria-expanded={open} onClick={() => setOpen(value => !value)}>{open ? '收起' : '展开全文'}</button> : null}<em>{TASK_WORD[task.status]} · 第 {task.segment} 段{invocation?.model ? ` · ${invocation.model}${invocation.effort ? ` / ${invocation.effort}` : ''}` : ''}</em>{invocation?.contextUsed !== null && invocation?.contextUsed !== undefined && invocation.contextHard ? <em>上下文 {compactTokens(invocation.contextUsed)} / {compactTokens(invocation.contextHard)}</em> : null}{fanouts.map(group => <em key={group.id}>并行任务 {tasks.filter(item => item.groupId === group.id && item.status === 'completed').length} / {group.total}</em>)}</span>
+      <span><b>{seatLabel(task.role)}{task.profileId && task.profileId !== 'general' ? ` · ${profileLabels[task.profileId]}` : ''}</b><small className={long && !open ? 'is-clamped' : undefined}>{task.goal}</small>{long ? <button type="button" className="btn-reset task-more" aria-expanded={open} onClick={() => setOpen(value => !value)}>{open ? t('收起', 'Less') : t('展开全文', 'All of it')}</button> : null}<em>{taskWord(task.status, locale)} · 第 {task.segment} 段{invocation?.model ? ` · ${invocation.model}${invocation.effort ? ` / ${invocation.effort}` : ''}` : ''}</em>{invocation?.contextUsed !== null && invocation?.contextUsed !== undefined && invocation.contextHard ? <em>上下文 {compactTokens(invocation.contextUsed)} / {compactTokens(invocation.contextHard)}</em> : null}{fanouts.map(group => <em key={group.id}>并行任务 {tasks.filter(item => item.groupId === group.id && item.status === 'completed').length} / {group.total}</em>)}</span>
     </div>
     {children.length ? <ul>{children.map(child => <TaskBranch key={child.id} task={child} tasks={tasks} invocations={invocations} fanoutGroups={fanoutGroups} clampGoals={clampGoals} />)}</ul> : null}
   </li>;
@@ -104,11 +106,15 @@ export function typeTile(name: string, kind?: ChatArtifact['kind']): string {
   return TYPE_TILES[extension] ?? (extension ? extension.slice(0, 4).toUpperCase() : kind === 'diff' ? 'DIFF' : 'FILE');
 }
 
+/** Where a file went, seen from the project folder; the whole path is in the title. */
+const inProject = (path: string) => path.slice(Math.max(0, path.search(/agent-outputs[\\/]/)));
+
 function ProjectSaveStatus({ output, hidePath = false }: { output?: ProjectExport; hidePath?: boolean }) {
+  const { t } = useI18n();
   if (!output || (hidePath && output.status === 'saved')) return null;
   return output.status === 'saved'
-    ? <small className="project-save-path" title={output.path}>已保存到项目：{output.path}</small>
-    : <small className="chat-error" role="alert">保存到项目失败：{output.error}。文件仍可下载。</small>;
+    ? <small className="project-save-path" title={output.path}>{t('已保存到项目：', 'Saved in the project: ')}{inProject(output.path)}</small>
+    : <small className="chat-error" role="alert">{t(`保存到项目失败：${output.error}。文件仍可下载。`, `Could not save it in the project: ${output.error}. You can still download it.`)}</small>;
 }
 
 const directoryOf = (path: string) => path.replace(/[\\/][^\\/]*$/, '');
@@ -125,18 +131,20 @@ function sharedDirectory(items: Array<{ projectExport?: ProjectExport }>): strin
  * Never a percentage, share or bar.
  */
 export function SeatAttribution({ taskId, tasks, provenance }: { taskId?: string; tasks?: AgentTask[]; provenance?: ChatArtifact['provenance'] }) {
+  const { t } = useI18n();
   if (!tasks) return null;
   const task = taskId ? tasks.find(item => item.id === taskId) : undefined;
-  if (!task) return <span className="deliv-seat is-unknown">来源未记录</span>;
+  if (!task) return <span className="deliv-seat is-unknown">{t('来源未记录', 'Origin not recorded')}</span>;
   const program = provenance === 'runner' || provenance === 'workspace';
   const profile = task.profileId && task.profileId !== 'general' ? ` · ${profileLabels[task.profileId]}` : '';
   return <span className="deliv-seat" {...hoverOnly(task.role)} style={seatStyle(task.role)}>
-    <span className="seat-dot" aria-hidden="true" />{seatLabel(task.role)}{program ? ' 任务 · 程序生成' : profile}
+    <span className="seat-dot" aria-hidden="true" />{seatLabel(task.role)}{program ? t(' 任务 · 程序生成', ', made by the program') : profile}
   </span>;
 }
 
 /** Text preview of an artifact in a Modal; shared by the deliverable list and the gate card. */
 export function useArtifactPreview(chatId: string) {
+  const { t } = useI18n();
   const [preview, setPreview] = useState<{ id: string; name: string; text: string } | null>(null);
   const [loading, setLoading] = useState('');
   const [error, setError] = useState('');
@@ -146,37 +154,42 @@ export function useArtifactPreview(chatId: string) {
     setLoading(artifact.id); setError('');
     try {
       const response = await fetch(chatApi.artifactUrl(chatId, artifact.id));
-      if (!response.ok) throw new Error(`预览请求失败（${response.status}）`);
+      if (!response.ok) throw new Error(t(`预览请求失败（${response.status}）`, `The preview failed (${response.status})`));
       const text = await response.text();
-      if (text.includes('\0')) throw new Error('该产物包含二进制内容，仅允许下载');
+      if (text.includes('\0')) throw new Error(t('该产物包含二进制内容，仅允许下载', 'This file is not text. You can download it.'));
       setPreview({ id: artifact.id, name: artifact.name, text });
-    } catch (cause) { setError(cause instanceof Error ? cause.message : '产物预览失败'); }
+    } catch (cause) { setError(cause instanceof Error ? cause.message : t('产物预览失败', 'The preview failed')); }
     finally { setLoading(''); }
   }
-  const dialog: ReactNode = preview ? <Modal title={`${preview.name} 预览`} size="lg" returnFocusTo={trigger.current} onClose={() => setPreview(null)}><div className="artifact-preview"><pre>{preview.text}</pre></div></Modal> : null;
+  const dialog: ReactNode = preview ? <Modal title={t(`${preview.name} 预览`, preview.name)} size="lg" returnFocusTo={trigger.current} onClose={() => setPreview(null)}><div className="artifact-preview"><pre>{preview.text}</pre></div></Modal> : null;
   return { open, loading, error, dialog };
 }
 
-const provenanceText = (artifact: ChatArtifact) => artifact.provenance === 'workspace' ? '程序生成的源码差异' : artifact.provenance === 'runner' ? '受控测试记录' : artifact.kind === 'diff' ? '模型提供的差异文本' : artifact.kind === 'test' ? '测试资料' : artifact.kind === 'report' ? '报告' : '文件';
+const provenanceText = (artifact: ChatArtifact, locale: Locale) => {
+  const t = (zh: string, en: string) => locale === 'en' ? en : zh;
+  return artifact.provenance === 'workspace' ? t('程序生成的源码差异', 'Changes, recorded by the program') : artifact.provenance === 'runner' ? t('受控测试记录', 'Record of a check') : artifact.kind === 'diff' ? t('模型提供的差异文本', 'Changes, written by the model')
+    : artifact.kind === 'test' ? t('测试资料', 'Test material') : artifact.kind === 'report' ? t('报告', 'Report') : t('文件', 'File');
+};
 const kilobytes = (bytes: number) => `${Math.max(1, Math.ceil(bytes / 1024)).toLocaleString('zh-CN')} KB`;
 
 export function ArtifactList({ chatId, artifacts, tasks }: { chatId: string; artifacts: ChatArtifact[] } & ArtifactListExtraProps) {
+  const { locale, t } = useI18n();
   const preview = useArtifactPreview(chatId);
-  if (!artifacts.length) return <p className="muted">尚无产物。</p>;
+  if (!artifacts.length) return <p className="muted">{t('尚无产物。', 'No files yet.')}</p>;
   const shared = sharedDirectory(artifacts);
   return <div className="artifact-list">
     {artifacts.map(artifact => {
       const task = tasks?.find(item => item.id === artifact.taskId);
       return <article key={artifact.id} className={`deliv-card${task ? ' has-seat' : ''}`} data-seat={task?.role} style={seatStyle(task?.role)}>
         <span className="deliv-type mono" aria-hidden="true">{typeTile(artifact.name, artifact.kind)}</span>
-        <div className="deliv-main"><b>{artifact.name}</b><small>{provenanceText(artifact)} · {kilobytes(artifact.bytes)}</small><SeatAttribution taskId={artifact.taskId} tasks={tasks} provenance={artifact.provenance} /><ProjectSaveStatus output={artifact.projectExport} hidePath={Boolean(shared)} /></div>
+        <div className="deliv-main"><b title={artifact.name}>{/^workspace-diff-/.test(artifact.name) ? t('这次的改动', 'This change') : artifact.name}</b><small>{provenanceText(artifact, locale)} · {kilobytes(artifact.bytes)}</small><SeatAttribution taskId={artifact.taskId} tasks={tasks} provenance={artifact.provenance} /><ProjectSaveStatus output={artifact.projectExport} hidePath={Boolean(shared)} /></div>
         <div className="artifact-actions">
-          {canPreviewArtifact(artifact) ? <button type="button" className="btn sm" disabled={preview.loading === artifact.id} onClick={event => void preview.open(artifact, event.currentTarget)}>{preview.loading === artifact.id ? '读取中…' : '安全预览'}</button> : <span className="muted">仅下载</span>}
-          <a className="btn sm" href={chatApi.artifactUrl(chatId, artifact.id)} download={artifact.name}><Icon name="download" size={13} />下载</a>
+          {canPreviewArtifact(artifact) ? <button type="button" className="btn sm" disabled={preview.loading === artifact.id} onClick={event => void preview.open(artifact, event.currentTarget)}>{preview.loading === artifact.id ? t('读取中…', 'Loading…') : t('安全预览', 'Look at it')}</button> : <span className="muted">{t('仅下载', 'Download only')}</span>}
+          <a className="btn sm" href={chatApi.artifactUrl(chatId, artifact.id)} download={artifact.name}><Icon name="download" size={13} />{t('下载', 'Download')}</a>
         </div>
       </article>;
     })}
-    {shared ? <small className="project-save-path deliv-saved" title={shared}>已保存到项目：<code>{shared}</code></small> : null}
+    {shared ? <small className="project-save-path deliv-saved" title={shared}>{t('已保存到项目：', 'Saved in the project: ')}<code>{inProject(shared)}</code></small> : null}
     {preview.error ? <p className="chat-error" role="alert">{preview.error}</p> : null}
     {preview.dialog}
   </div>;
@@ -191,6 +204,7 @@ export function attachmentsForMessage(attachments: ChatAttachment[], message: Ch
   return attachments.filter(attachment => ids.has(attachment.id));
 }
 export function AttachmentList({ chatId, attachments, tasks }: { chatId: string; attachments: ChatAttachment[] } & AttachmentListExtraProps) {
+  const { t } = useI18n();
   const [preview, setPreview] = useState<{ name: string; text: string } | null>(null);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState('');
@@ -198,23 +212,23 @@ export function AttachmentList({ chatId, attachments, tasks }: { chatId: string;
     setLoading(attachment.id); setError('');
     try {
       const response = await fetch(chatApi.attachmentUrl(chatId, attachment.id, true));
-      if (!response.ok) throw new Error(`预览请求失败（${response.status}）`);
+      if (!response.ok) throw new Error(t(`预览请求失败（${response.status}）`, `The preview failed (${response.status})`));
       const text = await response.text();
-      if (text.includes('\0')) throw new Error('预览包含二进制内容');
+      if (text.includes('\0')) throw new Error(t('预览包含二进制内容', 'This file is not text.'));
       setPreview({ name: attachment.name, text });
-    } catch (cause) { setError(cause instanceof Error ? cause.message : '附件预览失败'); }
+    } catch (cause) { setError(cause instanceof Error ? cause.message : t('附件预览失败', 'The preview failed')); }
     finally { setLoading(''); }
   }
   return <>{attachments.length ? <div className="attachment-list">{attachments.map(attachment => {
     const seat = attachment.source === 'generated' ? tasks?.find(item => item.id === attachment.taskId)?.role : undefined;
     const previewUrl = chatApi.attachmentUrl(chatId, attachment.id, true);
     return <article key={attachment.id} data-seat={seat} style={seatStyle(seat)} className={seat ? 'has-seat' : undefined}>
-      <div className="attachment-meta"><b>{attachment.name}</b><small>{attachment.source === 'upload' ? '你上传的附件' : 'Agent 生成的附件'} · {Math.max(1, Math.ceil(attachment.bytes / 1024))} KB</small>{attachment.source === 'generated' ? <SeatAttribution taskId={attachment.taskId} tasks={tasks} /> : null}<ProjectSaveStatus output={attachment.projectExport} /></div>
+      <div className="attachment-meta"><b>{attachment.name}</b><small>{attachment.source === 'upload' ? t('你上传的附件', 'You added it') : t('Agent 生成的附件', 'Made by the agent')} · {Math.max(1, Math.ceil(attachment.bytes / 1024))} KB</small>{attachment.source === 'generated' ? <SeatAttribution taskId={attachment.taskId} tasks={tasks} /> : null}<ProjectSaveStatus output={attachment.projectExport} /></div>
       {attachment.mime.startsWith('image/') ? <img className="attachment-image" src={previewUrl} alt={`${attachment.name} 预览`} loading="lazy" /> : null}
       {attachment.mime === 'video/mp4' || attachment.mime === 'video/webm' ? <video className="attachment-video" controls preload="metadata" src={previewUrl} aria-label={`${attachment.name} 视频预览`} /> : null}
-      <div className="artifact-actions">{attachmentTextPreview(attachment) ? <button type="button" className="btn sm" disabled={loading === attachment.id} onClick={() => void open(attachment)}>{loading === attachment.id ? '读取中…' : '安全预览'}</button> : null}<a className="btn sm" href={chatApi.attachmentUrl(chatId, attachment.id)} download={attachment.name}>下载</a></div>
+      <div className="artifact-actions">{attachmentTextPreview(attachment) ? <button type="button" className="btn sm" disabled={loading === attachment.id} onClick={() => void open(attachment)}>{loading === attachment.id ? t('读取中…', 'Loading…') : t('安全预览', 'Look at it')}</button> : null}<a className="btn sm" href={chatApi.attachmentUrl(chatId, attachment.id)} download={attachment.name}>{t('下载', 'Download')}</a></div>
     </article>;
-  })}</div> : <p className="muted">尚无附件。</p>}{error ? <p className="chat-error" role="alert">{error}</p> : null}{preview ? <Modal title={`${preview.name} 预览`} size="lg" onClose={() => setPreview(null)}><div className="artifact-preview"><pre>{preview.text}</pre></div></Modal> : null}</>;
+  })}</div> : <p className="muted">{t('尚无附件。', 'No attachments.')}</p>}{error ? <p className="chat-error" role="alert">{error}</p> : null}{preview ? <Modal title={t(`${preview.name} 预览`, preview.name)} size="lg" onClose={() => setPreview(null)}><div className="artifact-preview"><pre>{preview.text}</pre></div></Modal> : null}</>;
 }
 
 const toolStateLabels: Record<ToolEvidence['status'], string> = { running: '执行中', completed: '已完成', failed: '执行失败' };

@@ -12,6 +12,7 @@ import {
   type SendMessageOptions,
 } from '../../../lib/chat-api';
 import { FIXED_DEMO_PROMPT, isFixedDemoId, isFixedDemoPrompt } from '../../../lib/fixed-demo';
+import { titleOf } from '../../../lib/labels';
 import { isSteeringAcknowledgement, type ChatAction } from '../chatModel';
 import { persistCostConfirmed, readCostConfirmed, revokeCostConfirmation } from '../composer/costConfirm';
 import type { PendingUpload } from '../composer/Composer';
@@ -291,7 +292,7 @@ export function useChatSend(options: SendOptions) {
     let createdId = '';
     try {
       const trimmedText = text.trim();
-      const title = trimmedText.split(/\r?\n/)[0]?.slice(0, 40) || pending[0]?.file.name || '附件任务';
+      const title = titleOf(trimmedText) || pending[0]?.file.name || '附件任务';
       const createBody = buildCreateChatPayload({
         title,
         workspaceId: workspace || undefined,

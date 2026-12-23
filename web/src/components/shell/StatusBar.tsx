@@ -92,7 +92,7 @@ export default function StatusBar() {
   const reach = useReachability();
   const connectionClaimed = useSlotClaimed('status-connection');
   const { locale, t } = useI18n();
-  const sandbox = sandboxCell(useExecCapability(), locale);
+  const exec = useExecCapability();
   const [telemetry, setTelemetry] = useState<TelemetrySummaryResponse | null>(null);
   const [ports, setPorts] = useState<WorkspacePortEntry[]>([]);
 
@@ -115,6 +115,7 @@ export default function StatusBar() {
   }, []);
 
   const words = REACH[reach];
+  // More than a few are the computer's own business, not a page this work has started.
   const webPorts = ports.filter(p => p.kind === 'web' || p.kind === 'api');
 
   return <footer className="app-status" aria-label={t('状态栏', 'Status bar')}>
@@ -123,12 +124,13 @@ export default function StatusBar() {
       {connectionClaimed ? null : <span className={`sb-reach ${words.tone}`}><i aria-hidden="true">{words.glyph}</i>{locale === 'en' ? words.wordEn : words.word}</span>}
       <span className="sb-local">{t(' · 只在这台电脑上', ' · on this computer only')}</span>
     </span>
-    <SandboxCell words={sandbox} />
+    {/* A sandbox that is not set up is a line in the settings; it matters only to work that needs one. */}
+    {exec.status === 'ready' && (exec.exec?.available || exec.exec?.unsafe) ? <SandboxCell words={sandboxCell(exec, locale)} /> : null}
     <SlotHost name="status-cells" />
     <span className="sb-grow" aria-hidden="true" />
 
     <div className="sb-hud">
-      {webPorts.length > 0 ? (
+      {webPorts.length > 0 && webPorts.length <= 3 ? (
         <button
           type="button"
           className="btn-reset sb-cell sb-action wide"

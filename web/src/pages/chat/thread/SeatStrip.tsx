@@ -3,8 +3,8 @@
 // render (a MutationObserver reads the attributes that the seat-focus store writes on `.chat-work`).
 import { useEffect, useRef } from 'react';
 import { seatHandlers } from '../../../components/seatFocus';
-import { Icon, Status, STATUS_WORD, type StatusKind } from '../../../components/ui';
-import { useI18n } from '../../../lib/i18n';
+import { Icon, Status, statusWord, type StatusKind } from '../../../components/ui';
+import { useI18n, type Locale } from '../../../lib/i18n';
 import type { Observatory } from '../observatoryModel';
 import { seatLabel, seatStyle } from './seats';
 
@@ -19,7 +19,7 @@ export function seatKind(role: Role): StatusKind {
   return role.tasks.some(task => task.status === 'queued') ? 'queue' : 'idle';
 }
 const SEAT_WORDS: Partial<Record<StatusKind, string>> = { you: '等你回答', run: '运行中' };
-export const seatWord = (kind: StatusKind) => SEAT_WORDS[kind] ?? STATUS_WORD[kind];
+export const seatWord = (kind: StatusKind, locale: Locale = 'zh') => (locale === 'zh' ? SEAT_WORDS[kind] : undefined) ?? statusWord(kind, locale);
 
 /** Seats with tasks in the current turn: the root first, then child seats in dispatch order. */
 export function turnSeats(model: Observatory): Role[] {
@@ -29,7 +29,7 @@ export function turnSeats(model: Observatory): Role[] {
 }
 
 export function SeatStrip({ model, mapCollapsed, onExpandMap }: { model: Observatory | null; mapCollapsed: boolean; onExpandMap(): void }) {
-  const { t } = useI18n();
+  const { locale, t } = useI18n();
   const strip = useRef<HTMLDivElement>(null);
   const seats = model ? turnSeats(model) : [];
   const many = seats.length > 6;
@@ -53,7 +53,7 @@ export function SeatStrip({ model, mapCollapsed, onExpandMap }: { model: Observa
       const kind = seatKind(role);
       return <button key={role.id} type="button" className={`seat-chip btn-reset${kind === 'run' ? ' is-run' : ''}`} aria-pressed="false" style={seatStyle(role.id)} {...seatHandlers(role.id)}>
         <span className="seat-dot" aria-hidden="true" /><span className="chip-name">{role.label || seatLabel(role.id)}</span>
-        <Status kind={kind} hideWord={many}>{seatWord(kind)}</Status>
+        <Status kind={kind} hideWord={many}>{seatWord(kind, locale)}</Status>
         <span className="chip-line" aria-hidden="true" />
       </button>;
     })}</div>

@@ -346,7 +346,7 @@ function ChatSession({ route, handoff }: { route: Route; handoff: { current: str
     composeInput.current?.focus();
   };
 
-  const title = loading ? '正在恢复聊天…' : loadError ? '加载失败' : chat ? chat.title : '新聊天';
+  const title = loading ? t('正在恢复聊天…', 'Loading the chat…') : loadError ? t('加载失败', 'Could not load') : chat ? chat.title : t('新聊天', 'New chat');
   const connection = chat ? (
     <ConnChip state={fixedDemo ? 'demo' : state.connection} active={active} />
   ) : fresh ? (
@@ -366,7 +366,7 @@ function ChatSession({ route, handoff }: { route: Route; handoff: { current: str
   return (
     <>
       <TopBarTitle>
-        <Crumb trail={[{ label: '聊天', href: '#/' }]} current={title} heading>
+        <Crumb trail={[{ label: t('聊天', 'Chats'), href: '#/' }]} current={title} heading>
           {chat ? <IdChip id={chat.id} /> : null}
         </Crumb>
       </TopBarTitle>

@@ -49,6 +49,7 @@ import type { ImplementationState, ManagedPipelineFile, MilestoneAttempt, Milest
 import { implementationPlanSchema, milestonePathIssues, milestoneRefinementSchema, pipelineReviewSchema, readyMilestones, validateImplementationPlan, validatePipelineReview } from '../pipeline/implementation.js';
 import { buildImplementationTrace } from '../pipeline/trace.js';
 import { buildRunReceipt } from '../pipeline/receipt.js';
+import { titleOf } from './title.js';
 import { approvedProposal, commandAcceptances, commandProof, implementationDocuments, readFrozenPipelineContract, readImplementationContract, sealProof } from '../pipeline/implementation-evidence.js';
 import { PipelineMirrorCoordinator } from '../pipeline/mirror.js';
 
@@ -510,7 +511,7 @@ export class ChatRuntime {
     if (input.createChat) {
       const sceneProfile = sceneRouteToProfile(scene);
       chat = this.create({
-        title: input.title ?? (input.prompt.trim().slice(0, 40) || '一起做的任务'),
+        title: input.title ?? (titleOf(input.prompt) || '一起做的任务'),
         workspaceId: input.workspaceId,
         ...(this.options.api ? { team: result.team } : {}),
         fabelPlan: result.plan,
@@ -909,7 +910,7 @@ export class ChatRuntime {
     });
     this.files.bind(chat, attachmentIds, userMsg.id, false);
     (chat.acceptedMessageIds ??= []).push(userMsg.id);
-    if (chat.title === '新聊天') chat.title = options.displayText.trim().slice(0, 40);
+    if (chat.title === '新聊天') chat.title = titleOf(options.displayText);
     const now = time();
     const task: AgentTask = {
       id: randomUUID(), turnId, role: options.taskRole, goal: options.displayText, status: options.taskStatus,
@@ -1083,7 +1084,7 @@ export class ChatRuntime {
     }
     this.files.bind(chat, message.attachmentIds ?? [], message.id, false);
     (chat.acceptedMessageIds ??= []).push(message.id);
-    if (chat.title === '新聊天') chat.title = message.text.trim().slice(0,40);
+    if (chat.title === '新聊天') chat.title = titleOf(message.text);
     try { this.store.save(chat); } catch (error) { Object.assign(chat,before); throw error; } // Binding, turn and root task commit together, before dispatch.
     if (existing && !terminalTask(root.status)) {
       this.looks.get(root.id)?.abort();

@@ -10,6 +10,7 @@ import { pipelineSummary } from './ObservatoryPanels';
 import { Elapsed } from './thread/Elapsed';
 
 export function IdChip({ id }: { id: string }) {
+  const { t } = useI18n();
   const [copied, setCopied] = useState(false);
   const timer = useRef<number | undefined>(undefined);
   useEffect(() => () => window.clearTimeout(timer.current), []);
@@ -20,8 +21,8 @@ export function IdChip({ id }: { id: string }) {
     timer.current = window.setTimeout(() => setCopied(false), 1500);
   }
   return <>
-    <button type="button" className="id-chip mono" title={`复制会话编号 ${id}`} aria-label={`复制会话编号 ${id.slice(0, 8)}`} onClick={() => void copy()}>{id.slice(0, 8)}</button>
-    <span className="id-copied" role="status">{copied ? '已复制' : ''}</span>
+    <button type="button" className="id-chip mono" title={t(`复制会话编号 ${id}`, `Copy the number of this chat: ${id}`)} aria-label={t(`复制会话编号 ${id.slice(0, 8)}`, `Copy the number of this chat, ${id.slice(0, 8)}`)} onClick={() => void copy()}>{id.slice(0, 8)}</button>
+    <span className="id-copied" role="status">{copied ? t('已复制', 'Copied') : ''}</span>
   </>;
 }
 
@@ -53,7 +54,7 @@ export function ChatStatusSlots({ chat, model, fixedDemo, connection, active }: 
   const progress = [counts.running ? t(`${counts.running} 件在做`, `${counts.running} in progress`) : '', counts.waiting ? t(`${counts.waiting} 件等你`, `${counts.waiting} waiting for you`) : '', counts.all ? t(`做完 ${counts.completed}/${counts.all}`, `${counts.completed} of ${counts.all} done`) : ''].filter(Boolean).join(' · ');
   const words = connection ? CONN_WORDS[connection] : null;
   return <>
-    {words ? <StatusConnection><span className={`sb-reach is-${connection}`}><i aria-hidden="true">{words.glyph}</i>{words.word}</span></StatusConnection> : null}
+    {words ? <StatusConnection><span className={`sb-reach is-${connection}`}><i aria-hidden="true">{words.glyph}</i>{t(words.word, words.wordEn)}</span></StatusConnection> : null}
     {progress ? <StatusCells><StatusCell tone={counts.waiting > 0 ? 'gate' : undefined}>{progress}</StatusCell></StatusCells> : null}
     <StatusUsage>
       {fixedDemo ? <StatusCell>{t('预设的演示 · 不花钱', 'Prepared example · costs nothing')}</StatusCell> : <>

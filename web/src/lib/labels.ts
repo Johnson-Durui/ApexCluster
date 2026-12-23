@@ -9,4 +9,13 @@ export const taskStatusTone = (status: string) => status === 'succeeded' ? 'ok' 
 export const validityTone = (value: string) => value === 'valid' ? 'ok' : value === 'repaired' ? 'warn' : value === 'invalid' ? 'bad' : '';
 export const formatDate = (value: string) => new Date(value).toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' });
 export const formatTime = (value: string) => new Date(value).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false });
+/** The first line of a message as a title: whole words, and a mark where something was left out. */
+export function titleOf(text: string): string {
+  const line = text.trim().split(/\r?\n/, 1)[0]!.trim();
+  const letters = Array.from(line);
+  if (letters.length <= 48) return line;
+  const cut = letters.slice(0, 47).join('');
+  const space = cut.lastIndexOf(' ');
+  return `${(space > 28 ? cut.slice(0, space) : cut).trimEnd()}…`;
+}
 export const duration = (ms: number) => ms < 1000 ? `${ms} 毫秒` : ms < 60000 ? `${(ms / 1000).toFixed(1)} 秒` : ms < 3600000 ? `${Math.floor(ms / 60000)} 分 ${Math.round(ms % 60000 / 1000)} 秒` : `${Math.floor(ms / 3600000)} 小时 ${Math.round(ms % 3600000 / 60000)} 分`;
