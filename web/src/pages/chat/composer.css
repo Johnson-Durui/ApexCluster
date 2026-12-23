@@ -45,7 +45,10 @@
 
 /* toolbar */
 .compose-toolbar{display:flex;align-items:center;gap:4px;min-width:0}
-.compose-toolbar .grow{flex:1}
+.compose-toolbar>*{flex:0 1 auto;min-width:0}
+.compose-toolbar .popover>.c-pill{min-width:0}
+.compose-toolbar>:is(.attach-button,.compose-stop,.compose-send){flex:none}
+.compose-toolbar .grow{flex:1 1 0}
 .compose-toolbar .attach-button{min-height:28px;height:28px;padding:0 8px;font-size:var(--fs-dense)}
 .c-pill{display:inline-flex;align-items:center;gap:6px;min-height:28px;height:28px;max-width:260px;padding:0 8px;border:1px solid var(--border,var(--line));border-radius:var(--r2);background:color-mix(in srgb,var(--pane-elevated,var(--surface)) 82%,transparent);color:var(--ink-2);font-size:var(--fs-dense);font-weight:400;white-space:nowrap;cursor:pointer}
 .c-pill.collab-pill{max-width:320px}

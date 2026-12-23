@@ -106,7 +106,7 @@ describe('the receipt pane', () => {
     window.addEventListener('apex:inject-prompt', event => sent((event as CustomEvent).detail), { once: true });
     await press('交给 AI 去改');
     expect(sent.mock.calls[0]![0].text).toContain('a meeting may start when the last one ends');
-    expect(sent.mock.calls[0]![0].text).toContain('退回');
+    expect(sent.mock.calls[0]![0].text).toMatch(/npm test \.+ 1\.9 秒 {2}没过/);
     const looks = asked.length;
     await settle(5000);
     expect(asked.length).toBe(looks);
@@ -126,6 +126,18 @@ describe('the receipt pane', () => {
     await show({ workspaceId: 'w1', lastWords: 'Done. All tests pass.', lastWordsAt: '2026-12-22T08:00:00.000Z' });
     expect(button('开收据')).toBeDefined();
     expect(host.querySelector<HTMLInputElement>('.till-line input')!.value).toContain('All tests pass');
+  });
+
+  it('takes up what the agent says while the order is open, and never overwrites the person', async () => {
+    answers[`GET ${base}`] = { checks: ['npm test'], setup: null, receipts: [] };
+    const field = () => host.querySelector<HTMLInputElement>('.till-line input')!;
+    await show({ workspaceId: 'w1', lastWords: '我先看看代码。' });
+    expect(field().value).toBe('');
+    await show({ workspaceId: 'w1', lastWords: '改好了，所有测试都通过。' });
+    expect(field().value).toContain('所有测试都通过');
+    await act(async () => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(field(), '构建也过了'); field().dispatchEvent(new Event('input', { bubbles: true })); });
+    await show({ workspaceId: 'w1', lastWords: '又改了一处，测试都通过。' });
+    expect(field().value).toBe('构建也过了');
   });
 
   it('explains in plain words why a folder can not have a receipt', async () => {

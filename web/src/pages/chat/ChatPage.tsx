@@ -93,6 +93,8 @@ function ChatSession({ route, handoff }: { route: Route; handoff: { current: str
   const defaultPreset =
     grants.globalCapabilities?.apiConfiguration?.presets.find(item => item.available)?.id ??
     grants.globalCapabilities?.apiConfiguration?.presets.find(item => item.architectureAvailable)?.id;
+  const checks = grants.globalCapabilities?.apiConfiguration?.modelChecks;
+  const scripted = Boolean(checks?.length && checks.every(item => item.status === 'simulated'));
   const send = useChatSend({
     chat,
     messages: state.messages,
@@ -105,6 +107,7 @@ function ChatSession({ route, handoff }: { route: Route; handoff: { current: str
     demoParam: route.demoParam,
     defaultPreset,
     teamConfiguration: grants.globalCapabilities?.teamConfiguration,
+    scripted,
     handoff,
     startDemo: () => startDemo.current(),
   });
@@ -470,6 +473,7 @@ function ChatSession({ route, handoff }: { route: Route; handoff: { current: str
                 onSubmit={() => void send.send()}
                 fresh={!chat}
                 fixedDemo={fixedDemo}
+                scripted={scripted}
                 demoInput={demoInput}
                 unavailable={loadError ? 'failed' : loading ? 'loading' : false}
                 sending={send.sending}

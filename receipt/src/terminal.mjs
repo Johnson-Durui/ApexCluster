@@ -1,6 +1,6 @@
 // The receipt in a terminal: 48 columns, like an 80 mm till printer. Plain characters only, so that it lines up
 // in every font and reads in black and white; on a screen that can show it, warm paper and dark ink.
-import { slip } from './slip.mjs';
+import { findings, slip } from './slip.mjs';
 
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 
@@ -85,8 +85,11 @@ export function paint([raw, tone = '', result], style) {
   return `  \x1b[48;2;250;247;238m${ink(INK[''])}   ${text.slice(0, at)}${bold ? '\x1b[1m' : ''}${ink(INK[colour])}${text.slice(at)}\x1b[22m${fill}   \x1b[0m`;
 }
 
+const text = rows => rows.flatMap(draw).map(line => paint(line, 'none')).join('\n');
 /** The whole receipt as plain text: for the agent that has to read it, and for the clipboard. */
-export const written = (record, w) => slip(record, w).flatMap(draw).map(line => paint(line, 'none')).join('\n');
+export const written = (record, w) => text(slip(record, w));
+/** The findings alone, where the receipt itself is already in sight. */
+export const brief = (record, w) => text(findings(record, w));
 
 /** The torn edge above (`up`) or below the paper. */
 export function edge(style, up) {

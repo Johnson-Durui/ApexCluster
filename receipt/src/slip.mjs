@@ -68,13 +68,14 @@ export function measured(record, w) {
   return w.tests({ passed: sum('passed'), failed: sum('failed'), skipped: sum('skipped') }) + (other ? w.other(other) : '');
 }
 
+const notes = (record, w) => record.marks.flatMap(mark => {
+  const lines = (w.notes[mark.kind]?.(mark) ?? [mark.kind]).map(oneLine);
+  return [{ type: 'note', text: lines[0], tone: mark.level === 'doubt' ? 'warn' : undefined }, ...lines.slice(1).map(text => ({ type: 'quote', text: cutTo(text, 120) }))];
+});
+
 export function end(record, w) {
   const rows = [];
-  const notes = record.marks.flatMap(mark => {
-    const lines = (w.notes[mark.kind]?.(mark) ?? [mark.kind]).map(oneLine);
-    return [{ type: 'note', text: lines[0], tone: mark.level === 'doubt' ? 'warn' : undefined }, ...lines.slice(1).map(text => ({ type: 'quote', text: cutTo(text, 120) }))];
-  });
-  if (notes.length) rows.push({ type: 'rule' }, ...notes);
+  if (record.marks.length) rows.push({ type: 'rule' }, ...notes(record, w));
   const passed = record.checks.filter(check => ['passed', 'accepted'].includes(check.outcome)).length;
   const bad = record.verdict === 'failed' || record.verdict === 'unfinished';
   rows.push({ type: 'rule', double: true });
@@ -94,6 +95,13 @@ export const slip = (record, w) => [
   ...(record.reviews?.length ? [...record.reviews.flatMap(work => review(work, w)), { type: 'rule' }] : []),
   ...record.checks.flatMap(check => item(check, w)),
   ...end(record, w),
+];
+
+/** What somebody has to know who goes back to work: what ran, how it ended, and the notes. */
+export const findings = (record, w) => [
+  ...record.setup.filter(check => check.outcome !== 'passed').flatMap(check => item(check, w, true)),
+  ...record.checks.flatMap(check => item(check, w)),
+  ...notes(record, w),
 ];
 
 /** The slip while the checks are still running: what has ended, what is running now, and nothing that is not known yet. */

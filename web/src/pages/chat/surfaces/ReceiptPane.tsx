@@ -2,7 +2,7 @@
 // The paper is components/receipt; this file is what stands around it.
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { claimIn } from '../../../../../receipt/src/claim.mjs';
-import { Receipt, receiptForAgent, RunningReceipt, useReceiptWords } from '../../../components/receipt/Receipt';
+import { Receipt, receiptAsText, receiptForAgent, RunningReceipt, useReceiptWords } from '../../../components/receipt/Receipt';
 import { printReceipt, saveReceiptPicture } from '../../../components/receipt/save';
 import { Icon, Modal } from '../../../components/ui';
 import { api } from '../../../lib/api';
@@ -189,7 +189,9 @@ export function OrderSlip({ workspaceId, name, overview, suggestion, busy, onPri
   const w = useReceiptWords();
   const [saved, setSaved] = useState(() => readOrder(workspaceId));
   const [draft, setDraft] = useState('');
-  const [claim, setClaim] = useState(suggestion);
+  // Until somebody types here, the line follows what the agent says.
+  const [written, setClaim] = useState<string | null>(null);
+  const claim = written ?? suggestion;
   const [by, setBy] = useState('');
   const own = saved.own.filter(check => !overview.checks.includes(check));
   const typed = draft.trim();
@@ -244,9 +246,8 @@ function Finished({ record, fresh, altered = false, page, onAgain, onAlways }: {
   const paper = useRef<HTMLDivElement>(null);
   const [copied, setCopied] = useState(false);
   const sheet = () => paper.current!.querySelector('.receipt')!;
-  const text = () => receiptForAgent(record, locale);
   const copy = async () => {
-    try { await navigator.clipboard.writeText(text()); } catch { return; }
+    try { await navigator.clipboard.writeText(receiptAsText(record, locale)); } catch { return; }
     setCopied(true);
     window.setTimeout(() => setCopied(false), 1600);
   };
@@ -255,7 +256,7 @@ function Finished({ record, fresh, altered = false, page, onAgain, onAlways }: {
     {altered ? <p className="till-error" role="alert">{t('这张收据打完以后，有人改过它。', 'This receipt was changed after it was printed.')}</p> : null}
     <div ref={paper} className={fresh ? 'is-fresh' : undefined}><Receipt record={record} /></div>
     <div className="till-after">
-      {good || record.run ? null : <button type="button" className="btn primary" onClick={() => dispatchInjectPrompt({ text: text(), source: t('收据', 'Receipt') })}>{t('交给 AI 去改', 'Send it back to the agent')}</button>}
+      {good || record.run ? null : <button type="button" className="btn primary" onClick={() => dispatchInjectPrompt({ text: receiptForAgent(record, locale), source: t('收据', 'Receipt') })}>{t('交给 AI 去改', 'Send it back to the agent')}</button>}
       {onAgain ? <button type="button" className={good ? 'btn primary' : 'btn'} onClick={onAgain}>{t('再开一张', 'Print another')}</button> : null}
       <button type="button" className="btn" onClick={() => void copy()}>{copied ? t('已复制', 'Copied') : t('复制文字', 'Copy as text')}</button>
       <button type="button" className="btn" onClick={() => printReceipt(sheet())}>{w.print}</button>

@@ -3,7 +3,7 @@
 import { createElement, type ReactElement } from 'react';
 import { paper, sheet } from '../../../../receipt/src/paper.mjs';
 import { soFar } from '../../../../receipt/src/slip.mjs';
-import { written } from '../../../../receipt/src/terminal.mjs';
+import { brief, written } from '../../../../receipt/src/terminal.mjs';
 import { en, zh } from '../../../../receipt/src/words.mjs';
 import { useI18n } from '../../lib/i18n';
 import type { ReceiptRecord } from '../../lib/receipts';
@@ -32,9 +32,10 @@ export function RunningReceipt({ record, since }: { record: ReceiptRecord | null
   return sheet(rows, 'running', w, createElement) as ReactElement;
 }
 
-/** What an agent needs to go back to work: the reason, and the whole receipt as text. */
+const fenced = (text: string) => `\`\`\`\n${text.replace(/^\n+/, '').trimEnd()}\n\`\`\``;
+export const receiptAsText = (record: ReceiptRecord, locale: 'zh' | 'en') => fenced(written(record, WORDS[locale]));
+/** What an agent needs to go back to work: why, and what was found. */
 export function receiptForAgent(record: ReceiptRecord, locale: 'zh' | 'en'): string {
   const w = WORDS[locale];
-  const why = record.verdict === 'passed' ? '' : `${record.verdict === 'doubt' ? w.hook.doubt : w.hook.failed}\n\n`;
-  return `${why}\`\`\`\n${written(record, w).replace(/^\n+/, '').trimEnd()}\n\`\`\``;
+  return `${record.verdict === 'doubt' ? w.hook.doubt : w.hook.failed}\n\n${fenced(brief(record, w))}`;
 }

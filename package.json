@@ -33,6 +33,7 @@
     "probe": "tsx src/cli/probe.ts",
     "models:verify": "tsx scripts/models-verify.ts",
     "pipeline": "tsx scripts/pipeline.ts",
+    "demo": "tsx scripts/demo.ts",
     "demo:offline": "tsx scripts/demo-offline.ts",
     "smoke:live": "tsx scripts/smoke-live.ts",
     "prepublish:scan": "tsx scripts/prepublish-scan.ts"

@@ -16,5 +16,5 @@
     "types": ["node"],
     "allowJs": true
   },
-  "include": ["src/**/*.ts", "tests/**/*.ts", "scripts/**/*.ts"]
+  "include": ["src/**/*.ts", "tests/**/*.ts", "scripts/**/*.ts", "demo/*.ts"]
 }
