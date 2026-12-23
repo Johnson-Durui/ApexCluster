@@ -12,6 +12,7 @@ import type {
   SelectableAgentOption,
   TeamMemberRole,
 } from '../../../lib/chat-api';
+import { useI18n } from '../../../lib/i18n';
 import type { Observatory } from '../observatoryModel';
 import { seatLabel, seatStyle } from '../thread/seats';
 import {
@@ -48,6 +49,13 @@ export interface CollabPopoverProps {
   disabled?: boolean;
 }
 
+/** The default team works here with other models than planned. That is said before the first message is sent. */
+export function SeatChanges({ changes = [] }: { changes?: ChatTeamConfiguration['defaultRoster']['changes'] }) {
+  const { t } = useI18n();
+  const pairs = [...new Map(changes.map(item => [item.from, item.to]))].map(([from, to]) => `${from} → ${to}`);
+  return pairs.length ? <p className="collab-hint">{t('在这台电脑上不能用的型号，已换成能用的：', 'Models that do not work on this computer were replaced: ')}<span className="mono">{pairs.join(t('，', ', '))}</span></p> : null;
+}
+
 function runtimeLabel(mode: 'api' | 'cli' | undefined): string | null {
   return mode ? DRIVER_MODE_LABELS[mode] : null;
 }
@@ -75,7 +83,7 @@ function FrozenTeamView({ team, capabilities }: { team: FrozenChatTeam; capabili
       <div className="collab-meta mono">{team.lead.model} · {team.lead.provider}{team.lead.effort ? ` · ${team.lead.effort}` : ''}</div>
       <div className="collab-perm-row">
         <span>主 Agent 写入与执行：<b>{team.allowLeadWrite || team.lead.canWriteMain ? '已授权' : '仅协调'}</b></span>
-        <span>独立验收：<b>{team.requireAcceptanceReview ? '必需' : '不强制'}</b></span>
+        <span>请别人检查：<b>{team.requireAcceptanceReview ? '较大的改动会提醒送检' : '不提醒'}</b></span>
       </div>
       {leadCap && !leadCap.available ? <p className="collab-warn">{leadCap.reason ?? '主 Agent 当前不可用'}</p> : null}
     </section>
@@ -83,7 +91,7 @@ function FrozenTeamView({ team, capabilities }: { team: FrozenChatTeam; capabili
     <section className="collab-section" aria-label="已授权协作者">
       <div className="collab-section-head">
         <h3>可调度协作者</h3>
-        <span className="mono muted">{team.members.length} 席</span>
+        <span className="mono muted">{team.members.length} 位</span>
       </div>
       {team.members.length ? <ul className="collab-frozen-members">{team.members.map(member => {
         const cap = capByRole.get(member.seatId);
@@ -125,7 +133,7 @@ function sortOptionsAvailableFirst(options: SelectableAgentOption[]): Selectable
   return [...options].sort((a, b) => Number(b.available) - Number(a.available));
 }
 
-function CustomTeamEditor({
+export function CustomTeamEditor({
   teamConfiguration,
   teamDraft,
   onTeamDraft,
@@ -218,9 +226,9 @@ function CustomTeamEditor({
         <label className={`collab-check${canRequireAcceptance ? '' : ' is-disabled'}`}>
           <input type="checkbox" checked={canRequireAcceptance && teamDraft.requireAcceptanceReview} disabled={disabled || !canRequireAcceptance}
             onChange={event => onTeamDraft(current => ({ ...current, requireAcceptanceReview: event.target.checked }))} />
-          <span><b>完成前要求独立评审验收</b><small>{canRequireAcceptance ? '将在交付前要求「独立评审」角色核对并验收'
-            : teamDraft.delegation === 'none' ? '禁止调度模式下无法委派独立验收席位'
-            : '为至少 1 位协作者指定「独立评审」角色后可启用'}</small></span>
+          <span><b>做完后请别人检查</b><small>{canRequireAcceptance ? '较大的改动会先请「独立评审」检查；没检查就结束的，会标明「没人验过」'
+            : teamDraft.delegation === 'none' ? '主 Agent 独自工作时，没有人可以检查'
+            : '先给至少 1 位协作者选「独立评审」'}</small></span>
         </label>
       </div>
     </section>
@@ -322,7 +330,7 @@ export function CollabPanel({
         <h2>协作 Agent</h2>
         {modeTag ? <Tag>{modeTag}</Tag> : null}
       </div>
-      <p>本会话使用默认协作编排，席位配置已随会话锁定。</p>
+      <p>这个对话用默认的分工，开始后不再更换。</p>
       <DefaultSeatsList capabilities={capabilities} model={model} />
     </>;
   }
@@ -368,11 +376,12 @@ export function CollabPanel({
         teamValidation={teamValidation}
         disabled={disabled}
       /> : <>
-        <p>根据任务需要分工，使用当前默认名册。模型不齐全或想指定主 Agent 时，可切换到「自定义协作团队」。</p>
+        <p>默认的成员按任务需要分工。想自己指定主 Agent 或成员时，选「自定义协作团队」。</p>
         {teamConfiguration?.defaultRoster ? <div className="collab-default-summary">
           <span>默认主 Agent：<b>{seatLabel(teamConfiguration.defaultRoster.rootSeat)}</b>{teamConfiguration.defaultRoster.leadModel ? <code className="mono"> · {teamConfiguration.defaultRoster.leadModel}</code> : null}</span>
           <span className="muted">{DELEGATION_LABEL[teamConfiguration.defaultRoster.delegation]}</span>
         </div> : null}
+        <SeatChanges changes={teamConfiguration?.defaultRoster.changes} />
         <DefaultSeatsList capabilities={capabilities} model={model} />
         {onTeamDraft && teamDraft && customSupported ? <div className="collab-default-foot">
           <button type="button" className="btn sm" disabled={disabled}
@@ -417,7 +426,7 @@ export function CollabPopover(props: CollabPopoverProps) {
     </>;
     buttonTitle = invalid ? teamValidation?.error : `主 Agent：${leadOpt?.label ?? leadName} · ${DELEGATION_LABEL[teamDraft.delegation]} · ${memberCount} 位协作者`;
   } else {
-    button = <><b>自动协作</b><span className="mono"> · {available} 席位</span><Icon name="chevron-down" size={12} /></>;
+    button = <><b>自动分工</b><span className="mono"> · {available} 位可用</span><Icon name="chevron-down" size={12} /></>;
   }
 
   const isWide = Boolean(!demo && (chat?.team || (!chat && runMode === 'normal' && teamDraft?.mode === 'custom')));

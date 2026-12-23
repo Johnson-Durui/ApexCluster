@@ -32,7 +32,7 @@ export const DEFAULT_FABEL_ORCHESTRATOR: FabelOrchestratorConfig = {
 };
 
 export const DEFAULT_SMALL_MODEL_GUARD: SmallModelGuardConfig = {
-  enabled: true,
+  enabled: false,
   model: 'gpt-6-luna',
   dedupEnabled: true,
   dedupThreshold: 0.82,

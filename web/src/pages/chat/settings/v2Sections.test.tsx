@@ -14,7 +14,7 @@ import {
   updateSceneRouting,
   updateSmallModelGuard,
 } from './RoutingGuardSection';
-import { countSettingsChanges, resolveSettingsDraft, settingsHash } from './settingsDraft';
+import { countSettingsChanges, effectiveSmallModelGuard, resolveSettingsDraft, settingsHash } from './settingsDraft';
 
 const baseSettings = (): ChatSettings => ({
   version: 1,
@@ -201,23 +201,26 @@ describe('BotsDeploySection', () => {
 });
 
 describe('RoutingGuardSection', () => {
-  it('renders Auto Scene Routing, Fabel Rapid Orchestrator, and Small-Model Guard controls', () => {
+  it('says in plain words who does the work, and that the small model is off until somebody wants it', () => {
     const html = renderToStaticMarkup(
       <RoutingGuardSection settings={baseSettings()} onChange={vi.fn()} />,
     );
     expect(html).toContain('id="env-routing"');
-    expect(html).toContain('自动场景路由');
+    expect(html).toContain('按任务类型选分工');
     expect(html).toContain('claudedesign');
     expect(html).toContain('astra6.2max');
     expect(html).toContain('claude-science');
-    expect(html).toContain('Fabel 快速编排器');
+    expect(html).toContain('分工计划');
     expect(html).toContain('claude-fable-5-2');
-    expect(html).toContain('小模型去重与直答守卫');
+    expect(html).toContain('小模型先看一眼');
+    expect(html).toContain('会多调用一次便宜的小模型');
     expect(html).toContain('gpt-6-luna');
     expect(html).toContain('claude-haiku-5-5');
-    expect(html).toContain('重复/相似问题自动取消');
-    expect(html).toContain('多 Agent 子任务重复派发自动去重');
-    expect(html).toContain('低价值/寒暄话题小模型直答快路径');
+    // No question is taken away any more, so there is nothing to switch.
+    expect(html).not.toMatch(/Fabel|守卫|自动取消/);
+    expect(html).toContain('你的消息不会被取消');
+    expect(html).toContain('同样的子任务还在做时，不再派第二份');
+    expect(effectiveSmallModelGuard({ ...baseSettings(), smallModelGuard: undefined }).enabled).toBe(false);
   });
 
   it('persists edits cleanly across sceneRouting, fabelOrchestrator, and smallModelGuard without clobbering siblings', () => {

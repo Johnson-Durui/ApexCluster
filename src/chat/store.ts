@@ -2,8 +2,9 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSyn
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { appendLine, completeLines, cutBrokenTail, notice, writeFileAtomicSync as atomic } from '../core/files.js';
+import { pendingPipelineGate, type PipelineGateId } from '../pipeline/state.js';
 import { formatSharedMemoryContext } from './memory.js';
-import type { ChatEvent, ChatMessage, ChatRecord } from './types.js';
+import type { AgentTask, ChatEvent, ChatMessage, ChatRecord } from './types.js';
 
 interface EventSegment { file: string; first: number; last: number; count: number; bytes: number }
 interface KeyedArrayPatch { key: string; remove: string[]; upsert: Record<string, unknown>[]; order?: string[] }
@@ -13,7 +14,12 @@ interface StateEntry {
 }
 interface ChatStoreOptions { afterWriteAhead?: (event: ChatEvent) => void }
 export interface ChatSummary {
-  id: string; title: string; workspaceId?: string; team?: ChatRecord['team']; updatedAt: string; status: string;
+  id: string; title: string; workspaceId?: string; team?: ChatRecord['team']; updatedAt: string;
+  /** The state of the last turn; idle before the first message, waiting_user at an open gate. */
+  status: string;
+  gate?: PipelineGateId;
+  /** How the last turn was checked, when it changed or produced something. */
+  acceptance?: AgentTask['acceptance'];
   /** 打不开的原因。这样的聊天仍然列出来，文件都还在。 */
   problem?: string;
 }
@@ -233,8 +239,11 @@ export class ChatStore {
   list(): ChatSummary[] { return this.ids().map(id => this.summary(id)).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)); }
   private summary(id: string): ChatSummary {
     try {
-      const c = this.replay(id).chat;
-      return { id, title: c.title, ...(c.workspaceId ? { workspaceId: c.workspaceId } : {}), ...(c.team ? { team: c.team } : {}), updatedAt: c.updatedAt, status: c.turns.at(-1)?.status ?? 'completed' };
+      const c = this.replay(id).chat; const last = c.turns.at(-1);
+      const gate = c.pipeline && pendingPipelineGate(c.pipeline);
+      const acceptance = c.tasks.find(task => task.id === last?.rootTaskId)?.acceptance;
+      return { id, title: c.title, ...(c.workspaceId ? { workspaceId: c.workspaceId } : {}), ...(c.team ? { team: c.team } : {}), updatedAt: c.updatedAt,
+        status: gate ? 'waiting_user' : last?.status ?? 'idle', ...(gate ? { gate } : {}), ...(acceptance ? { acceptance } : {}) };
     } catch (error) {
       const file = this.snapshot(id); let title = '打不开的聊天';
       try { title = String((JSON.parse(readFileSync(file, 'utf8')) as ChatRecord).title); } catch { /* 连标题也读不出来 */ }

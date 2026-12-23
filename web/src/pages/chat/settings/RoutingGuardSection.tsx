@@ -1,5 +1,5 @@
-// 路由、编排与守卫 (#env-routing): Auto Scene Routing (Claude Design / Astra 6.2 Max + Claude Science),
-// Fabel Rapid Orchestrator, and Small-Model Guard (dedup auto-cancel + chitchat direct-answer fast-path).
+// 分工与小模型 (#env-routing): the team by kind of task, the team plan before sending, and the small model that may
+// answer the first message of a chat. The names in the settings file (fabelOrchestrator, smallModelGuard) are older.
 import type {
   ChatSettings,
   EffortLevel,
@@ -72,17 +72,17 @@ export function RoutingGuardSection({ settings, onChange }: RoutingGuardSectionP
   return <section className="panel settings-card" id="env-routing" aria-labelledby="env-routing-heading">
     <div className="settings-section-title">
       <div>
-        <h2 id="env-routing-heading">智能路由、Fabel 编排与小模型守卫</h2>
-        <p>配置场景自动路由（Claude Design / Astra 6.2 Max + Claude Science）、Fabel 快速编排器及小模型去重/直答守卫。</p>
+        <h2 id="env-routing-heading">分工与小模型</h2>
+        <p>谁来做：按任务类型选分工，或发送前先排好分工。要不要让便宜的小模型先回答简单的话，也在这里决定。</p>
       </div>
     </div>
 
     <div className="settings-collection">
-      <div className="settings-item routing-group" aria-label="自动场景路由">
+      <div className="settings-item routing-group" aria-label="按任务类型选分工">
         <div className="routing-group-head">
           <div>
-            <h3>自动场景路由</h3>
-            <p className="settings-help">美术/PPT/网页/软件界面任务自动切入 Claude Design (`claudedesign`)；学术论文/综述/统计任务自动匹配 Astra 6.2 Max + Claude Science。</p>
+            <h3>按任务类型选分工</h3>
+            <p className="settings-help">设计、PPT、网页和软件界面交给 Claude Design；论文、综述和统计交给 Astra 6.2 Max 与 Claude Science。其中有型号在这台电脑上不能用时，由默认的分工来做，并在聊天的设置里写明。</p>
           </div>
           <label className="settings-switch">
             <input
@@ -93,7 +93,7 @@ export function RoutingGuardSection({ settings, onChange }: RoutingGuardSectionP
                 onChange(current => updateSceneRouting(current, { enabled }));
               }}
             />
-            启用自动场景路由
+            启用
           </label>
         </div>
         <div className="settings-grid">
@@ -173,11 +173,11 @@ export function RoutingGuardSection({ settings, onChange }: RoutingGuardSectionP
         </div>
       </div>
 
-      <div className="settings-item routing-group" aria-label="Fabel 快速编排器">
+      <div className="settings-item routing-group" aria-label="分工计划">
         <div className="routing-group-head">
           <div>
-            <h3>Fabel 快速编排器</h3>
-            <p className="settings-help">发送前由 Claude Fable 快速生成结构化多 Agent 团队与执行步骤，一键启动协作。</p>
+            <h3>分工计划</h3>
+            <p className="settings-help">发送前先由一个模型写出谁来做、分几步做，你看过再开始。</p>
           </div>
           <label className="settings-switch">
             <input
@@ -188,12 +188,12 @@ export function RoutingGuardSection({ settings, onChange }: RoutingGuardSectionP
                 onChange(current => updateFabelOrchestrator(current, { enabled }));
               }}
             />
-            启用 Fabel 编排
+            启用
           </label>
         </div>
         <div className="settings-grid">
           <label className="settings-field">
-            编排模型
+            写计划的型号
             <input
               className="mono"
               value={fabel.model}
@@ -205,9 +205,9 @@ export function RoutingGuardSection({ settings, onChange }: RoutingGuardSectionP
             />
           </label>
           <label className="settings-field">
-            编排推理档位
+            写计划的推理档位
             <select
-              aria-label="Fabel 编排推理档位"
+              aria-label="写计划的推理档位"
               value={fabel.effort}
               onChange={event => {
                 const effort = event.target.value as EffortLevel;
@@ -226,16 +226,16 @@ export function RoutingGuardSection({ settings, onChange }: RoutingGuardSectionP
                 onChange(current => updateFabelOrchestrator(current, { fallbackToHeuristic }));
               }}
             />
-            API 不可用时允许启发式回退
+            型号不能用时，由程序按规则排分工
           </label>
         </div>
       </div>
 
-      <div className="settings-item routing-group" aria-label="小模型守卫">
+      <div className="settings-item routing-group" aria-label="小模型先看一眼">
         <div className="routing-group-head">
           <div>
-            <h3>小模型去重与直答守卫</h3>
-            <p className="settings-help">使用低成本小模型拦截重复/相似提问并自动取消冗余子任务；对寒暄或低价值简单问题直接快速作答，节省旗舰额度。</p>
+            <h3>小模型先看一眼</h3>
+            <p className="settings-help">默认关闭，所有消息都交给主 Agent。打开后，新对话的第一条短消息会多调用一次便宜的小模型：只是打招呼或一句话能答的，由它直接回答，不启动团队。派子任务时也先问它是不是和正在做的重复。你的消息不会被取消。</p>
           </div>
           <label className="settings-switch">
             <input
@@ -246,14 +246,14 @@ export function RoutingGuardSection({ settings, onChange }: RoutingGuardSectionP
                 onChange(current => updateSmallModelGuard(current, { enabled }));
               }}
             />
-            启用小模型守卫
+            启用
           </label>
         </div>
         <div className="settings-grid">
           <label className="settings-field">
-            守卫小模型
+            小模型
             <select
-              aria-label="守卫小模型"
+              aria-label="小模型"
               className="mono"
               value={guard.model}
               onChange={event => {
@@ -265,7 +265,7 @@ export function RoutingGuardSection({ settings, onChange }: RoutingGuardSectionP
             </select>
           </label>
           <label className="settings-field">
-            重复相似度阈值（{Math.round(guard.dedupThreshold * 100)}%）
+            子任务相似到多少算重复（{Math.round(guard.dedupThreshold * 100)}%）
             <input
               type="number"
               min={0.5}
@@ -282,7 +282,7 @@ export function RoutingGuardSection({ settings, onChange }: RoutingGuardSectionP
             <small>范围 0.50 – 1.00，默认 0.82</small>
           </label>
           <label className="settings-field">
-            直答快路径最大字数
+            小模型只看多少字以内的消息
             <input
               type="number"
               min={16}
@@ -302,24 +302,13 @@ export function RoutingGuardSection({ settings, onChange }: RoutingGuardSectionP
           <label className="settings-switch">
             <input
               type="checkbox"
-              checked={guard.dedupEnabled}
+              checked={guard.dedupEnabled && guard.dedupCheckSubtasks}
               onChange={event => {
-                const dedupEnabled = event.target.checked;
-                onChange(current => updateSmallModelGuard(current, { dedupEnabled }));
+                const on = event.target.checked;
+                onChange(current => updateSmallModelGuard(current, { dedupEnabled: on, dedupCheckSubtasks: on }));
               }}
             />
-            重复/相似问题自动取消
-          </label>
-          <label className="settings-switch">
-            <input
-              type="checkbox"
-              checked={guard.dedupCheckSubtasks}
-              onChange={event => {
-                const dedupCheckSubtasks = event.target.checked;
-                onChange(current => updateSmallModelGuard(current, { dedupCheckSubtasks }));
-              }}
-            />
-            多 Agent 子任务重复派发自动去重
+            同样的子任务还在做时，不再派第二份
           </label>
           <label className="settings-switch">
             <input
@@ -330,7 +319,7 @@ export function RoutingGuardSection({ settings, onChange }: RoutingGuardSectionP
                 onChange(current => updateSmallModelGuard(current, { trivialFastPathEnabled }));
               }}
             />
-            低价值/寒暄话题小模型直答快路径
+            打招呼和一句话的问题由小模型直接回答
           </label>
         </div>
       </div>

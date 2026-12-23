@@ -394,6 +394,7 @@ export function DiffReviewPane({
           {error}
         </div>
       ) : null}
+      {status?.notices?.map(text => <p key={text} className="quiet-notice" role="note">{text}</p>)}
 
       {/* Main split: file rail + diff/code viewer */}
       <div className="diff-workspace">

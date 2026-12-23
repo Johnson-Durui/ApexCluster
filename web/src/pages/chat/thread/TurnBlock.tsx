@@ -5,6 +5,8 @@ import { Fragment, memo, useState } from 'react';
 import type { AgentTask, ChatRecord, ChatTurn } from '../../../lib/chat-api';
 import { Status, Tag, type StatusKind } from '../../../components/ui';
 import { isFixedDemoId } from '../../../lib/fixed-demo';
+import { useI18n } from '../../../lib/i18n';
+import { acceptanceView } from '../acceptance';
 import { activeTask, publicActivities, type PublicActivity, type ToolEvidence } from '../chatModel';
 import type { ActivityListExtraProps } from '../workspaceContracts';
 import { Elapsed } from './Elapsed';
@@ -14,6 +16,11 @@ export function sceneProfileLabel(profileId?: string, displayName?: string): str
   if (profileId === 'claudedesign') return 'Claude Design';
   if (profileId === 'academic-astra-science') return 'Astra 6.2 Max + Claude Science';
   return displayName?.trim() || null;
+}
+
+/** A short question that no team worked on: a small model answered, or the program did by its own rules. */
+export function directAnswerLabel(turn: Pick<ChatTurn, 'guardModel'>, t: (zh: string, en: string) => string): string {
+  return turn.guardModel ? t(`小模型直接回答 · ${turn.guardModel}`, `Answered by a small model · ${turn.guardModel}`) : t('程序直接回答', 'Answered by the program');
 }
 
 export interface TurnMetaProps {
@@ -30,6 +37,8 @@ function TurnGuardBanner({
   onBypassDuplicate,
   onJumpTurn,
 }: { turn: ChatTurn } & TurnMetaProps) {
+  const { t } = useI18n();
+  // Only in chats from before 3.0: today no question is taken away.
   if (turn.guardOutcome === 'cancel_duplicate') {
     const matchedShort = turn.guardMatchedId ? turn.guardMatchedId.slice(0, 8) : undefined;
     return <section className="turn-callout turn-guard-duplicate" role="status" aria-label="重复问题拦截提示">
@@ -60,7 +69,7 @@ function TurnGuardBanner({
             disabled={sending}
             onClick={() => onBypassDuplicate(userText)}
           >
-            忽略去重并发送
+            {t('照原样再发一次', 'Send it again')}
           </button>
         ) : null}
       </div>
@@ -69,7 +78,7 @@ function TurnGuardBanner({
 
   if (turn.guardOutcome === 'direct_answer') {
     return <div className="turn-callout turn-guard-direct" role="status">
-      <Tag tone="ok">小模型直答{turn.guardModel ? ` · ${turn.guardModel}` : ''}</Tag>
+      <Tag>{directAnswerLabel(turn, t)}</Tag>
       {turn.guardReason ? <span className="turn-callout-note">{turn.guardReason}</span> : null}
     </div>;
   }
@@ -120,6 +129,7 @@ function ActivityRow({ item, lead }: { item: PublicActivity; lead: string }) {
 export const ActivityList = memo(function ActivityList({
   chat, tools, turnId, lead, userText, sending, onBypassDuplicate, onJumpTurn,
 }: { chat: ChatRecord; tools: ToolEvidence[]; turnId: string } & ActivityListExtraProps & TurnMetaProps) {
+  const { locale, t } = useI18n();
   const tasks = chat.tasks.filter(task => task.turnId === turnId);
   const root = tasks.find(task => !task.parentTaskId);
   const turn = chat.turns.find(item => item.id === turnId);
@@ -138,6 +148,7 @@ export const ActivityList = memo(function ActivityList({
   const demo = isFixedDemoId(chat.id);
   const leadName = lead ?? seatLabel(root.role);
   const kind: StatusKind = working ? (root.status === 'waiting_user' ? 'you' : root.status === 'waiting_children' ? 'child' : 'run') : TASK_KIND[root.status];
+  const end = !working && root.status === 'completed' ? acceptanceView(root.acceptance, locale) : null;
   const isFirstTurn = chat.turns[0]?.id === turnId;
   const sceneTag = sceneProfileLabel(
     turn?.sceneProfileId ?? (isFirstTurn ? chat.sceneProfile?.profileId : undefined),
@@ -148,9 +159,10 @@ export const ActivityList = memo(function ActivityList({
     {hasGuardOrBot && turn ? <TurnGuardBanner turn={turn} userText={userText} sending={sending} onBypassDuplicate={onBypassDuplicate} onJumpTurn={onJumpTurn} /> : null}
     <header className="turn-head">
       <SeatMark seat={root.role} /><b>{leadName} · 主控</b>
-      <Status kind={kind}>{working ? '正在处理任务' : TURN_WORDS[root.status]}</Status>
+      <Status kind={end?.kind ?? kind} className={end?.className}>{working ? '正在处理任务' : end?.label ?? TURN_WORDS[root.status]}</Status>
+      {end?.reason ? <span className="turn-verdict">{end.reason}</span> : null}
       {sceneTag ? <Tag tone="ok">{sceneTag}</Tag> : null}
-      {fabelSummary ? <Tag title={fabelSummary}>Fabel 工作流编排</Tag> : null}
+      {fabelSummary ? <Tag title={fabelSummary}>{t('按分工计划', 'Team plan')}</Tag> : null}
       {demo ? <Tag tone="mock">▷ 预设演示</Tag> : null}
       {!demo ? <Elapsed since={turn?.createdAt ?? root.createdAt} until={working ? undefined : turn?.completedAt ?? root.updatedAt} active={ticking} /> : null}
     </header>

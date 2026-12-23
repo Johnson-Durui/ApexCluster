@@ -79,6 +79,8 @@ export interface ChatSceneProfile {
   aliases?: string[];
   recommendedSkills: string[];
   promptAddendum?: string;
+  /** Why the team of this scene is not the one that works: somebody in it cannot be reached. */
+  teamNote?: string;
 }
 export interface ChatTurn {
   id: string; rootTaskId: string; status: TaskStatus; createdAt: string; completedAt?: string;

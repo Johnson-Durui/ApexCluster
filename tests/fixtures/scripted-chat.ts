@@ -7,6 +7,7 @@ import type { TestContext } from 'node:test';
 import { ProjectOutputStore } from '../../src/artifacts/project-output.js';
 import { createApiChatBinding } from '../../src/chat/api-driver.js';
 import { createProductionChatRuntime } from '../../src/chat/bootstrap.js';
+import { fillSeats } from '../../src/chat/default-team.js';
 import { WorkspaceGateway } from '../../src/chat/gateway.js';
 import { createChatHttp, NativeDirectorySelector } from '../../src/chat/http.js';
 import { loadRoster } from '../../src/chat/roster.js';
@@ -121,6 +122,8 @@ export interface BenchOptions {
   runner?: CommandRunner;
   /** Models nobody can reach, as if their key were missing. */
   offline?: string[];
+  /** Take the shipped team as the server does at its start: with models that can be reached. */
+  fillSeats?: boolean;
 }
 
 /** A real project folder, the real file tools and a lead or builder whose model or command-line agent follows a script. */
@@ -136,11 +139,15 @@ export function bench(t: TestContext, agent: ProviderScript | { cli: (input: Dri
   options.setup?.({ registry, workspaceId, project });
   const store = new ChatStore(base);
   const common = { store, workspace: new WorkspaceGateway(registry, options.runner), projectOutputs: new ProjectOutputStore(registry), handoffMs: 5 };
-  const runtime = createProductionChatRuntime(typeof agent === 'function'
-    ? { ...common, drivers: {}, api: createApiChatBinding(roster, models, null, { offline: true, providerFor: model => {
+  const team = (script: ProviderScript) => {
+    const api = createApiChatBinding(roster, models, null, { offline: true, providerFor: model => {
       if (options.offline?.includes(model.id)) throw new Error('no key for this model');
-      return new ScriptedProvider(agent, model.protocol);
-    } }) }
+      return new ScriptedProvider(script, model.protocol);
+    } });
+    return options.fillSeats ? fillSeats(api) : api;
+  };
+  const runtime = createProductionChatRuntime(typeof agent === 'function'
+    ? { ...common, drivers: {}, api: team(agent) }
     : { ...common, drivers: Object.fromEntries((['claude', 'astra', 'sol', 'grok'] as const).map(role => [role, {
       capability: { role, available: true, isolationVerified: true },
       invoke: async input => { await agent.cli(input); return { text: '', exitConfirmed: true }; },

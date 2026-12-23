@@ -2,7 +2,7 @@ import { z } from 'zod/v4';
 import { HttpError } from '../orchestrator/errors.js';
 import { requireModel } from '../providers/registry.js';
 import type { ModelSpec } from '../providers/types.js';
-import { CLI_ROSTER, parseRoster, resolveSeat, validateCliRoster, type ApiChatBinding, type ResolvedSeat, type Roster, type SeatSpec } from './roster.js';
+import { CLI_ROSTER, parseRoster, resolveSeat, validateCliRoster, type ApiChatBinding, type ResolvedSeat, type Roster, type SeatChange, type SeatSpec } from './roster.js';
 import type { ChatDriver, ChatRole, CliChatRole } from './types.js';
 
 export const delegationModeSchema = z.enum(['proactive', 'explicit', 'none']);
@@ -53,6 +53,8 @@ export interface ChatTeamConfiguration {
     leadModel?: string;
     delegation: DelegationMode;
     seats: Array<{ id: string; model?: string; available: boolean }>;
+    /** Seats of the shipped team that another model fills, because the intended one does not work on this computer. */
+    changes?: SeatChange[];
   };
   options: SelectableAgentOption[];
 }
@@ -215,6 +217,7 @@ export function buildApiTeamConfiguration(api: ApiChatBinding): ChatTeamConfigur
       leadModel: rootSpec?.binding.model,
       delegation: rootSpec?.binding.delegation ?? 'explicit',
       seats,
+      ...(api.seatChanges ? { changes: api.seatChanges } : {}),
     },
     options,
   };

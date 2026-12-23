@@ -18,7 +18,7 @@ describe('协作详情 inspector', () => {
     const html = render('running');
     expect(html).toContain('<aside id="chat-inspector" class="chat-inspector" aria-label="协作详情" data-placement="dock"');
     expect(html).toContain('role="tablist" aria-label="协作详情内容"');
-    for (const name of ['席位：焦点与上下游', '任务：分工与证据', '文件：实际交付物', '上下文：调用占用', '设置：扩展能力']) expect(html).toContain(`aria-label="${name}"`);
+    for (const name of ['成员：焦点与上下游', '任务：分工与证据', '文件：实际交付物', '上下文：调用占用', '设置：扩展能力']) expect(html).toContain(`aria-label="${name}"`);
     expect(count(html, 'role="tab"')).toBe(5);
     expect(INSPECTOR_TABS.map(tab => tab.id)).toEqual(['seat', 'tasks', 'files', 'context', 'settings']);
     expect(html).toMatch(/aria-selected="true" tabindex="0" aria-label="任务：分工与证据"/);

@@ -28,6 +28,7 @@ import { NativeCodexMediaProvider } from './codex-native-media.js';
 import { CourseCapabilities, DocumentProvider } from './document-provider.js';
 import { validateChatWindowsJobReceiptRoot } from './windows-job-process.js';
 import { ProjectOutputStore } from '../artifacts/project-output.js';
+import { fillSeats } from './default-team.js';
 import { loadRoster } from './roster.js';
 import { parseContextSettings } from './window.js';
 import { parseApiRunSettings } from './api-run-settings.js';
@@ -153,11 +154,11 @@ export function bootstrapChats(config: WorkbenchConfig, bridgeToken: string, cwd
       const registryFile = shippedConfigFile(cwd, 'models.registry.json');
       const modelRegistry = loadModelRegistry(path.dirname(registryFile));
       const rosterFile = settings.rosterFile ? resolveFrom(cwd, settings.rosterFile) : shippedConfigFile(cwd, 'roster.json');
-      api = overrides.api ?? createApiChatBinding(loadRoster(rosterFile, modelRegistry), modelRegistry, readModelVerification(dataRoot), {
-        context: apiContext,
-      });
+      const roster = loadRoster(rosterFile, modelRegistry);
+      const checked = createApiChatBinding(roster, modelRegistry, readModelVerification(dataRoot), { context: apiContext });
+      api = overrides.api ?? (settings.rosterFile ? checked : fillSeats(checked));
       pipelineRosters = new Map([
-        ['flagship', api!.roster],
+        ['flagship', overrides.api?.roster ?? roster],
         ['single-provider', loadRoster(shippedConfigFile(cwd, 'presets/roster.single-provider.json'), modelRegistry)],
       ]);
     }

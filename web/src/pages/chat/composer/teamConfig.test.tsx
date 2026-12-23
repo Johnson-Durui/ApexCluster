@@ -198,6 +198,14 @@ describe('custom team draft state & validation', () => {
 describe('CollabPopover & CollabPanel', () => {
   const emptyModel = buildObservatory(null, [], [], [], false);
 
+  it('says which models of the default team were replaced on this computer, each once', () => {
+    const changes = [{ seatId: 'claude', from: 'claude-fable-5-2', to: 'gpt-6.2-astra' }, { seatId: 'opus', from: 'claude-opus-5-5', to: 'gpt-6.2-sol' }, { seatId: 'opus2', from: 'claude-opus-5-5', to: 'gpt-6.2-sol' }];
+    const panel = (defaultRoster: ChatTeamConfiguration['defaultRoster']) => renderToStaticMarkup(<CollabPanel capabilities={[]} model={emptyModel} demo={false}
+      teamConfiguration={{ ...apiConfig, defaultRoster }} teamDraft={DEFAULT_TEAM_DRAFT} onTeamDraft={vi.fn()} />);
+    expect(panel({ ...apiConfig.defaultRoster, changes })).toContain('已换成能用的：<span class="mono">claude-fable-5-2 → gpt-6.2-astra，claude-opus-5-5 → gpt-6.2-sol</span>');
+    expect(panel(apiConfig.defaultRoster)).not.toContain('已换成');
+  });
+
   it('renders custom team editor for a fresh chat with runtime mode, lead picker, dispatch modes and unavailable reasons', () => {
     const draft = toggleTeamMember(enterCustomTeamMode(DEFAULT_TEAM_DRAFT, apiConfig), 'deepseek-v4-pro', apiConfig);
     const validation = validateTeamDraft(draft, apiConfig);
@@ -214,7 +222,9 @@ describe('CollabPopover & CollabPanel', () => {
     expect(panel).toContain('要求时才分工');
     expect(panel).toContain('不分工');
     expect(panel).toContain('允许主 Agent 直接写入与执行');
-    expect(panel).toContain('完成前要求独立评审验收');
+    // The switch asks for a check; it promises none.
+    expect(panel).toContain('做完后请别人检查');
+    expect(panel).not.toContain('核对并验收');
     // Unavailable model is explicitly shown with its reason and disabled, never hidden.
     expect(panel).toContain('claude-fable-5-2');
     expect(panel).toContain('缺少 ANTHROPIC_API_KEY');

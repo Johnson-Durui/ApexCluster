@@ -21,8 +21,11 @@ export interface ChatState {
   streams: Record<string, ChatStream>; tools: ToolEvidence[]; activityTools: ToolEvidence[]; eventCursor: number;
   capabilities: DriverCapability[]; connection: ConnectionState;
   rotations: RotationNotice[];
+  /** Places where events were lost, for example because the disk was full. seq is the last lost one. */
+  gaps?: LogGap[];
   origin: ChatOrigin;
 }
+export interface LogGap { seq: number; at: string }
 export type ChatAction =
   | { type: 'reset' }
   | { type: 'snapshot'; snapshot: ChatSnapshot; replayFrom?: number; origin?: 'demo' }
@@ -47,6 +50,11 @@ function replaceById<T extends { id: string }>(values: T[], value: T): T[] {
 }
 function eventChat(state: ChatState, patch: Partial<ChatRecord>): ChatRecord | null {
   return state.chat ? { ...state.chat, ...patch, seq: Math.max(state.chat.seq, patch.seq ?? state.chat.seq) } : null;
+}
+/** Events that were lost in a row are one gap. */
+function withGap(gaps: LogGap[] = [], event: ChatEvent): LogGap[] {
+  if (event.type !== 'log_gap' || gaps.some(gap => gap.seq === event.seq)) return gaps;
+  return [...gaps.filter(gap => gap.seq !== event.seq - 1), { seq: event.seq, at: gaps.find(gap => gap.seq === event.seq - 1)?.at ?? event.at }].sort((a, b) => a.seq - b.seq);
 }
 function ticketFrom(value: unknown): WaitTicket | null {
   return hasString(value, 'id') && hasString(value, 'taskId') && hasString(value, 'invocationId') ? value as unknown as WaitTicket : null;
@@ -115,7 +123,8 @@ export function reduceChat(state: ChatState, action: ChatAction): ChatState {
 function reduceChatRecord(state: ChatState, action: Exclude<ChatAction, { type: 'reset' }>): ChatState {
   if (action.type === 'history') {
     if (state.chat?.id !== action.chatId) return state;
-    return { ...state, activityTools: restoreActivityTools(state.activityTools, action.events.filter(event => event.chatId === action.chatId && event.seq <= state.eventCursor)) };
+    const events = action.events.filter(event => event.chatId === action.chatId && event.seq <= state.eventCursor);
+    return { ...state, activityTools: restoreActivityTools(state.activityTools, events), gaps: events.reduce(withGap, state.gaps) };
   }
   if (action.type === 'connection') return { ...state, connection: action.connection };
   if (action.type === 'chat') {
@@ -133,6 +142,7 @@ function reduceChatRecord(state: ChatState, action: Exclude<ChatAction, { type: 
     streams: action.snapshot.streams ? streamRecord(action.snapshot.streams) : sameChat ? state.streams : {},
     tools,
     activityTools: restoreActivityTools(sameChat ? state.activityTools : [], action.snapshot.recentEvents ?? []),
+    gaps: (action.snapshot.recentEvents ?? []).reduce(withGap, sameChat ? state.gaps : undefined),
     nextBefore: action.snapshot.nextBefore,
     capabilities: action.snapshot.capabilities,
     rotations: snapshotRotations(action.snapshot),
@@ -147,6 +157,7 @@ function reduceChatRecord(state: ChatState, action: Exclude<ChatAction, { type: 
   if (event.seq <= state.eventCursor) return state;
   const base = { ...state, eventCursor: event.seq };
   const data = event.data;
+  if (event.type === 'log_gap') return { ...base, gaps: withGap(state.gaps, event) };
   if (event.type === 'stream_delta') {
     const text = typeof data === 'string' ? data : isRecord(data) && typeof data.text === 'string' ? data.text : '';
     const key = streamKey(event);

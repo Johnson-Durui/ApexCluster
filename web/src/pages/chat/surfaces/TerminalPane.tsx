@@ -3,6 +3,7 @@
 // and command history (ArrowUp / ArrowDown). Zero dangerouslySetInnerHTML.
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { Icon } from '../../../components/ui';
+import { ApiError } from '../../../lib/api';
 import { useI18n } from '../../../lib/i18n';
 import { useTheme, type ThemeMode } from '../../../lib/theme';
 import * as v2Api from '../../../lib/v2-api';
@@ -318,6 +319,13 @@ export function TerminalPane({
     [busy, workspaceId, workspacePath, sessions.length, t],
   );
 
+  /** The program in this terminal has ended, but this page had not heard of it. */
+  function endedMeanwhile(id: string, err: unknown): boolean {
+    if (!(err instanceof ApiError) || err.status !== 409) return false;
+    setSessions(prev => prev.map(s => (s.id === id ? { ...s, status: 'exited' } : s)));
+    return true;
+  }
+
   async function runCommandText(cmd: string) {
     const trimmed = cmd.trim();
     if (!trimmed) return;
@@ -335,7 +343,9 @@ export function TerminalPane({
     try {
       await v2Api.sendTerminalInput(current.id, `${trimmed}\n`);
     } catch (err) {
-      setError(err instanceof Error ? err.message : t('命令没有送到', 'The command did not arrive'));
+      // Nothing was run: the command goes back into the line, for the next terminal.
+      if (endedMeanwhile(current.id, err)) setCommand(trimmed);
+      else setError(err instanceof Error ? err.message : t('命令没有送到', 'The command did not arrive'));
     }
   }
 
@@ -353,8 +363,8 @@ export function TerminalPane({
     if (!activeId) return;
     try {
       await v2Api.sendTerminalInput(activeId, '\x03');
-    } catch {
-      /* ignore */
+    } catch (err) {
+      endedMeanwhile(activeId, err);
     }
   }
 
@@ -413,7 +423,7 @@ export function TerminalPane({
               <span>{session.label}</span>
               {session.status === 'exited' ? (
                 <small className="mono" style={{ opacity: 0.65 }}>
-                  ({session.exitCode ?? '0'})
+                  ({session.exitCode ?? t('已结束', 'ended')})
                 </small>
               ) : null}
               <button
@@ -506,6 +516,15 @@ export function TerminalPane({
         <div style={{ padding: '6px 12px', color: 'var(--git-del, var(--err))', fontSize: 12 }} role="alert">
           {error}
         </div>
+      ) : null}
+
+      {activeSession?.status === 'exited' ? (
+        <p className="quiet-notice" role="status">
+          {t('这个终端已经结束，不能再输入。', 'This terminal has ended and takes no more input.')}
+          <button type="button" className="btn sm" disabled={busy} onClick={() => void spawnTerminal()}>
+            {t('再开一个', 'Open a new one')}
+          </button>
+        </p>
       ) : null}
 
       {/* ANSI terminal viewport */}

@@ -59,6 +59,7 @@ export function FolderPickerModal({
   const [wtBaseRef, setWtBaseRef] = useState('');
   const [creatingWt, setCreatingWt] = useState(false);
   const [wtNotice, setWtNotice] = useState('');
+  const [wtRemarks, setWtRemarks] = useState<string[]>([]);
 
   const browse = useCallback(
     async (dir?: string, signal?: AbortSignal) => {
@@ -147,6 +148,7 @@ export function FolderPickerModal({
     setCreatingWt(true);
     setError('');
     setWtNotice('');
+    setWtRemarks([]);
     try {
       const res = await v2Api.createWorktree(wtWorkspaceId, {
         name: wtName.trim(),
@@ -158,6 +160,7 @@ export function FolderPickerModal({
       setWtBaseRef('');
       const imported = res.setupImported?.length ? ` · ${t('已导入配置', 'Imported')}: ${res.setupImported.join(', ')}` : '';
       setWtNotice(t(`已经建好工作副本“${res.worktree.branch}”${imported}`, `Created isolated worktree "${res.worktree.branch}"${imported}`));
+      setWtRemarks(res.notices ?? []);
       await loadWorktrees(wtWorkspaceId);
       if (res.worktree?.path) {
         // Also make sure frontend grants list picks up the newly registered worktree
@@ -388,6 +391,7 @@ export function FolderPickerModal({
                     {wtNotice}
                   </div>
                 ) : null}
+                {wtRemarks.map(text => <p key={text} className="quiet-notice" role="note">{text}</p>)}
 
                 {loadingWt ? (
                   <p style={{ margin: 0, fontSize: 12.5, color: 'var(--ink-muted, var(--muted))' }}>

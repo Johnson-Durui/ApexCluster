@@ -5,6 +5,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties
 import { Icon, Status, Tag, type StatusKind } from '../../components/ui';
 import Splitter, { clampSplit, readSplit, writeSplit } from '../../components/Splitter';
 import { useSeatFocus } from '../../components/seatFocus';
+import { useI18n } from '../../lib/i18n';
 import type { AgentTask, ChatRecord, ChatStream } from '../../lib/chat-api';
 import { ArtifactList, AttachmentList, ContextList, StreamList, TaskTree, TodoList, ToolEvidenceList } from './ChatPanels';
 import { EventList } from './ObservatoryPanels';
@@ -17,7 +18,7 @@ import type { ChatInspectorProps, InspectorTab } from './workspaceContracts';
 import './inspector.css';
 
 export const INSPECTOR_TABS: ReadonlyArray<{ id: InspectorTab; label: string; note: string }> = [
-  { id: 'seat', label: '席位', note: '焦点与上下游' },
+  { id: 'seat', label: '成员', note: '焦点与上下游' },
   { id: 'tasks', label: '任务', note: '分工与证据' },
   { id: 'files', label: '文件', note: '实际交付物' },
   { id: 'context', label: '上下文', note: '调用占用' },
@@ -25,8 +26,9 @@ export const INSPECTOR_TABS: ReadonlyArray<{ id: InspectorTab; label: string; no
 ];
 
 // ---------- footer tally: every segment and word comes from a real task count ----------
-const TALLY: ReadonlyArray<{ kind: StatusKind; statuses: AgentTask['status'][]; word: string }> = [
+const TALLY: ReadonlyArray<{ kind: StatusKind; statuses: AgentTask['status'][]; word: string; wordEn?: string; unchecked?: boolean }> = [
   { kind: 'ok', statuses: ['completed'], word: '已完成' },
+  { kind: 'idle', statuses: ['completed'], word: '做完了，没人验过', wordEn: 'Done, not checked', unchecked: true },
   { kind: 'run', statuses: ['running'], word: '进行中' },
   { kind: 'you', statuses: ['waiting_user'], word: '等你回答' },
   { kind: 'child', statuses: ['waiting_children'], word: '等待子任务' },
@@ -35,18 +37,19 @@ const TALLY: ReadonlyArray<{ kind: StatusKind; statuses: AgentTask['status'][]; 
   { kind: 'queue', statuses: ['queued'], word: '未开始' },
 ];
 export function taskTally(tasks: AgentTask[]) {
-  return TALLY.map(item => ({ ...item, count: tasks.filter(task => item.statuses.includes(task.status)).length })).filter(item => item.count > 0);
+  return TALLY.map(item => ({ ...item, count: tasks.filter(task => item.statuses.includes(task.status) && (task.acceptance?.state === 'unchecked') === Boolean(item.unchecked)).length })).filter(item => item.count > 0);
 }
 const pad = (value: number) => String(value).padStart(2, '0');
 
 function InspectorFooter({ tasks }: { tasks: AgentTask[] }) {
+  const { t } = useI18n();
   const tally = taskTally(tasks);
   const done = tasks.filter(task => task.status === 'completed').length;
   return <footer className="insp-foot">
     {tasks.length ? <>
       <div className="insp-foot-count"><span>全部任务（含主任务）</span><b className="numeral">{pad(done)}<small> / {pad(tasks.length)}</small></b></div>
-      <div className="insp-bar" aria-hidden="true">{tally.map(item => <i key={item.kind} data-kind={item.kind} style={{ flexGrow: item.count }} />)}</div>
-      <ul className="insp-tally" aria-label="任务状态">{tally.map(item => <li key={item.kind}><Status kind={item.kind}>{`${item.word} ${item.count}`}</Status></li>)}</ul>
+      <div className="insp-bar" aria-hidden="true">{tally.map(item => <i key={item.word} data-kind={item.unchecked ? 'you' : item.kind} style={{ flexGrow: item.count }} />)}</div>
+      <ul className="insp-tally" aria-label="任务状态">{tally.map(item => <li key={item.word}><Status kind={item.kind} className={item.unchecked ? 'unchecked' : ''}>{`${t(item.word, item.wordEn ?? item.word)} ${item.count}`}</Status></li>)}</ul>
     </> : <p className="muted">尚未创建任务</p>}
   </footer>;
 }
@@ -61,7 +64,7 @@ function SeatTab({ model }: { model: Observatory }) {
   const focus = useSeat();
   const seat = focus.seat ?? model.rootRole;
   return <>
-    <div className="insp-seat-focus">{focus.pinned && focus.seat ? <Tag>已固定 · Esc 取消</Tag> : <small>{focus.seat ? '正在查看悬停的席位' : '默认显示主控；点击地图上的席位卡片可固定'}</small>}</div>
+    <div className="insp-seat-focus">{focus.pinned && focus.seat ? <Tag>已固定 · Esc 取消</Tag> : <small>{focus.seat ? '正在查看指着的成员' : '默认显示主控；点击地图上的成员卡片可固定'}</small>}</div>
     <SeatPanel model={model} seat={seat} />
     <Section title="最近协作动态" note="本轮最近 5 条"><EventList model={model} /></Section>
   </>;
@@ -77,7 +80,7 @@ function TasksTab({ chat, streams, tools }: { chat: ChatRecord; streams: ChatStr
       {childStreams.length ? <details className="insp-subtask-streams"><summary>子任务输出 · {childStreams.length}</summary><StreamList streams={childStreams} scope="subtask" tasks={chat.tasks} tools={tools} /></details> : null}
     </Section>
     <Section title="工具证据" note={`工具执行与返回结果${tools.length ? ` · ${tools.length}` : ''}`}><ToolEvidenceList tools={tools} /></Section>
-    <Section title="执行计划" note="仅显示程序保存的 Todo 状态"><TodoList todos={chat.todos ?? []} /></Section>
+    <Section title="执行计划" note="每一步的状态由程序记录"><TodoList todos={chat.todos ?? []} /></Section>
   </>;
 }
 
@@ -150,7 +153,7 @@ export default function ChatInspector({ chat, streams, tools, rotations, capabil
     return () => { refocusAfterRemount = element?.contains(document.activeElement) ? Date.now() : 0; };
   }, []);
 
-  // A seat card or chip click that pins a seat switches to 席位 (never opens the inspector). Read from the
+  // A seat card or chip click that pins a seat switches to 成员 (never opens the inspector). Read from the
   // `.chat-work` attributes the seat-focus store writes, so hovering never re-renders this component.
   useEffect(() => {
     let before = '';
