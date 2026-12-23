@@ -117,7 +117,7 @@ export function reviewReadinessIssues(chat: ChatRecord, root: AgentTask, store: 
   if (!steps.length && chat.pipeline) issues.push('至少需要一个实际工作步骤');
   const rootDescendants = new Set(descendants(chat, root.id).map(task => task.id));
   for (const step of steps) {
-    if (step.status !== 'completed') issues.push(`工作步骤尚未完成：${step.id}`);
+    if (step.status !== 'completed' && (chat.pipeline || step.status !== 'failed')) issues.push(`工作步骤尚未完成：${step.id}${!chat.pipeline && step.status === 'pending' ? '（不需要了就用 plan_update 的 drop 撤掉）' : ''}`);
     for (const linkedId of step.linkedTaskIds) {
       const linked = chat.tasks.find(task => task.id === linkedId);
       if (linkedId === root.id || !linked || !rootDescendants.has(linkedId) || isExecutionReviewTask(chat, linked)) issues.push(`工作步骤绑定无效：${step.id}:${linkedId}`);
@@ -236,7 +236,7 @@ export function materializeExecutionView(chat: ChatRecord, root: AgentTask, stor
     catch { throw new HttpError(409, '既有执行视图内容校验失败'); }
     if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
   }
-  return { contractHash, evidenceHash, viewRef, viewHash, viewBytes: Buffer.byteLength(viewText), viewText, stepIds: steps.map(step => step.id), requiredRefs, sourceInputs, unresolvedEvidenceRefs };
+  return { contractHash, evidenceHash, viewRef, viewHash, viewBytes: Buffer.byteLength(viewText), viewText, stepIds: steps.filter(step => chat.pipeline || step.status !== 'failed').map(step => step.id), requiredRefs, sourceInputs, unresolvedEvidenceRefs };
 }
 
 function allEvents(store: ChatStore, chatId: string): ChatEvent[] {

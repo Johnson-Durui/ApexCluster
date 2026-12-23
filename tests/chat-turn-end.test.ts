@@ -165,6 +165,52 @@ function checked(outcome: ExecutionReviewOutcome, afterwards: () => Play<void>, 
 }
 const nothing = function* (): Play<void> { /* Hand in at once. */ };
 
+/** A plan of two steps: the edit, which gets done, and one that does not. */
+function* planned(text: string, settle: (step: object) => Call[1]): Play<void> {
+  const edit = { id: 'edit', text: '把答案改成 42', verification: { kind: 'tool', toolName: 'file_edit' } };
+  const other = { id: 'other', text, status: 'pending', verification: { kind: 'tool', toolName: 'test_submit' } };
+  yield ['plan_update', { revision: 0, steps: [{ ...edit, status: 'in_progress' }, other] }];
+  yield* setAnswer(42);
+  const [evidence] = yield ['task_evidence', {}];
+  const { ref } = (evidence!.data.entries as { name: string; ref: string }[]).find(entry => entry.name === 'file_edit')!;
+  yield ['plan_update', { revision: 1, steps: [{ ...edit, status: 'completed', evidenceRefs: [ref] }] }];
+  const [settled] = yield ['plan_update', { revision: 2, ...settle(other) as object }];
+  assert.equal(settled!.isError, false, settled!.text);
+}
+
+test('a step that is not needed after all can be taken out of the plan', async t => {
+  const heard: string[] = [];
+  const fx = bench(t, cast({ [sol!]: function* () {
+    yield* planned('请人检查一遍', () => ({ steps: [], drop: ['other'] }));
+    yield* handIn('改好了。', heard);
+  } }));
+  const { chat, lead } = await ask(fx, builder);
+  assert.equal(lead.status, 'completed', lead.error);
+  assert.deepEqual(heard, []);
+  assert.deepEqual(chat.todos?.map(step => [step.id, step.status]), [['edit', 'completed']]);
+});
+
+test('a step that could not be done is named at the end, and the answer still arrives', async t => {
+  const give = (step: object) => ({ steps: [{ ...step, status: 'failed' }] });
+  const alone = bench(t, cast({ [sol!]: function* () { yield* planned('跑一遍端到端测试', give); return '改好了，端到端测试跑不起来。'; } }));
+  const { lead, answer } = await ask(alone, builder);
+  assert.equal(lead.status, 'completed', lead.error);
+  assert.equal(answer, '改好了，端到端测试跑不起来。');
+  assert.deepEqual(lead.acceptance, { state: 'unchecked', reason: '有步骤没有做成：跑一遍端到端测试；团队里没有人负责检查' });
+
+  const checkedToo = bench(t, cast({
+    [sol!]: function* (scene) {
+      yield* planned('跑一遍端到端测试', give);
+      yield* askForCheck(checker, scene);
+      yield ['task_complete', { result: '改好了，也检查过了，端到端测试跑不起来。' }];
+    },
+    [astra!]: () => checkWork('passed', runTests),
+  }), { runner: runner(0) });
+  const after = (await ask(checkedToo, builderAndChecker)).lead;
+  assert.equal(after.status, 'completed', after.error);
+  assert.deepEqual(after.acceptance, { state: 'reviewed', by: checker, reason: '有步骤没有做成：跑一遍端到端测试' });
+});
+
 test('a change can be checked in the window that made it, without a plan', async t => {
   const heard: string[] = [];
   const fx = bench(t, checked('passed', nothing, { heard }));

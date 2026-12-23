@@ -22,6 +22,25 @@ test('plan revisions, dependencies and evidence gate completion without changing
   assert.equal(chat.planRevision, 2);
 });
 
+test('only a step that nobody has started can be dropped, and nothing may still wait for it', () => {
+  const { task, chat } = fixture();
+  const verification = { kind: 'tool' as const, toolName: 'document_read' };
+  updatePlan(chat, task, { revision: 0, steps: [{ id: 'read', text: '读取资料', status: 'in_progress', verification },
+    { id: 'ask', text: '请人检查', status: 'pending' }, { id: 'send', text: '交付', status: 'pending', dependsOn: ['ask'] }] });
+  const refused = (input: object, status: number, reason: RegExp) => assert.throws(() => updatePlan(chat, task, { revision: 1, ...input }),
+    (error: unknown) => error instanceof HttpError && error.status === status && reason.test(error.message));
+  refused({ drop: ['read'] }, 409, /已经开始/);
+  refused({ drop: ['nothing'] }, 400, /没有步骤 nothing/);
+  refused({ drop: ['ask'] }, 400, /依赖不存在/);
+  assert.throws(() => updatePlan(chat, task, { revision: 1, steps: [] }), /没有要更新的步骤/);
+  assert.equal(chat.planRevision, 1, 'a refused change leaves the plan alone');
+  updatePlan(chat, task, { revision: 1, steps: [{ id: 'send', text: '交付', status: 'pending', dependsOn: ['read'] }], drop: ['ask'] });
+  assert.deepEqual(chat.todos?.map(step => step.id), ['read', 'send']);
+
+  chat.pipeline = newPipelineState({ preset: 'single-provider' });
+  assert.throws(() => updatePlan(chat, task, { revision: 2, drop: ['send'] }), /流水线/);
+});
+
 test('listing evidence cannot certify deliveries or be reused to complete distinct work', () => {
   const { task, chat } = fixture();
   chat.toolResults = [{ taskId: task.id, invocationId: 'i', ref: 'blobs/list', name: 'session_file_list', hash: 'h', bytes: 1 }, { taskId: task.id, invocationId: 'i', ref: 'blobs/read', name: 'document_read', hash: 'h', bytes: 1 }];

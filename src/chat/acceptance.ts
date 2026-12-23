@@ -6,6 +6,8 @@ export interface CheckFacts {
   /** The turn changed the project, or produced a file or a report. */
   product: boolean;
   standing: CheckStanding;
+  /** Steps of the lead's own plan that it could not do. */
+  failedSteps: string[];
   /** Seats that may check this turn, and whether they can be asked now. */
   seats: { role: ChatRole; available: boolean }[];
   /** What the checker ran on the project, and which files changed since then: null when they could not be compared. Missing when the project was not changed. */
@@ -25,6 +27,15 @@ function withoutCheck(seats: CheckFacts['seats']): string {
 
 /** Says of a finished turn what is true, and no more. Without a product there is nothing to accept. */
 export function acceptanceOf(facts: CheckFacts): TurnAcceptance | undefined {
+  const checked = checkOf(facts);
+  if (!facts.failedSteps.length) return checked;
+  const names = facts.failedSteps.slice(0, 3).map(text => text.length > 60 ? `${text.slice(0, 59)}…` : text).join('、');
+  const failed = `有步骤没有做成：${names}${facts.failedSteps.length > 3 ? ` 等 ${facts.failedSteps.length} 步` : ''}`;
+  if (!checked) return { state: 'unchecked', reason: failed };
+  return checked.state === 'accepted' ? { state: 'reviewed', by: checked.by, reason: failed } : { ...checked, reason: `${failed}；${checked.reason}` };
+}
+
+function checkOf(facts: CheckFacts): TurnAcceptance | undefined {
   const { product, standing, seats, runs } = facts;
   const gap = gapOf(facts);
   if (gap === 'none') return product ? { state: 'unchecked', reason: withoutCheck(seats) } : undefined;
