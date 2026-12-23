@@ -1,5 +1,5 @@
-/* Composer (BUILD-SPEC-B §4.7): the hero input on strong glass (backdrop-filter allowed here only). The send ring turns and
-   the under-glow shows only while work is active (.chat-work[data-active]); otherwise everything is still. */
+/* The composer: one sheet with the text, the folder, who works on it, and send. The ring around send turns only while work is
+   under way (.chat-work[data-active]). */
 .composer-dock{position:relative;padding:10px var(--gutter);border-top:1px solid var(--line);background:var(--pane)}
 .compose-error{max-width:var(--col-max);margin:0 auto 8px;padding:6px 10px;border:1px solid var(--err-line);border-radius:var(--r2);background:var(--err-bg);color:var(--err);font-size:var(--fs-dense)}
 .chat-compose{position:relative;display:grid;gap:8px;max-width:var(--col-max);margin:0 auto;padding:10px 12px 8px;border-radius:var(--r3);transition:border-color var(--t-hover),box-shadow var(--t-hover)}
@@ -12,22 +12,6 @@
 .chat-compose.is-dragging{outline:1.5px dashed var(--line-3);outline-offset:3px}
 .chat-compose[aria-disabled=true]{opacity:.7}
 .drop-hint{position:absolute;inset:0;display:grid;place-items:center;border-radius:inherit;background:var(--glass-strong-bg);color:var(--ink-2);font-size:var(--fs-ui);pointer-events:none}
-
-/* run mode: a one-row segmented control (markup unchanged) */
-.pipeline-create{display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px;margin:0;padding:0 0 8px;border:0;border-bottom:1px solid var(--line);min-width:0}
-.pipeline-create>legend{float:left;margin-right:2px;padding:0;color:var(--muted);font-size:12px}
-.pipeline-mode{display:inline-flex;padding:2px;border:1px solid var(--line-2);border-radius:var(--r2);background:var(--surface-2)}
-.pipeline-mode label{position:relative;display:inline-flex;align-items:center;height:24px;padding:0 10px;border-radius:var(--r1);color:var(--ink-2);font-size:var(--fs-dense);cursor:pointer}
-.pipeline-mode input{position:absolute;opacity:0;width:1px;height:1px;pointer-events:none}
-.pipeline-mode label:has(input:checked){background:var(--ink);color:var(--on-dark)}
-.pipeline-mode label:has(input:focus-visible){outline:var(--focus-outline);outline-offset:1px}
-.pipeline-create-options{display:contents}
-.pipeline-create-options>label:first-child{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--muted)}
-.pipeline-create-options select{width:auto;min-height:28px;height:28px;padding:0 8px;font-size:var(--fs-dense)}
-.pipeline-auto{display:inline-flex;align-items:center;gap:6px;font-size:var(--fs-dense);color:var(--ink-2)}
-.pipeline-arch-notice{flex:1 1 100%;margin:0;padding:4px 8px;border:1px solid var(--wait-line);border-radius:var(--r2);background:var(--wait-bg);color:var(--wait);font-size:12px;line-height:1.5}
-.pipeline-workspace-required{margin:0;color:var(--wait);font-size:12px}
-.pipeline-create:disabled{opacity:.6}
 
 /* pending attachments */
 .pending-attachments{display:flex;flex-wrap:wrap;gap:6px;margin:0;padding:0;list-style:none}
@@ -64,8 +48,8 @@
 .compose-send:hover{background:var(--ink-hover);color:var(--on-dark)}
 .compose-send:not(:disabled):active{transform:scale(.96)}
 .compose-send:disabled{background:var(--line-3);color:var(--on-dark);opacity:1}
-.compose-send::before{content:"";position:absolute;inset:-4px;border:1px solid var(--line-2);border-radius:50%;pointer-events:none}
-.chat-work[data-active] .compose-send::before{border-color:transparent;border-top-color:var(--speak,var(--ink));border-right-color:var(--speak,var(--ink));animation:send-ring 3s linear infinite}
+.compose-send::before{content:"";position:absolute;inset:-4px;border:1px solid transparent;border-radius:50%;pointer-events:none}
+.chat-work[data-active] .compose-send::before{border-top-color:var(--speak,var(--ink));border-right-color:var(--speak,var(--ink));animation:send-ring 3s linear infinite}
 @keyframes send-ring{to{transform:rotate(1turn)}}
 :root[data-motion=reduce] .chat-work[data-active] .compose-send::before{border-color:var(--speak,var(--ink))}
 
@@ -158,31 +142,45 @@
 .collab-unavail-list li{display:grid;gap:2px;padding:6px 8px;border:1px solid var(--line);border-radius:var(--r2);background:var(--surface-2);font-size:var(--fs-dense)}
 .compose-toolbar .popover-panel[data-placement=up]{bottom:calc(100% + 10px)}
 
+/* who works on it */
+.who-key{color:var(--muted)}
+.who-pill.is-wrong b{color:var(--err)}
+.popover-panel.who-pop{width:min(400px,calc(100vw - 32px));max-height:min(72vh,620px)}
+.who{display:grid;gap:4px}
+.who h2{margin:0 0 4px;font-size:15px}
+.who-way{display:grid;grid-template-columns:auto minmax(0,1fr);gap:2px 10px;align-items:start;padding:8px 6px;border-radius:var(--r2);cursor:pointer}
+.who-way:hover{background:var(--hover)}
+.who-way input{margin-top:3px}
+.who-way span{display:grid;gap:1px}
+.who-way b{font-size:14px;font-weight:600;line-height:1.5}
+.who-way small{color:var(--muted);font-size:13px;line-height:1.5}
+.who-one{width:auto;max-width:calc(100% - 32px);margin:0 0 6px 32px;font-size:var(--fs-ui)}
+.who-together{margin-left:16px;padding-left:10px;border-left:1px solid var(--line-2)}
+.who-steps{display:grid;gap:8px;margin:0 0 6px 32px;padding:0;border:0;min-width:0}
+.who-preset{display:grid;gap:4px;color:var(--ink-2);font-size:var(--fs-ui)}
+.who-preset select{font-size:var(--fs-ui)}
+.who-check{display:inline-flex;align-items:center;gap:8px;font-size:var(--fs-ui);color:var(--ink-2)}
+.who-note{margin:0;padding:6px 9px;border-radius:var(--r2);background:var(--wait-bg);color:var(--wait);font-size:var(--fs-ui);line-height:1.5}
+.who-own{margin:4px 0 6px}
+/* the editor brings its own heading and switch; here the choice above has already said both */
+.who-members{display:grid;gap:8px;margin-top:8px;padding-top:12px;border-top:1px solid var(--line)}
+
 /* foot */
 .compose-foot{display:flex;align-items:center;justify-content:space-between;gap:12px;max-width:var(--col-max);min-height:20px;margin:6px auto 0;color:var(--muted);font-size:12px}
-.foot-left,.foot-right{min-width:0}
-.foot-right{text-align:right}
+.foot-left{flex:1 1 auto;min-width:0}
+.foot-right{flex:0 1 auto;min-width:0;text-align:right}
+/* one thing at a time: first the tick, then the keys; and no keys where there is no keyboard */
+.compose-foot:has(.cost-confirm) .foot-keys{display:none}
+@media (max-width:640px){.foot-keys,.who-key,.attach-button span{display:none}.composer-dock{padding:8px 12px}.chat-compose textarea{min-height:28px}}
 .cost-confirm{display:inline-flex;align-items:center;gap:6px;color:var(--ink-2);cursor:pointer}
 .cost-confirmed{display:inline-flex;align-items:center;gap:4px;color:var(--ink-2)}
 .cost-confirmed button{color:var(--ink-2);font-size:12px;text-decoration:underline;text-underline-offset:2px}
 
-/* smart route & direct bot controls */
-.smart-route-bar{display:grid;gap:6px;padding-bottom:6px;border-bottom:1px solid var(--line);min-width:0}
-.smart-route-row{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px 10px;min-width:0}
-.smart-target-group{display:inline-flex;flex-wrap:wrap;align-items:center;padding:2px;gap:2px;border:1px solid var(--line-2);border-radius:var(--r2);background:var(--surface-2)}
-.smart-target-pill{position:relative;display:inline-flex;align-items:center;gap:5px;height:24px;padding:0 8px;border-radius:var(--r1);color:var(--ink-2);font-size:var(--fs-meta);font-weight:500;cursor:pointer;white-space:nowrap;transition:background-color var(--t-hover),color var(--t-hover)}
-.smart-target-pill:hover{color:var(--ink);background:var(--hover)}
-.smart-target-pill input{position:absolute;opacity:0;width:1px;height:1px;pointer-events:none}
-.smart-target-pill.is-active,.smart-target-pill:has(input:checked){background:var(--ink);color:var(--on-dark)}
-.smart-target-pill:has(input:focus-visible){outline:var(--focus-outline);outline-offset:1px}
-.smart-bot-dot{display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--idle);flex:none}
-.smart-bot-dot.is-live{background:var(--ok)}
-.smart-target-pill.is-active .smart-bot-dot{background:var(--ghost)}
-.smart-target-pill.is-active .smart-bot-dot.is-live{background:#66e09e}
-.smart-route-meta{display:flex;flex-wrap:wrap;align-items:center;gap:6px;min-width:0}
-.smart-fabel-btn{min-height:24px;height:24px;padding:0 8px;font-size:var(--fs-meta)}
-.smart-preview-pill{display:inline-flex;align-items:center;gap:5px;min-width:0}
-.smart-subtype{color:var(--muted);font-size:var(--fs-meta)}
+/* what there is to say about this message */
+.notes{display:grid;gap:6px;min-width:0}
+.notes>p{margin:0;color:var(--ink-2);font-size:var(--fs-ui);line-height:1.5}
+.notes-link{color:var(--ink);text-decoration:underline;text-underline-offset:3px}
+.notes-link:disabled{opacity:.5}
 .smart-bot-strip{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;padding:6px 10px;border:1px solid var(--line);border-radius:var(--r2);background:var(--surface-2);font-size:var(--fs-dense)}
 .smart-bot-strip.is-live{border-color:var(--ok-line);background:var(--ok-bg)}
 .smart-bot-info{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;min-width:0}

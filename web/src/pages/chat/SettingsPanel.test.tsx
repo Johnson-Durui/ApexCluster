@@ -55,12 +55,12 @@ describe('chat capability settings status', () => {
     expect(html).toContain('文档服务');
     expect(html).toContain('已就绪');
     expect(html).toContain('未配置 · 缺少 endpoint');
-    expect(html).toContain('降级运行 · 部分工具不可用');
+    expect(html).toContain('只能用一部分 · 部分工具不可用');
   });
 
   it('does not claim readiness when no service state was returned', () => {
     const html = renderToStaticMarkup(<ServiceStatusList services={[]} />);
-    expect(html).toContain('不能据此认定能力已就绪');
+    expect(html).toContain('现在不知道能不能用');
   });
 
   it('shows API key presence, model verification, roster bindings, and actionable preset blockers without secret values', () => {
@@ -87,7 +87,7 @@ describe('chat capability settings status', () => {
     expect(html).toContain('OPENAI_API_KEY');
     expect(html).toContain('已检测到环境变量');
     expect(html).toContain('ANTHROPIC_API_KEY');
-    expect(html).toContain('请在工作台启动环境中配置后重载状态');
+    expect(html).toContain('请在工作台启动环境中配置后重新读取');
     expect(html).toContain('claude-opus-5-5');
     expect(html).toContain('核对已过期');
     expect(html).toContain('flagship');
@@ -127,7 +127,7 @@ describe('chat capability settings status', () => {
     const html = renderToStaticMarkup(<MediaSettingsSection settings={local} onChange={() => undefined} />);
     expect(html).toContain('本机 GPT');
     expect(html).toContain('允许使用现有订阅额度');
-    expect(html).toContain('实际可用状态以上方运行状态为准');
+    expect(html).toContain('不能做会直接说，不会悄悄换成 API');
     expect(html).not.toContain('API Key 环境变量名');
     expect(html).not.toContain('已就绪');
   });
@@ -158,13 +158,13 @@ describe('chat capability settings status', () => {
 
     const localHttpHtml = renderToStaticMarkup(<MediaSettingsSection settings={gpt} onChange={() => undefined} />);
     expect(localHttpHtml).toContain('GPT Image 2.6（本机优先）');
-    expect(localHttpHtml).toContain('本地回环网关 (local-http)');
-    expect(localHttpHtml).toContain('本地命令行工具 (local-cli)');
-    expect(localHttpHtml).toContain('OpenAI 官方 API (openai-api, 需勾选付费确认)');
+    expect(localHttpHtml).toContain('本机上的服务');
+    expect(localHttpHtml).toContain('本机上的命令行工具');
+    expect(localHttpHtml).toContain('OpenAI 的 API（要另外付费）');
     expect(localHttpHtml).toContain('gpt-image-2.6-sunburst（高质量）');
     expect(localHttpHtml).toContain('gpt-image-2.6-flare（快速）');
     expect(localHttpHtml).toContain('http://127.0.0.1:8045/v1/images/generations');
-    expect(localHttpHtml).toContain('无需勾选外部计费授权');
+    expect(localHttpHtml).toContain('现在用的是本机上的服务，不用勾选');
     expect(localHttpHtml).not.toContain('允许调用 OpenAI 官方 / 外部计费 API');
 
     const localHttpRemoteEdit = updateGptImageMedia(gpt, {
@@ -231,7 +231,7 @@ describe('settings draft and dirty state (BUILD-SPEC-B §6.4)', () => {
     expect(dirtyLabel(2)).toBe('2 项未保存更改');
   });
 
-  it('restores a draft made on the loaded settings, and asks first when the settings changed since (草稿基于较早读取的配置)', () => {
+  it('restores a draft made on the loaded settings, and asks first when the settings changed since', () => {
     const loaded = settings();
     const edited = { ...loaded, documentWorker: { ...loaded.documentWorker, url: 'http://127.0.0.1:19999' } };
     const storage = memory();
@@ -241,9 +241,7 @@ describe('settings draft and dirty state (BUILD-SPEC-B §6.4)', () => {
     const stale = resolveSettingsDraft(readSettingsDraft(storage), changedOnServer);
     expect(stale.kind).toBe('stale');
     const html = renderToStaticMarkup(<StaleDraftPrompt onRestore={() => undefined} onDiscard={() => undefined} />);
-    expect(html).toContain('草稿基于较早读取的配置');
-    expect(html).toContain('恢复草稿');
-    expect(html).toContain('放弃草稿');
+    for (const words of ['有一份没存的旧草稿', '用草稿', '不要草稿']) expect(html).toContain(words);
     clearSettingsDraft(storage);
     expect(readSettingsDraft(storage)).toBeNull();
   });
@@ -260,15 +258,16 @@ describe('settings draft and dirty state (BUILD-SPEC-B §6.4)', () => {
     expect(SETTINGS_DRAFT_KEY).toBe('dmw:settings:draft:v1');
   });
 
-  it('keeps 保存设置 in a save bar that names the unsaved count and the busy-runtime rule', () => {
+  it('shows the save bar only while there is something to save or to say, with the count and the rule about running tasks', () => {
+    expect(renderToStaticMarkup(<SettingsSaveBar dirty={0} saving={false} error="" notice="" onDiscard={() => undefined} onSave={() => undefined} />)).toBe('');
     const clean = renderToStaticMarkup(<SettingsSaveBar dirty={0} saving={false} error="" notice="配置已保存并重新加载运行状态。" onDiscard={() => undefined} onSave={() => undefined} />);
     expect(clean).toContain('没有未保存的更改');
-    expect(clean).toContain('>保存设置</button>');
+    expect(clean).toContain('>存</button>');
     expect(clean).toContain('role="status">配置已保存并重新加载运行状态。');
-    expect(clean).toContain('有执行中或等待中的任务时，运行层会拒绝保存。');
+    expect(clean).toContain('有任务在做的时候存不了。');
     const dirty = renderToStaticMarkup(<SettingsSaveBar dirty={3} saving error="当前不能保存：有任务在执行" notice="" onDiscard={() => undefined} onSave={() => undefined} />);
     expect(dirty).toContain('3 项未保存更改');
-    expect(dirty).toContain('保存并重载中…');
+    expect(dirty).toContain('正在存…');
     expect(dirty).toContain('role="alert">当前不能保存：有任务在执行');
   });
 
@@ -279,13 +278,13 @@ describe('settings draft and dirty state (BUILD-SPEC-B §6.4)', () => {
     expect(media).toContain('id="env-media"');
     expect(media).toContain('class="panel settings-card media-provider-settings"');
     expect(media).toMatch(/name="media-provider"[^>]*value="api"/);
-    expect(media).toContain('多模态服务');
+    expect(media).toContain('图片');
     const video = renderToStaticMarkup(<VideoSettingsSection settings={settings()} onChange={() => undefined} disableLiveFetch />);
     expect(video).toContain('id="env-video"');
-    expect(video).toContain('视频生成服务');
+    expect(video).toContain('视频');
     const runtime = renderToStaticMarkup(<RuntimeSection services={[]} loading={false} saving={false} dirty={0} onReload={() => undefined} />);
     expect(runtime).toContain('id="env-runtime"');
-    expect(runtime).toContain('重载状态');
+    expect(runtime).toContain('重新读取');
     const worker = renderToStaticMarkup(<DocWorkerSection settings={settings()} onChange={() => undefined} />);
     expect(worker).toContain('id="env-docworker"');
     expect(worker).toContain('本地 URL');

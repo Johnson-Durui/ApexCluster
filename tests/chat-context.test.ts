@@ -6,7 +6,19 @@ import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { ChatStore } from '../src/chat/store.js';
 import { buildContext, checkpoint, PROMPT_VERSION } from '../src/chat/context.js';
+import { writeSharedMemory } from '../src/chat/memory.js';
 import type { AgentTask, Invocation } from '../src/chat/types.js';
+
+test('the notes for every model are in what a model reads, those of the project before the general ones', () => {
+  const root = mkdtempSync(path.join(os.tmpdir(), 'notes-')), s = new ChatStore(root), c = s.create(); s.appendMessage(c, { role: 'user', text: '改一下首页' });
+  const task: AgentTask = { id: 'task', turnId: 'turn', role: 'claude', goal: '改首页', status: 'running', createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), segment: 1, invocationIds: [], noProgressSegments: 0, mode: 'read' }; c.tasks.push(task);
+  assert.doesNotMatch(buildContext(c, task, s).systemPrompt, /备忘/);
+  writeSharedMemory(root, { soul: '回答要短', memory: '测试用 npm test' });
+  writeSharedMemory(root, { workspaceId: 'shop', soul: '代码里的注释写英文', memory: '端口是 8123' });
+  const everywhere = buildContext(c, task, s).systemPrompt; assert.match(everywhere, /回答要短[\s\S]*测试用 npm test/); assert.doesNotMatch(everywhere, /8123/);
+  c.workspaceId = 'shop';
+  const inShop = buildContext(c, task, s).systemPrompt; assert.match(inShop, /代码里的注释写英文[\s\S]*测试用 npm test[\s\S]*端口是 8123/); assert.doesNotMatch(inShop, /回答要短/);
+});
 
 test('context preserves user constraints and records checkpoint', () => {
   const s=new ChatStore(mkdtempSync(path.join(os.tmpdir(),'ctx-'))); const c=s.create(); const m=s.appendMessage(c,{role:'user',text:'必须保留这个约束'});

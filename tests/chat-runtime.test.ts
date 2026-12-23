@@ -403,7 +403,7 @@ test('1000 Grok tasks run in bounded batches without a cumulative cap', { timeou
   const messages: any[] = []; const blobs = new Map<string, Buffer>(); let chat: any;
   const store = {
     create: () => chat = { version: 1, id: randomUUID(), title: '新聊天', createdAt: '', updatedAt: '', seq: 0, messageSeq: 0, turns: [], tasks: [], invocations: [], tickets: [], artifacts: [], checkpoints: [], constraintMessageIds: [] },
-    save: () => {}, get: () => chat, list: () => [], invocationDirectory: () => '.',
+    save: () => {}, get: () => chat, list: () => [], notes: () => undefined, invocationDirectory: () => '.',
     events: () => ({ items: [], hasMore: false, next: 0 }),
     appendEvent: (c: any, e: any) => ({ ...e, seq: ++c.seq, chatId: c.id, at: '' }),
     appendMessage: (c: any, m: any) => { const item = { ...m, id: randomUUID(), seq: ++c.messageSeq, createdAt: '' }; messages.push(item); if (m.role === 'user') c.constraintMessageIds.push(item.id); return item; },

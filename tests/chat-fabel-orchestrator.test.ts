@@ -237,10 +237,10 @@ test('orchestrateWithFabel deterministic offline heuristic composes scene-tailor
   assert.equal(design.source, 'heuristic');
   assert.equal(design.scene, 'design');
   assert.equal(design.subtype, 'web');
-  assert.equal(design.team.leadLabel, 'Claude Design');
+  assert.equal(design.team.leadLabel, '设计');
   assert.equal(design.team.leadModel, 'claude-opus-5-5');
   assert.ok(design.recommendedSkills.includes('frontend-design'));
-  assert.ok(design.kickoffContext.includes('Claude Design'));
+  assert.ok(design.kickoffContext.includes('先定方向'));
   const designRoster = synthesizeApiTeamRoster(design.team, api);
   assert.equal(designRoster.team.lead.model, 'claude-opus-5-5');
   assert.equal(designRoster.team.requireAcceptanceReview, true);
@@ -294,4 +294,11 @@ test('orchestrateWithFabel deterministic offline heuristic composes scene-tailor
     ...constrained.team.members.map(m => (typeof m === 'string' ? m : m.model)),
   ];
   assert.ok(usedIds.every(id => id === 'claude-fable-5-2' || id === 'gpt-6.2-astra'));
+
+  // 5. The plan is shown before the work starts: in the language of the message, without names of the machinery
+  const english = await orchestrateWithFabel({ prompt: 'Fix the failing payment callback and add a regression test', registry, offline: true });
+  assert.match(english.plan.summary, /^\d models work on it, in \d steps\.$/);
+  assert.match(general.plan.summary, /^\d 个模型一起做，分 \d 步。$/);
+  for (const { plan } of [design, academic, general, english]) assert.doesNotMatch(JSON.stringify(plan), /Fabel|Orchestrat/i);
+  assert.doesNotMatch(JSON.stringify(english.plan), /[\u3400-\u9fff]/);
 });

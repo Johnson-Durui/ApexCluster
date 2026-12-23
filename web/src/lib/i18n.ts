@@ -11,6 +11,7 @@ export interface I18nContextValue {
   t: (zh: string, en: string) => string;
 }
 
+/** The language chosen last, else the one of the browser: Chinese for Chinese, English for everyone else. */
 export function readStoredLocale(): Locale {
   if (typeof window === 'undefined') return 'zh';
   try {
@@ -19,7 +20,8 @@ export function readStoredLocale(): Locale {
   } catch {
     // ignore storage errors
   }
-  return 'zh';
+  const preferred = window.navigator?.languages?.[0] ?? window.navigator?.language ?? 'zh';
+  return /^zh\b/i.test(preferred) ? 'zh' : 'en';
 }
 
 const DEFAULT_VALUE: I18nContextValue = {

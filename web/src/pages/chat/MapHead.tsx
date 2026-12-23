@@ -1,5 +1,5 @@
-// Map pane head (BUILD-SPEC-B §5.2): the 架构视图模式 tablist, a description hint, camera presets (full only),
-// 收起任务地图 (docked only) and ⤢. Tabs use a roving tabindex; ←/→/Home/End move focus and selection together.
+// Map pane head (BUILD-SPEC-B §5.2): the 看哪一张图 tablist, a description hint, camera presets (full only),
+// 收起这张图 (docked only) and ⤢. Tabs use a roving tabindex; ←/→/Home/End move focus and selection together.
 import { useRef, type KeyboardEvent } from 'react';
 import { Icon } from '../../components/ui';
 import { PRESETS, type CameraPreset } from './mapCamera';
@@ -7,9 +7,9 @@ import type { MapView } from './MapStage';
 import type { MapVariant } from './workspaceContracts';
 
 export const MAP_VIEWS: Array<{ id: MapView; title: string; description: string }> = [
-  { id: 'topology', title: '协作拓扑', description: '追踪多 Agent 的分派与回传，比较每个席位的思考档位。' },
-  { id: 'pipeline', title: '决策管道', description: '沿流水线查看架构、实现、独立验收与人工关卡。' },
-  { id: 'context', title: '上下文', description: '查看各席位最近调用的上下文窗口与交接记录。' },
+  { id: 'topology', title: '谁做什么', description: '谁把哪件事交给了谁，做到哪一步。' },
+  { id: 'pipeline', title: '走到哪一步', description: '从方案、动手到验收，现在在哪一步。' },
+  { id: 'context', title: '上下文', description: '每个模型的上下文用了多少，什么时候交接过。' },
 ];
 export const mapTabId = (view: MapView) => 'map-tab-' + view;
 export const MAP_PANEL_ID = 'map-panel';
@@ -32,7 +32,7 @@ export default function MapHead({ view, onView, variant, preset, onPreset, prese
   };
   const full = variant === 'full';
   return <div className="map-head">
-    <div className="map-tabs" role="tablist" aria-label="架构视图模式" onKeyDown={onKey}>
+    <div className="map-tabs" role="tablist" aria-label="看哪一张图" onKeyDown={onKey}>
       {MAP_VIEWS.map((item, index) => <button type="button" role="tab" key={item.id} id={mapTabId(item.id)} className="btn-reset"
         ref={element => { tabs.current[index] = element; }} aria-selected={item.id === view} aria-controls={MAP_PANEL_ID}
         tabIndex={item.id === view ? 0 : -1} onClick={() => onView(item.id)}>
@@ -44,10 +44,10 @@ export default function MapHead({ view, onView, variant, preset, onPreset, prese
       {full ? <div className="map-camera" role="group" aria-label="镜头">
         {PRESETS.map(item => <button type="button" key={item.id} className="btn-reset" aria-pressed={preset === item.id}
           disabled={view !== 'topology' || presetDisabled(item.id)} onClick={() => onPreset(item.id)}>{item.label}</button>)}
-      </div> : <button type="button" className="map-icon btn-reset" aria-label="收起任务地图" title="收起任务地图" onClick={onCollapse}>
+      </div> : <button type="button" className="map-icon btn-reset" aria-label="收起这张图" title="收起这张图" onClick={onCollapse}>
         <Icon name="panel-right" size={15} />
       </button>}
-      <button type="button" className="map-icon btn-reset" aria-label={full ? '还原任务地图' : '最大化任务地图'} title={full ? '还原任务地图' : '最大化任务地图'}
+      <button type="button" className="map-icon btn-reset" aria-label={full ? '缩小' : '放大'} title={full ? '缩小' : '放大'}
         aria-keyshortcuts="Alt+A" onClick={onToggleMax}>
         <Icon name={full ? 'minimize' : 'maximize'} size={15} />
       </button>

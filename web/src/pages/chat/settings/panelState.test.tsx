@@ -27,7 +27,7 @@ function elements(node: ReactNode, out: ReactElement[] = []): ReactElement[] {
   return out;
 }
 
-describe('settings panel state: the stale-draft prompt (草稿基于较早读取的配置)', () => {
+describe('settings panel state: the question about an old draft', () => {
   const server = settings();
   const older = { ...server, documentWorker: { ...server.documentWorker, enabled: false } };
   const staleState = () => run(initialPanelState, { type: 'loaded', settings: server, draft: resolveSettingsDraft({ hash: 'older-hash', settings: older }, server) });
@@ -68,7 +68,7 @@ describe('settings panel state: the stale-draft prompt (草稿基于较早读取
   });
 
   it('says on the prompt that editing the form drops the old draft', () => {
-    expect(renderToStaticMarkup(<StaleDraftPrompt onRestore={() => undefined} onDiscard={() => undefined} />)).toContain('直接编辑表单则视为放弃这份草稿');
+    expect(renderToStaticMarkup(<StaleDraftPrompt onRestore={() => undefined} onDiscard={() => undefined} />)).toContain('直接改下面的内容，草稿就作废');
   });
 });
 
@@ -120,7 +120,7 @@ describe('settings rows keep their key while their ID or tool name is typed in',
   });
 });
 
-describe('重载状态 tells the rest of the app', () => {
+describe('重新读取 tells the rest of the app', () => {
   it('announces workbench:capabilities-changed after a successful reload, and stays quiet when the read fails', async () => {
     const target = new EventTarget();
     let heard = 0;

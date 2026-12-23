@@ -60,16 +60,16 @@ export function writeSharedMemory(
   return { saved: true, updatedAt, scope };
 }
 
-/** Formats concise SOUL.md + MEMORY.md context shared across all 6 labs, GrokBot, and Muse. */
+/** The notes for every model of a chat: how to work (the project's own SOUL.md, else the general one) and what to remember. */
 export function formatSharedMemoryContext(dataRoot: string, workspaceId?: string, maxChars = 4_000): string | undefined {
   const parts: string[] = [];
   const globalMem = readSharedMemory(dataRoot);
   const wsMem = workspaceId ? readSharedMemory(dataRoot, workspaceId) : null;
   const soul = (wsMem?.soul.trim() || globalMem.soul.trim());
   const memory = [globalMem.memory.trim(), wsMem?.memory.trim()].filter(Boolean).join('\n\n');
-  if (soul) parts.push(`## Shared Persona & Principles (SOUL.md)\n${soul}`);
-  if (memory) parts.push(`## Shared Cross-Lab Memory (MEMORY.md)\n${memory}`);
+  if (soul) parts.push(`## 希望你们怎么工作（SOUL.md）\n${soul}`);
+  if (memory) parts.push(`## 要记住的事（MEMORY.md）\n${memory}`);
   if (!parts.length) return undefined;
   const combined = parts.join('\n\n');
-  return combined.length > maxChars ? `${combined.slice(0, maxChars)}\n…(truncated)` : combined;
+  return combined.length > maxChars ? `${combined.slice(0, maxChars)}\n…（备忘太长，后面的没有带上）` : combined;
 }

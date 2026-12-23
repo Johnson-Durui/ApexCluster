@@ -1,4 +1,4 @@
-// 多模态服务 (#env-media): image provider selection (local Codex, local-first GPT Image 2.6, or separately billed API).
+// 图片 (#env-media): image provider selection (local Codex, local-first GPT Image 2.6, or separately billed API).
 // "以上方运行状态为准" stays true because the Environment page renders 运行状态 above this section.
 import { useEffect, useRef, useState } from 'react';
 import type {
@@ -22,9 +22,9 @@ export const GPT_IMAGE_OPENAI_ENDPOINT = 'https://api.openai.com/v1/images/gener
 export const GPT_IMAGE_OPENAI_EDIT_ENDPOINT = 'https://api.openai.com/v1/images/edits';
 
 const GPT_IMAGE_MODES: ReadonlyArray<{ value: GptImageMode; label: string }> = [
-  { value: 'local-http', label: '本地回环网关 (local-http)' },
-  { value: 'local-cli', label: '本地命令行工具 (local-cli)' },
-  { value: 'openai-api', label: 'OpenAI 官方 API (openai-api, 需勾选付费确认)' },
+  { value: 'local-http', label: '本机上的服务' },
+  { value: 'local-cli', label: '本机上的命令行工具' },
+  { value: 'openai-api', label: 'OpenAI 的 API（要另外付费）' },
 ];
 
 const GPT_IMAGE_MODELS: ReadonlyArray<{ value: string; label: string }> = [
@@ -232,7 +232,7 @@ function GptImageConfigPanel({ settings, onChange }: { settings: ChatSettings; o
   return <div className="gpt-image-config">
     <div className="gpt-image-head">
       <b>GPT Image 2.6 配置（本机优先）</b>
-      <p>默认通过本机回环网关或本机 CLI 调用，免付费确认；失败时直接报错，不会静默回退到 Codex 或其他 API。</p>
+      <p>默认用本机上的服务或命令行工具，不产生费用；失败会直接说，不会悄悄换成别的 API。</p>
     </div>
 
     <div className="settings-grid">
@@ -330,7 +330,7 @@ function GptImageConfigPanel({ settings, onChange }: { settings: ChatSettings; o
             onChange={event => update({ command: event.target.value })}
             placeholder="例如 python 或 F:\Tools\gpt-image-26.exe"
           />
-          <small>以 shell: false 直接执行，避免命令注入。</small>
+          <small>直接执行，不经过 shell。</small>
         </label>
         <label className="settings-field span-2">
           命令行参数 (args，每行一个)
@@ -371,12 +371,12 @@ function GptImageConfigPanel({ settings, onChange }: { settings: ChatSettings; o
           />
         </label>
         <label className="settings-field span-2">
-          {cfg.mode === 'openai-api' ? 'API Key 环境变量名' : 'API Key 环境变量名（本地回环可选）'}
+          {cfg.mode === 'openai-api' ? 'API Key 环境变量名' : 'API Key 环境变量名（本机上的服务可以不填）'}
           <input
             className="mono"
             value={cfg.apiKeyEnv}
             onChange={event => update({ apiKeyEnv: event.target.value })}
-            placeholder={cfg.mode === 'openai-api' ? 'OPENAI_API_KEY' : '本机回环网关可留空'}
+            placeholder={cfg.mode === 'openai-api' ? 'OPENAI_API_KEY' : '本机上的服务可以不填'}
             autoComplete="off"
           />
           <small>这里只填写环境变量名，不会接收或显示密钥值。</small>
@@ -392,12 +392,12 @@ function GptImageConfigPanel({ settings, onChange }: { settings: ChatSettings; o
           />
           <span>
             <b>允许调用 OpenAI 官方 / 外部计费 API</b>
-            <small>未勾选时不会调用非本机回环的外部计费接口。</small>
+            <small>不勾选，就不会调用这台电脑以外的收费服务。</small>
           </span>
         </label>
       ) : (
         <p className="span-2 settings-help">
-          当前为本机回环 / 本机命令行模式，无需勾选外部计费授权。
+          现在用的是本机上的服务，不用勾选。
         </p>
       )}
     </div>
@@ -408,7 +408,7 @@ export function MediaSettingsSection({ settings, onChange }: { settings: ChatSet
   const provider = mediaProvider(settings);
   const updateCodex = (patch: Partial<CodexMediaSetting>) => onChange(updateCodexMedia(settings, patch));
   return <section className="panel settings-card media-provider-settings" id="env-media" aria-labelledby="env-media-heading">
-    <div className="settings-section-title"><div><h2 id="env-media-heading">多模态服务</h2><p>选择图片理解、生成和参考图编辑使用的服务。实际可用状态以上方运行状态为准。</p></div></div>
+    <div className="settings-section-title"><div><h2 id="env-media-heading">图片</h2><p>看图、画图、改图用哪个服务。</p></div></div>
     <fieldset className="media-provider-choice">
       <legend>图片提供方</legend>
       <label className={provider === 'codex' ? 'is-selected' : ''}><input type="radio" name="media-provider" value="codex" checked={provider === 'codex'} onChange={() => onChange(selectMediaProvider(settings, 'codex'))} /><span><b>本机 GPT</b><small>复用已登录的 Codex 与现有订阅，不需要填写地址、模型或密钥。</small></span></label>
@@ -416,7 +416,7 @@ export function MediaSettingsSection({ settings, onChange }: { settings: ChatSet
       <label className={provider === 'api' ? 'is-selected' : ''}><input type="radio" name="media-provider" value="api" checked={provider === 'api'} onChange={() => onChange(selectMediaProvider(settings, 'api'))} /><span><b>自定义 API</b><small>使用单独配置的视觉与图片接口，计费授权分别管理。</small></span></label>
     </fieldset>
     {provider === 'codex' ? <div className="native-media-config">
-      <div><b>本机图片能力</b><p>图片由受控工具生成并作为真实文件交付。保存后仍需运行层验证本机能力，未通过时不会静默切换到 API。</p></div>
+      <div><b>本机图片能力</b><p>图片会作为文件交给你。保存以后会先检查这台电脑能不能做；不能做会直接说，不会悄悄换成 API。</p></div>
       <label className="paid-call-consent subscription-call-consent"><input type="checkbox" checked={settings.media.codex?.allowSubscriptionCalls ?? false} onChange={event => updateCodex({ enabled: true, allowSubscriptionCalls: event.target.checked })} /><span><b>允许使用现有订阅额度</b><small>未勾选时不会调用本机 GPT 图片能力。</small></span></label>
     </div> : provider === 'gpt-image-2.6' ? (
       <GptImageConfigPanel settings={settings} onChange={onChange} />

@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 import type { BotStatusSnapshot, ChatRoutePreviewResponse, FabelOrchestrateResponse } from '../../../lib/chat-api';
-import { buildFabelPreviewRequest, detectLocalScenePreview, detectMentionBot, SmartRouteControls } from './SmartRouteControls';
+import { buildFabelPreviewRequest, detectLocalScenePreview, detectMentionBot, sceneWords, SmartRouteControls, type SmartRouteControlsProps } from './SmartRouteControls';
 import { buildCreateChatPayload } from '../hooks/useChatSend';
 
 const stoppedGrok: BotStatusSnapshot = {
@@ -73,7 +73,7 @@ describe('SmartRouteControls local detection helpers', () => {
   it('classifies art/PPT/web/software prompts to Claude Design and academic prompts to Astra 6.2 Max + Claude Science', () => {
     const ppt = detectLocalScenePreview('帮我做一份融资路演 PPT 演示文稿');
     expect(ppt?.profileId).toBe('claudedesign');
-    expect(ppt?.badgeText).toBe('自动路由: Claude Design (claudedesign)');
+    expect(sceneWords(ppt!)).toBe('看起来是一份演示文稿，会交给 Claude');
 
     const web = detectLocalScenePreview('设计一个现代感强的产品官网落地页 landing page');
     expect(web?.profileId).toBe('claudedesign');
@@ -81,7 +81,8 @@ describe('SmartRouteControls local detection helpers', () => {
 
     const paper = detectLocalScenePreview('请协助撰写一篇 NeurIPS 学术论文的方法章节和消融实验分析');
     expect(paper?.profileId).toBe('academic-astra-science');
-    expect(paper?.badgeText).toBe('自动路由: Astra 6.2 Max + Claude Science');
+    expect(sceneWords(paper!, 'en')).toBe('This looks like a paper, so GPT and Claude will take it');
+    expect(sceneWords({ scene: 'general' })).toBeNull();
 
     // Engineering design / code review should NOT false-trigger design or academic routing.
     expect(detectLocalScenePreview('帮我做后端微服务架构设计和 API 接口设计')).toBeNull();
@@ -125,101 +126,59 @@ describe('SmartRouteControls local detection helpers', () => {
   });
 });
 
-describe('SmartRouteControls rendering', () => {
-  it('renders all 4 direct targets, live bot health status, and scene preview badges', () => {
-    const designHtml = renderToStaticMarkup(
-      <SmartRouteControls
-        target="auto"
-        onTarget={vi.fn()}
-        input="设计一套软件界面 UI/UX 交互原型和组件规范"
-        initialBots={[stoppedGrok, runningMuse]}
-        fabelPreview={null}
-        onFabelPreview={vi.fn()}
-        disableLiveFetch
-      />,
-    );
-    expect(designHtml).toContain('智能路由');
-    expect(designHtml).toContain('Fabel 快速编排');
-    expect(designHtml).toContain('@GrokBot');
-    expect(designHtml).toContain('@Muse');
-    expect(designHtml).toContain('自动路由: Claude Design (claudedesign)');
-    expect(designHtml).toContain('Fabel 编排预览');
+describe('what is said above the text', () => {
+  const show = (patch: Partial<SmartRouteControlsProps>) => renderToStaticMarkup(<SmartRouteControls target="auto" input="" opensChat initialBots={[stoppedGrok, runningMuse]} fabelPreview={null} onFabelPreview={vi.fn()} disableLiveFetch {...patch} />);
 
-    const academicHtml = renderToStaticMarkup(
-      <SmartRouteControls
-        target="auto"
-        onTarget={vi.fn()}
-        input="帮我写一篇学术论文文献综述并整理 LaTeX 三线表"
-        initialBots={[stoppedGrok, runningMuse]}
-        fabelPreview={null}
-        onFabelPreview={vi.fn()}
-        disableLiveFetch
-      />,
-    );
-    expect(academicHtml).toContain('自动路由: Astra 6.2 Max + Claude Science');
+  it('says nothing about an ordinary message', () => {
+    expect(show({})).toBe('');
+    expect(show({ input: '修好登录页的报错' })).toBe('');
   });
 
-  it('shows inline one-click Deploy button when @GrokBot is stopped and hides it when @Muse is running', () => {
-    const stoppedHtml = renderToStaticMarkup(
-      <SmartRouteControls
-        target="grokbot"
-        onTarget={vi.fn()}
-        input="你好"
-        initialBots={[stoppedGrok, runningMuse]}
-        fabelPreview={null}
-        onFabelPreview={vi.fn()}
-        disableLiveFetch
-      />,
-    );
-    expect(stoppedHtml).toContain('GrokBot · 未部署');
-    expect(stoppedHtml).toContain('一键部署 GrokBot');
-
-    const runningHtml = renderToStaticMarkup(
-      <SmartRouteControls
-        target="muse"
-        onTarget={vi.fn()}
-        input="你好"
-        initialBots={[stoppedGrok, runningMuse]}
-        fabelPreview={null}
-        onFabelPreview={vi.fn()}
-        disableLiveFetch
-      />,
-    );
-    expect(runningHtml).toContain('Muse · 运行中');
-    expect(runningHtml).toContain('muse-spark-1.3');
-    expect(runningHtml).not.toContain('一键部署 Muse');
+  it('names who takes a design or a paper, without code names', () => {
+    const design = show({ input: '设计一套软件界面 UI/UX 交互原型和组件规范' });
+    expect(design).toContain('会交给 Claude');
+    expect(design).not.toMatch(/claudedesign|Astra|自动路由/);
+    expect(show({ input: '帮我写一篇学术论文文献综述并整理 LaTeX 三线表' })).toContain('会交给 GPT 和 Claude');
   });
 
-  it('renders the interactive Fabel workflow plan preview card and guard preview badge', () => {
-    const guardPreview: ChatRoutePreviewResponse = {
-      scene: { matched: false, scene: 'general', classification: { scene: 'general', confidence: 0.9, score: 0, matchedSignals: [], reason: 'general' } },
-      guard: {
-        outcome: 'cancel_duplicate',
-        decision: { isDuplicate: true, action: 'cancel', similarity: 0.94, matchedId: 'turn-1', reason: '与上一轮提问高度重复', decidedBy: 'small-model', modelUsed: 'gpt-6-luna' },
-      },
-      recommendedSkills: [],
+  it('promises nobody in particular when the message does not decide who works on it', () => {
+    const input = '设计一套软件界面 UI/UX 交互原型和组件规范';
+    // In a chat that has started, or with a team or steps chosen by hand.
+    expect(show({ input, opensChat: false })).toBe('');
+    // The team for this kind of task cannot work on this computer: the server says who takes it instead.
+    const teamNote = '这类任务推荐的分工里，claude-opus-5-5 在这台电脑上不能用，所以由默认的分工来做';
+    const initialPreview: ChatRoutePreviewResponse = {
+      scene: { matched: true, scene: 'design', classification: { scene: 'design', confidence: 0.9, score: 3, matchedSignals: [], reason: 'design' } } as never,
+      guard: { outcome: 'proceed', reason: '' }, recommendedSkills: [], teamNote,
     };
-    const html = renderToStaticMarkup(
-      <SmartRouteControls
-        target="auto"
-        onTarget={vi.fn()}
-        input="帮我检查构建错误"
-        initialBots={[stoppedGrok, runningMuse]}
-        initialPreview={guardPreview}
-        fabelPreview={sampleFabel}
-        onFabelPreview={vi.fn()}
-        onLaunchFabelPlan={vi.fn()}
-        disableLiveFetch
-      />,
-    );
-    expect(html).toContain('小模型预检: 疑似重复问题');
-    expect(html).toContain('Fabel 工作流编排');
-    expect(html).toContain('claude-fable-5-2');
-    expect(html).toContain('Claude Design');
-    expect(html).toContain('Sol 前端实现');
-    expect(html).toContain('step-1');
-    expect(html).toContain('确定视觉与版式规范');
-    expect(html).toContain('frontend-design');
-    expect(html).toContain('一键启动编排');
+    const html = show({ input, initialPreview });
+    expect(html).toContain(teamNote);
+    expect(html).not.toContain('会交给 Claude');
+  });
+
+  it('offers to start a bot that does not run, and only then', () => {
+    const stopped = show({ target: 'grokbot', input: '你好' });
+    expect(stopped).toContain('GrokBot 还没启动');
+    expect(stopped).toContain('启动 GrokBot');
+    const running = show({ target: 'muse', input: '你好' });
+    expect(running).toContain('Muse 在运行');
+    expect(running).toContain('muse-spark-1.3');
+    expect(running).not.toContain('启动 Muse');
+    expect(show({ input: '@grokbot 你好' })).toContain('GrokBot 还没启动');
+  });
+
+  it('says when a small model will answer', () => {
+    const guard: ChatRoutePreviewResponse = {
+      scene: { matched: false, scene: 'general', classification: { scene: 'general', confidence: 0.9, score: 0, matchedSignals: [], reason: 'general' } },
+      guard: { outcome: 'direct_answer', decision: { reason: '打招呼' } as never }, recommendedSkills: [],
+    };
+    expect(show({ input: '你好', initialPreview: guard })).toContain('这一句会先由一个小模型直接回答');
+  });
+
+  it('shows the plan as a list of who does what', () => {
+    expect(show({ target: 'fabel', input: '做一个落地页' })).toContain('现在就看看怎么分');
+    const html = show({ target: 'fabel', input: '做一个落地页', fabelPreview: sampleFabel, onLaunchFabelPlan: vi.fn() });
+    for (const text of ['分工', 'Claude Design', 'Sol 前端实现', '确定视觉与版式规范', 'design-tokens.md', 'frontend-design', '就这样，开始']) expect(html).toContain(text);
+    expect(html).not.toMatch(/Fabel|编排/);
   });
 });

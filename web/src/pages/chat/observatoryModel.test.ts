@@ -217,7 +217,7 @@ describe('custom frozen team projection', () => {
       ['lead-deepseek', 'DeepSeek Lead', 'deepseek-v4-pro'],
       ['helper-gpt', 'GPT Helper', 'gpt-6.2-astra'],
     ]);
-    expect(result.roles[0]?.description).toContain('主 Agent');
+    expect(result.roles[0]?.description).toBe('主负责 · 自己分工');
     expect(result.roles[1]?.description).toContain('独立评审');
   });
 });

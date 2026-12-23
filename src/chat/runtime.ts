@@ -137,6 +137,8 @@ export interface ChatRoutePreviewResult {
   guard: IncomingTurnInspection;
   recommendedSkills: string[];
   recommendedSkillDetails: BuiltinSkillEntry[];
+  /** The scene has a team of its own, but not on this computer: why the default team takes the message. */
+  teamNote?: string;
 }
 export interface FabelOrchestrateRequest {
   prompt: string;
@@ -180,7 +182,7 @@ function parseDirectBotPrefix(text: string): { botId: BotId; prompt: string } | 
 }
 function renderFabelKickoffFromPlan(plan: FabelWorkflowPlan, promptAddendum?: string): string {
   const lines = [
-    '# Fabel Rapid Workflow Plan',
+    '# Team plan',
     '',
     `- **Scene**: \`${plan.scene}\``,
     `- **Summary**: ${plan.summary}`,
@@ -472,7 +474,8 @@ export class ChatRuntime {
       ...(scene.matched ? scene.recommendedSkills : []),
       ...recommendedSkillDetails.map(entry => entry.id),
     ])];
-    return { scene, guard, recommendedSkills, recommendedSkillDetails };
+    const teamNote = this.sceneTeamNote(scene);
+    return { scene, guard, recommendedSkills, recommendedSkillDetails, ...(teamNote ? { teamNote } : {}) };
   }
   async orchestrateFabel(input: FabelOrchestrateRequest): Promise<FabelOrchestrateResponse> {
     const registry = this.modelRegistry();
@@ -507,7 +510,7 @@ export class ChatRuntime {
     if (input.createChat) {
       const sceneProfile = sceneRouteToProfile(scene);
       chat = this.create({
-        title: input.title ?? (input.prompt.trim().slice(0, 40) || 'Fabel 工作流'),
+        title: input.title ?? (input.prompt.trim().slice(0, 40) || '一起做的任务'),
         workspaceId: input.workspaceId,
         ...(this.options.api ? { team: result.team } : {}),
         fabelPlan: result.plan,
@@ -598,7 +601,7 @@ export class ChatRuntime {
     return { result, turn: recorded.turn, chat: recorded.chat, message: recorded.message, assistantMessage: recorded.assistantMessage };
   }
   async configureServices(input: unknown) {
-    if (this.jobs.size || this.list().some(item => !terminalTask(item.status as AgentTask['status']))) throw new HttpError(409, '请先结束或取消正在执行/等待的任务，再修改能力配置');
+    if (this.jobs.size || this.list().some(item => !item.gate && item.status !== 'idle' && !terminalTask(item.status as AgentTask['status']))) throw new HttpError(409, '请先结束或取消正在执行/等待的任务，再修改能力配置');
     if (!this.options.capabilities?.configure) throw new HttpError(503, '扩展配置不可用');
     return this.options.capabilities.configure(input);
   }
@@ -630,6 +633,36 @@ export class ChatRuntime {
     return chat;
   }
   create(input: ChatCreateInput): ChatRecord {
+    const chat = this.store.create({ title: input.title, ...this.arrange(input) });
+    this.chats.set(chat.id, chat);
+    return chat;
+  }
+  /** Until its first message is accepted a chat is a draft: project, team and pipeline can still be chosen. */
+  setUp(id: string, input: ChatCreateInput): ChatRecord {
+    const chat = this.get(id);
+    if (chat.turns.length) throw new HttpError(409, '这个对话已经开始，不能再换项目目录或分工；要换请新建对话');
+    const arrangement = this.arrange(input);
+    for (const key of ['workspaceId', 'apiRoster', 'cliRoster', 'team', 'sceneProfile', 'fabelPlan', 'fabelKickoffContext', 'pipeline'] as const) delete chat[key];
+    Object.assign(chat, arrangement, input.title?.trim() ? { title: input.title.trim() } : {});
+    this.store.save(chat);
+    return chat;
+  }
+  private sceneTeamNote(route: SceneRouteResult): string | undefined {
+    if (!route.matched || !this.options.api) return undefined;
+    const reachable = this.availableApiModelIds();
+    const missing = [route.team.leadModel, ...route.team.members.map(member => typeof member === 'string' ? member : member.model)].filter(model => !reachable?.has(model));
+    return missing.length ? `这类任务推荐的分工里，${missing.join('、')} 在这台电脑上不能用，所以由默认的分工来做` : undefined;
+  }
+  /** A team that the program picks by itself needs everybody in it. Else the default team follows the rules of the scene. */
+  private sceneFor(prompt: string): { sceneProfile?: ChatSceneProfile; team?: ChatTeamInput } {
+    const route = resolveSceneRoute(prompt, this.modelRegistry(), this.resolvedSceneRoutingConfig());
+    const sceneProfile = sceneRouteToProfile(route);
+    if (!route.matched || !sceneProfile) return {};
+    if (!this.options.api) return { sceneProfile };
+    const teamNote = this.sceneTeamNote(route);
+    return teamNote ? { sceneProfile: { ...sceneProfile, teamNote } } : { sceneProfile, team: route.team };
+  }
+  private arrange(input: ChatCreateInput) {
     if (this.stopping) throw new HttpError(503, '工作台正在关闭');
     if (input.workspaceId) this.options.workspace?.assertWorkspace(input.workspaceId);
     if (input.workspaceId && !this.options.workspace) throw new HttpError(409, '本地文件能力不可用');
@@ -661,11 +694,7 @@ export class ChatRuntime {
         effectiveTeamInput = fabelPlanToTeamInput(fabelPlan);
       }
     } else if (effectiveTeamInput === undefined && pipeline === undefined && input.autoSceneRoute && input.autoScenePrompt) {
-      const route = resolveSceneRoute(input.autoScenePrompt, this.modelRegistry(), this.resolvedSceneRoutingConfig());
-      if (route.matched) {
-        sceneProfile = sceneRouteToProfile(route);
-        if (api) effectiveTeamInput = route.team;
-      }
+      ({ sceneProfile = input.sceneProfile, team: effectiveTeamInput } = this.sceneFor(input.autoScenePrompt));
     }
     if (effectiveTeamInput !== undefined) {
       if (api) {
@@ -678,12 +707,10 @@ export class ChatRuntime {
         team = synthesized.team;
       }
     }
-    const { title, workspaceId } = input;
-    const chat = this.store.create({ title, workspaceId, ...(api && roster ? { apiRoster: freezeApiRoster(roster, api.registry, api.context) } : {}),
+    return { ...(input.workspaceId ? { workspaceId: input.workspaceId } : {}),
+      ...(api && roster ? { apiRoster: freezeApiRoster(roster, api.registry, api.context) } : {}),
       ...(cliRoster ? { cliRoster } : {}), ...(team ? { team } : {}), ...(sceneProfile ? { sceneProfile } : {}),
-      ...(fabelPlan ? { fabelPlan } : {}), ...(fabelKickoffContext ? { fabelKickoffContext } : {}), ...(pipeline ? { pipeline } : {}) });
-    this.chats.set(chat.id, chat);
-    return chat;
+      ...(fabelPlan ? { fabelPlan } : {}), ...(fabelKickoffContext ? { fabelKickoffContext } : {}), ...(pipeline ? { pipeline } : {}) };
   }
   async createAsync(input: ChatCreateInput): Promise<ChatRecord> {
     if (input.fabelOrchestrate && input.autoScenePrompt && !input.fabelPlan && input.team === undefined && input.pipeline === undefined) {
@@ -977,11 +1004,11 @@ export class ChatRuntime {
           this.store.save(chat);
         }
       } else if (input.autoSceneRoute && !chat.sceneProfile) {
-        const route = resolveSceneRoute(input.autoScenePrompt ?? text, this.modelRegistry(), this.resolvedSceneRoutingConfig());
-        if (route.matched) {
-          chat.sceneProfile = sceneRouteToProfile(route);
-          if (this.options.api) {
-            const synthesized = synthesizeApiTeamRoster(route.team, this.options.api);
+        const scene = this.sceneFor(input.autoScenePrompt ?? text);
+        if (scene.sceneProfile) {
+          chat.sceneProfile = scene.sceneProfile;
+          if (this.options.api && scene.team) {
+            const synthesized = synthesizeApiTeamRoster(scene.team, this.options.api);
             chat.apiRoster = freezeApiRoster(synthesized.roster, this.options.api.registry, this.options.api.context);
             chat.team = synthesized.team;
           }

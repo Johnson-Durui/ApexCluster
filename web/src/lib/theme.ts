@@ -43,7 +43,7 @@ export function applyThemeToDocument(theme: ThemeMode): void {
   root.style.colorScheme = theme;
   const meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
   if (meta) {
-    meta.content = theme === 'dark' ? '#090b10' : '#eef1f5';
+    meta.content = theme === 'dark' ? '#161411' : '#ebe6da';
   }
 }
 

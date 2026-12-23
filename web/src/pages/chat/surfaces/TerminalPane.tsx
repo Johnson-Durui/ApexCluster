@@ -3,6 +3,7 @@
 // and command history (ArrowUp / ArrowDown). Zero dangerouslySetInnerHTML.
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { Icon } from '../../../components/ui';
+import { ApiError } from '../../../lib/api';
 import { useI18n } from '../../../lib/i18n';
 import { useTheme, type ThemeMode } from '../../../lib/theme';
 import * as v2Api from '../../../lib/v2-api';
@@ -309,7 +310,7 @@ export function TerminalPane({
         setActiveId(created.id);
         return created;
       } catch (err) {
-        setError(err instanceof Error ? err.message : t('创建终端失败', 'Failed to create terminal'));
+        setError(err instanceof Error ? err.message : t('终端没有开起来', 'The terminal could not be opened'));
         return null;
       } finally {
         setBusy(false);
@@ -317,6 +318,13 @@ export function TerminalPane({
     },
     [busy, workspaceId, workspacePath, sessions.length, t],
   );
+
+  /** The program in this terminal has ended, but this page had not heard of it. */
+  function endedMeanwhile(id: string, err: unknown): boolean {
+    if (!(err instanceof ApiError) || err.status !== 409) return false;
+    setSessions(prev => prev.map(s => (s.id === id ? { ...s, status: 'exited' } : s)));
+    return true;
+  }
 
   async function runCommandText(cmd: string) {
     const trimmed = cmd.trim();
@@ -335,7 +343,9 @@ export function TerminalPane({
     try {
       await v2Api.sendTerminalInput(current.id, `${trimmed}\n`);
     } catch (err) {
-      setError(err instanceof Error ? err.message : t('发送命令失败', 'Failed to send input'));
+      // Nothing was run: the command goes back into the line, for the next terminal.
+      if (endedMeanwhile(current.id, err)) setCommand(trimmed);
+      else setError(err instanceof Error ? err.message : t('命令没有送到', 'The command did not arrive'));
     }
   }
 
@@ -345,7 +355,7 @@ export function TerminalPane({
       await v2Api.stopTerminal(activeId);
       setSessions(prev => prev.map(s => (s.id === activeId ? { ...s, status: 'exited' } : s)));
     } catch (err) {
-      setError(err instanceof Error ? err.message : t('停止终端失败', 'Failed to stop terminal'));
+      setError(err instanceof Error ? err.message : t('没有停下来', 'It did not stop'));
     }
   }
 
@@ -353,8 +363,8 @@ export function TerminalPane({
     if (!activeId) return;
     try {
       await v2Api.sendTerminalInput(activeId, '\x03');
-    } catch {
-      /* ignore */
+    } catch (err) {
+      endedMeanwhile(activeId, err);
     }
   }
 
@@ -387,7 +397,7 @@ export function TerminalPane({
   }, [detectedScripts]);
 
   return (
-    <div className="term-pane" aria-label={t('工作区终端', 'Workspace Terminal')}>
+    <div className="term-pane" aria-label={t('命令', 'Commands')}>
       {/* Multi-tab strip */}
       <div className="term-tabs-row">
         {sessions.map(session => {
@@ -413,7 +423,7 @@ export function TerminalPane({
               <span>{session.label}</span>
               {session.status === 'exited' ? (
                 <small className="mono" style={{ opacity: 0.65 }}>
-                  ({session.exitCode ?? '0'})
+                  ({session.exitCode ?? t('已结束', 'ended')})
                 </small>
               ) : null}
               <button
@@ -438,7 +448,7 @@ export function TerminalPane({
           onClick={() => void spawnTerminal()}
         >
           <Icon name="plus" size={12} />
-          {t('新建终端', 'New Tab')}
+          {t('新终端', 'New terminal')}
         </button>
 
         <span className="sf-grow" />
@@ -450,7 +460,7 @@ export function TerminalPane({
               className="sf-pill-btn"
               onClick={() => void handleInterrupt()}
               disabled={activeSession.status !== 'running'}
-              title="Send Ctrl+C"
+              title={t('打断正在运行的命令', 'Interrupt the running command')}
             >
               Ctrl+C
             </button>
@@ -476,19 +486,14 @@ export function TerminalPane({
 
       {/* Quick-run script chips (default + apex.yaml / orca.yaml detected) */}
       <div className="term-chips-row">
-        <span style={{ fontSize: 11, color: 'var(--ink-muted, var(--muted))' }}>
-          {t('快捷脚本：', 'Scripts:')}
-        </span>
         {allChips.map(chip => (
           <button
             key={`${chip.source ?? 'builtin'}-${chip.label}`}
             type="button"
             className="sf-pill-btn"
-            style={{ height: 22, fontSize: 11 }}
             title={chip.source ? `${chip.source}: ${chip.command}` : chip.command}
             onClick={() => void runCommandText(chip.command)}
           >
-            {chip.source ? <span style={{ color: 'var(--ai-accent, #8b5cf6)' }}>◆</span> : null}
             <span className="mono">{chip.label}</span>
           </button>
         ))}
@@ -500,9 +505,9 @@ export function TerminalPane({
           <span className={`surface-status-dot is-${activeOsc.state}`} />
           <span>
             {activeOsc.state === 'working'
-              ? t('OSC 7501 · Agent/进程运行中', 'OSC 7501 · Process working')
-              : t('OSC 7501 · 等待你的输入或确认', 'OSC 7501 · Waiting for your input')}
-            {activeOsc.message ? ` — ${activeOsc.message}` : ''}
+              ? t('正在运行', 'Running')
+              : t('在等你输入', 'Waiting for your input')}
+            {activeOsc.message ? ` · ${activeOsc.message}` : ''}
           </span>
         </div>
       ) : null}
@@ -513,18 +518,27 @@ export function TerminalPane({
         </div>
       ) : null}
 
+      {activeSession?.status === 'exited' ? (
+        <p className="quiet-notice" role="status">
+          {t('这个终端已经结束，不能再输入。', 'This terminal has ended and takes no more input.')}
+          <button type="button" className="btn sm" disabled={busy} onClick={() => void spawnTerminal()}>
+            {t('再开一个', 'Open a new one')}
+          </button>
+        </p>
+      ) : null}
+
       {/* ANSI terminal viewport */}
       <div className="term-viewport" ref={viewportRef} role="log" aria-live="polite">
         {!activeSession ? (
           <div style={{ opacity: 0.72 }}>
             {t(
-              '点击“新建终端”或上方任意快捷脚本启动工作区隔离终端（已自动清除 API 密钥环境变量）。',
-              'Click "New Tab" or any script chip above to spawn a workspace-scoped terminal (API keys scrubbed).',
+              '写一条命令，按回车。它在项目文件夹里运行，拿不到你的 API 密钥。',
+              'Type a command and press Enter. It runs in the project folder and does not get your API keys.',
             )}
           </div>
         ) : renderedSpans.length === 0 ? (
           <div style={{ opacity: 0.6 }}>
-            {t(`终端已就绪 (${activeSession.cwd || 'workspace'})，等待输出…`, `Terminal ready (${activeSession.cwd || 'workspace'}), awaiting output…`)}
+            {t('还没有输出。', 'No output yet.')}
           </div>
         ) : (
           renderedSpans.map((span, idx) =>
@@ -567,8 +581,8 @@ export function TerminalPane({
               setCommand(next >= 0 ? (history[next] ?? '') : '');
             }
           }}
-          placeholder={t('输入命令并按 Enter 执行（↑/↓ 切换历史）…', 'Run a command (↑/↓ for history)…')}
-          aria-label={t('终端命令输入', 'Terminal command input')}
+          placeholder={t('写一条命令，例如 npm test', 'Type a command, for example npm test')}
+          aria-label={t('命令', 'Command')}
         />
         <button type="submit" className="sf-pill-btn is-primary" disabled={!command.trim()}>
           {t('运行', 'Run')}

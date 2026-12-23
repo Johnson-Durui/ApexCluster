@@ -26,7 +26,7 @@ export const SKILL_CATEGORIES: readonly BuiltinSkillCategory[] = [
 export const SKILL_CATEGORY_LABELS: Record<BuiltinSkillCategory, string> = {
   design: '设计视觉',
   academic: '学术科研',
-  orchestration: '工作流编排',
+  orchestration: '分工',
   engineering: '工程调试',
   research: '来源研究',
   delivery: '文档交付',
@@ -35,7 +35,7 @@ export const SKILL_CATEGORY_LABELS: Record<BuiltinSkillCategory, string> = {
 export const SKILL_SCENE_LABELS: Record<BuiltinSkillScene, string> = {
   design: 'Claude Design',
   academic: '学术论文',
-  fabel: 'Fabel 编排',
+  fabel: '分工',
   general: '通用',
 };
 
@@ -178,11 +178,11 @@ export function BuiltinSkillsBrowser({
     }
   }
 
-  return <div className="builtin-skills-browser" aria-label="内置开源 Skill 目录">
+  return <div className="builtin-skills-browser" aria-label="自带的技能">
     <div className="builtin-skills-head">
       <div>
-        <h3>内置开源 Skill 目录（{skills.length} 项）</h3>
-        <p className="settings-help">精选 MIT / Apache-2.0 协议开源 Skill，已自动接入 `skill_list` / `skill_read`；当前启用 {enabledCount} / {skills.length} 项。</p>
+        <h3>自带的技能（{skills.length} 项）</h3>
+        <p className="settings-help">都是 MIT 或 Apache-2.0 许可的开源技能。现在启用 {enabledCount} / {skills.length} 项。</p>
       </div>
       <label className="settings-switch">
         <input
@@ -236,7 +236,7 @@ export function BuiltinSkillsBrowser({
       </label>
     </div>
 
-    {loading ? <p className="muted settings-empty" role="status">正在读取内置开源 Skill 目录…</p> : null}
+    {loading ? <p className="muted settings-empty" role="status">正在读取自带的技能…</p> : null}
     {loadError ? <p className="chat-error" role="alert">{loadError}</p> : null}
 
     {!loading && !loadError && filtered.length === 0 ? (

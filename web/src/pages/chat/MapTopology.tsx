@@ -87,7 +87,7 @@ export function TopologyLayer({ model, scene, density, userGate, held, dormant, 
   }, [model, scene.ids]);
   const root = scene.boxes[0];
   const rootId = scene.ids[0];
-  const lead = rootId ? roleById.get(rootId)?.label ?? rootId : '主控';
+  const lead = rootId ? roleById.get(rootId)?.label ?? rootId : '主负责的模型';
   return <>
     {scene.boxes.map((box, index) => {
       const role = roleById.get(box.id);
@@ -130,8 +130,8 @@ function DormantCaption({ boxes, ready, lead, unavailable }: { boxes: Box[]; rea
   const center = boxes.length ? boxes.reduce((sum, box) => sum + box.cx, 0) / boxes.length : 0;
   return <div className="obs-dormant" style={{ left: center + 'px', top: best.mid + 'px' } as CSSProperties}>
     <b className="obs-dormant-num">{String(ready).padStart(2, '0')}</b>
-    <span>个席位就绪</span>
+    <span>个模型可以用</span>
     <hr aria-hidden="true" />
-    <p>发送后由 {lead} 拆解任务并分派{unavailable.length ? ' · ' + unavailable.join('、') : ''}</p>
+    <p>发送后由 {lead} 来分工{unavailable.length ? ' · ' + unavailable.join('、') : ''}</p>
   </div>;
 }

@@ -1,6 +1,6 @@
 // Composer state and the send path: the per-chat draft (sessionStorage), pending uploads (uploaded at send time),
 // cost confirmation, run mode for a new chat, create → upload → send, and the steering acknowledgement.
-import { useCallback, useEffect, useMemo, useRef, useState, type Dispatch } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from 'react';
 import {
   chatApi,
   type ChatAttachment,
@@ -39,17 +39,35 @@ async function fileBase64(file: File): Promise<string> {
   return data.slice(data.indexOf(',') + 1);
 }
 
-type Draft = {
-  text: string;
-  clientMessageId: string;
-  error: string;
+/** What is chosen before a chat starts. */
+type Setup = {
   workspaceId: string;
   mode: 'normal' | 'pipeline';
   preset: string;
   auto: boolean;
   team: TeamDraft;
+};
+type Draft = Setup & {
+  text: string;
+  clientMessageId: string;
+  error: string;
+  /** This draft holds a setup, not only a text. */
+  setup: boolean;
   smartTarget: SmartRouteTarget;
 };
+/** The setup of a chat whose first message was never accepted, for a tab that has no draft of it. */
+export function setupOf(chat: ChatRecord): Setup {
+  // The team of a scene or a plan was not chosen by hand; it is found again for the next text.
+  const team = chat.sceneProfile || chat.fabelPlan ? undefined : chat.team;
+  const idOf = (member: { seatId: string; model: string }) => team?.driverMode === 'cli' ? member.seatId : member.model;
+  return {
+    workspaceId: chat.workspaceId ?? '',
+    mode: chat.pipeline ? 'pipeline' : 'normal',
+    preset: chat.pipeline?.preset ?? '',
+    auto: chat.pipeline?.gates.architecture === 'auto',
+    team: parseTeamDraft(team && { ...team, mode: 'custom', leadModel: idOf(team.lead), leadEffort: team.lead.effort, members: team.members.map(member => ({ ...member, model: idOf(member) })) }),
+  };
+}
 function parseSmartTarget(value: unknown): SmartRouteTarget {
   return value === 'fabel' || value === 'grokbot' || value === 'muse' ? value : 'auto';
 }
@@ -57,6 +75,7 @@ function readDraft(chatId: string): Draft {
   try {
     const value = JSON.parse(sessionStorage.getItem(draftKey(chatId)) ?? '{}') as Record<string, unknown>;
     return {
+      setup: typeof value.mode === 'string',
       text: typeof value.text === 'string' ? value.text : '',
       clientMessageId: typeof value.clientMessageId === 'string' ? value.clientMessageId : newId(),
       error: typeof value.error === 'string' ? value.error : '',
@@ -67,7 +86,7 @@ function readDraft(chatId: string): Draft {
       team: parseTeamDraft(value.team),
       smartTarget: parseSmartTarget(value.smartTarget),
     };
-  } catch { return { text: '', clientMessageId: newId(), error: '', workspaceId: '', mode: 'normal', preset: '', auto: false, team: { ...DEFAULT_TEAM_DRAFT, members: [] }, smartTarget: 'auto' }; }
+  } catch { return { setup: false, text: '', clientMessageId: newId(), error: '', workspaceId: '', mode: 'normal', preset: '', auto: false, team: { ...DEFAULT_TEAM_DRAFT, members: [] }, smartTarget: 'auto' }; }
 }
 function writeSession(key: string, value: string | null) {
   try { if (value === null) sessionStorage.removeItem(key); else sessionStorage.setItem(key, value); } catch { /* drafts are a convenience */ }
@@ -81,7 +100,7 @@ export interface SendOptions {
   ready: boolean;
   dispatch: Dispatch<ChatAction>;
   workspace: string;
-  setWorkspace(id: string): void;
+  setWorkspace: Dispatch<SetStateAction<string>>;
   workspaceBusy: boolean;
   demoParam: boolean;
   defaultPreset?: string;
@@ -152,6 +171,9 @@ export function useChatSend(options: SendOptions) {
   const opts = useRef(options);
   opts.current = options;
   const slot = fresh ? 'new' : chat?.id ?? '';
+  // A chat starts with its first accepted message. Until then project, team and pipeline can be chosen, also in a chat
+  // that exists because its first message was refused.
+  const unstarted = fresh || !chat?.turns.length;
 
   useEffect(() => {
     if (!ready || !slot) return;
@@ -160,14 +182,14 @@ export function useChatSend(options: SendOptions) {
     clientMessageId.current = draft.clientMessageId;
     setError(draft.error);
     setDraftError(draft.error);
-    if (slot === 'new') {
-      if (draft.workspaceId) opts.current.setWorkspace(draft.workspaceId);
-      setMode(draft.mode); setPreset(draft.preset); setAuto(draft.auto);
-      setTeamDraft(seedLeadIfEmpty(draft.team, opts.current.teamConfiguration));
-      setSmartTarget(draft.smartTarget);
-    } else {
-      setSmartTarget(draft.smartTarget);
+    const setup = !unstarted ? null : slot === 'new' || draft.setup ? draft : setupOf(chat!);
+    if (setup) {
+      // A new chat keeps the folder that was just chosen in the side bar; a refused one has its own, or none.
+      opts.current.setWorkspace(current => slot === 'new' && current || setup.workspaceId);
+      setMode(setup.mode); setPreset(setup.preset); setAuto(setup.auto);
+      setTeamDraft(seedLeadIfEmpty(setup.team, opts.current.teamConfiguration));
     }
+    setSmartTarget(draft.smartTarget);
     setFabelPreview(null);
   }, [slot, ready]);
 
@@ -181,24 +203,27 @@ export function useChatSend(options: SendOptions) {
   }, [teamConfiguration]);
 
   const teamValidation = useMemo(
-    () => (fresh || !chat) && mode === 'normal' ? validateTeamDraft(teamDraft, teamConfiguration) : { valid: true, hasReviewer: false },
-    [fresh, chat, mode, teamDraft, teamConfiguration],
+    () => unstarted && mode === 'normal' ? validateTeamDraft(teamDraft, teamConfiguration) : { valid: true, hasReviewer: false },
+    [unstarted, mode, teamDraft, teamConfiguration],
   );
 
+  const draftOf = (error: string) => JSON.stringify({
+    text: input,
+    clientMessageId: clientMessageId.current,
+    error: error || undefined,
+    ...(unstarted ? {
+      workspaceId: workspace || undefined,
+      mode,
+      preset: mode === 'pipeline' ? preset : undefined,
+      auto: mode === 'pipeline' ? auto : undefined,
+      team: teamDraft.mode === 'custom' ? teamDraft : undefined,
+    } : {}),
+    smartTarget: smartTarget !== 'auto' ? smartTarget : undefined,
+  });
   useEffect(() => {
     if (!ready || !slot || (fresh && created.current)) return;
-    writeSession(draftKey(slot), JSON.stringify({
-      text: input,
-      clientMessageId: clientMessageId.current,
-      error: draftError || undefined,
-      workspaceId: fresh ? workspace || undefined : undefined,
-      mode: fresh ? mode : undefined,
-      preset: fresh && mode === 'pipeline' ? preset : undefined,
-      auto: fresh && mode === 'pipeline' ? auto : undefined,
-      team: fresh && teamDraft.mode === 'custom' ? teamDraft : undefined,
-      smartTarget: smartTarget !== 'auto' ? smartTarget : undefined,
-    }));
-  }, [slot, ready, fresh, input, draftError, workspace, mode, preset, auto, teamDraft, smartTarget]);
+    writeSession(draftKey(slot), draftOf(draftError));
+  }, [slot, ready, fresh, unstarted, input, draftError, workspace, mode, preset, auto, teamDraft, smartTarget]);
 
   const addFiles = useCallback((files: File[]) => {
     setPending(current => {
@@ -251,11 +276,11 @@ export function useChatSend(options: SendOptions) {
     const useFabel = !directBot && (smartTarget === 'fabel' || Boolean(activeFabel));
     const useAutoScene = !directBot && !useFabel && smartTarget === 'auto' && mode === 'normal' && teamDraft.mode !== 'custom';
 
-    if ((fresh || !chat) && mode === 'pipeline' && !directBot && !useFabel) {
+    if (unstarted && mode === 'pipeline' && !directBot && !useFabel) {
       if (!workspace) { setError('流水线需要先授权一个项目目录。'); return; }
       if (!preset) { setError('请选择一个可用的流水线预设。'); return; }
     }
-    if ((fresh || !chat) && mode === 'normal' && !directBot && !useFabel && teamDraft.mode === 'custom' && !teamValidation.valid) {
+    if (unstarted && mode === 'normal' && !directBot && !useFabel && teamDraft.mode === 'custom' && !teamValidation.valid) {
       setError(teamValidation.error || '请完善自定义协作团队配置。');
       return;
     }
@@ -281,15 +306,16 @@ export function useChatSend(options: SendOptions) {
         teamPayload: teamValidation.payload,
         useAutoScene,
       });
-      const target = !fresh && chat ? chat : await chatApi.create(createBody);
-      if (fresh || !chat) {
+      const existing = fresh ? null : chat;
+      const target = !existing ? await chatApi.create(createBody) : unstarted ? await chatApi.setUp(existing.id, createBody) : existing;
+      if (!existing) {
         createdId = target.id;
         created.current = target.id;
         opts.current.handoff.current = target.id;
-        writeSession(draftKey(target.id), JSON.stringify({ text, clientMessageId: clientMessageId.current }));
+        writeSession(draftKey(target.id), draftOf(''));
         writeSession(draftKey('new'), null);
-        dispatch({ type: 'chat', chat: target });
       }
+      if (target !== existing) dispatch({ type: 'chat', chat: target });
       const uploaded = await Promise.all(pending.map(item => uploadOne(target.id, item)));
       if (uploaded.some(item => !item)) throw new Error('部分附件上传失败。可在输入框上方重试后再次发送。');
       const sendOptions: SendMessageOptions = {};
@@ -326,7 +352,7 @@ export function useChatSend(options: SendOptions) {
     } catch (cause) {
       const message = explain(cause, '发送失败，草稿已保留');
       setError(message); setDraftError(message);
-      if (createdId) writeSession(draftKey(createdId), JSON.stringify({ text, clientMessageId: clientMessageId.current, error: message }));
+      if (createdId) writeSession(draftKey(createdId), draftOf(message));
     } finally {
       setSending(false);
       if (createdId) {

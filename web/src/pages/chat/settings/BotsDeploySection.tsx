@@ -21,14 +21,14 @@ import { effectiveBotConfig, effectiveBotsConfig } from './settingsDraft';
 const BOT_LIST: readonly BotId[] = ['grokbot', 'muse'];
 
 const BOT_META: Record<BotId, { title: string; subtitle: string }> = {
-  grokbot: { title: 'GrokBot', subtitle: 'xAI 官方 API 或自定义兼容网关 · 本机回环服务' },
-  muse: { title: 'Muse', subtitle: 'Meta Model API 或自定义兼容网关 · 本机回环服务' },
+  grokbot: { title: 'GrokBot', subtitle: '用 xAI 的 API，或兼容的服务 · 只在这台电脑上运行' },
+  muse: { title: 'Muse', subtitle: '用 Meta 的 API，或兼容的服务 · 只在这台电脑上运行' },
 };
 
 const MODE_LABELS: Record<BotDeployMode, string> = {
-  auto: 'auto（优先 Docker，自动回退本机）',
+  auto: '自动（有 Docker 就用，没有就用 Node）',
   docker: 'docker（Docker Compose）',
-  local: 'local（本机 Node 回环进程）',
+  local: '直接用 Node',
 };
 
 export function updateBotSetting(
@@ -163,8 +163,8 @@ export function BotsDeploySection({
   return <section className="panel settings-card" id="env-bots" aria-labelledby="env-bots-heading">
     <div className="settings-section-title">
       <div>
-        <h2 id="env-bots-heading">GrokBot 与 Muse 一键部署</h2>
-        <p>一键启动本机回环 Bot 服务（支持 Docker Compose 与本机 Node 回退），并可在聊天框通过 @GrokBot / @Muse 直接对话。</p>
+        <h2 id="env-bots-heading">GrokBot 和 Muse</h2>
+        <p>在这台电脑上启动一个机器人，然后在聊天里写 @GrokBot 或 @Muse，就能直接问它。</p>
       </div>
       <button type="button" className="button compact" disabled={loading} onClick={() => void refresh()}>
         <Icon name="refresh" size={14} />{loading ? '刷新中…' : '刷新状态'}
@@ -196,26 +196,26 @@ export function BotsDeploySection({
             </div>
             <div className="bot-card-badges">
               <Status kind={isHealthy ? 'ok' : isRunning ? 'err' : 'idle'}>
-                {isHealthy ? '运行中' : isRunning ? '运行中（异常）' : '未部署'}
+                {isHealthy ? '运行中' : isRunning ? '在运行，但不正常' : '没有启动'}
               </Status>
               {snap?.mode && snap.mode !== 'stopped' ? <Tag className="mono">{snap.mode}</Tag> : null}
-              {snap?.serviceMode === 'mock' ? <Tag tone="mock">模拟模式</Tag> : null}
+              {snap?.serviceMode === 'mock' ? <Tag tone="mock">演练</Tag> : null}
             </div>
           </header>
 
           <div className="bot-status-meta">
             <span className="mono">{endpoint}</span>
             <Tag tone={keyReady === true ? 'ok' : keyReady === false ? 'wait' : undefined}>
-              {cfg.apiKeyEnv} · {keyReady === true ? '密钥已就绪' : keyReady === false ? '未检测到密钥' : '状态待检测'}
+              {cfg.apiKeyEnv} · {keyReady === true ? '密钥找到了' : keyReady === false ? '没有找到密钥' : '还没有检查'}
             </Tag>
             {snap?.pid ? <span className="mono muted">PID {snap.pid}</span> : null}
           </div>
 
           <div className="settings-grid bot-fields">
             <label className="settings-field">
-              部署模式
+              用什么运行
               <select
-                aria-label={`${BOT_META[id].title} 部署模式`}
+                aria-label={`${BOT_META[id].title} 用什么运行`}
                 value={cfg.mode}
                 onChange={event => {
                   const mode = event.target.value as BotDeployMode;
@@ -226,7 +226,7 @@ export function BotsDeploySection({
               </select>
             </label>
             <label className="settings-field">
-              回环端口
+              端口
               <input
                 type="number"
                 min={0}
@@ -251,7 +251,7 @@ export function BotsDeploySection({
               />
             </label>
             <label className="settings-field">
-              上游地址 (Upstream URL)
+              它背后的 API 地址
               <input
                 className="mono"
                 value={cfg.upstreamBaseUrl}
@@ -273,7 +273,7 @@ export function BotsDeploySection({
                   onChange(current => updateBotSetting(current, id, { autoDeployIfStopped }));
                 }}
               />
-              直连提问时若未部署则自动启动
+              提问时没有启动，就自动启动
             </label>
             <label className="settings-switch">
               <input
@@ -284,7 +284,7 @@ export function BotsDeploySection({
                   onChange(current => updateBotSetting(current, id, { mockMode }));
                 }}
               />
-              本地离线模拟模式 (mockMode)
+              只演练：不调用真的模型
             </label>
           </div>
 
@@ -295,7 +295,7 @@ export function BotsDeploySection({
               disabled={busy !== null}
               onClick={() => void handleDeploy(id)}
             >
-              {busy === 'deploy' ? '部署中…' : '一键部署'}
+              {busy === 'deploy' ? '正在启动…' : '启动'}
             </button>
             <button
               type="button"
@@ -311,7 +311,7 @@ export function BotsDeploySection({
 
           <div className="bot-quick-test" aria-label={`${BOT_META[id].title} 快速测试`}>
             <label className="settings-field">
-              <span>快速测试提问</span>
+              <span>问一句试试</span>
               <div className="bot-test-row">
                 <input
                   value={testInputs[id]}

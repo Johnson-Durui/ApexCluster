@@ -51,12 +51,12 @@
 .observatory {
   --obs-ink: var(--ink); --obs-ink-2: var(--ink-2); --obs-muted: var(--muted); --obs-faint: var(--faint);
   --obs-rule: var(--line); --obs-rule-2: var(--line-2);
-  --obs-card: rgba(252, 251, 248, .94); --obs-card-hi: var(--surface); --obs-card-line: rgba(150, 163, 191, .62); --obs-lift: var(--e1);
+  --obs-card: rgba(252,249,241,.94); --obs-card-hi: var(--surface); --obs-card-line: rgba(181,171,150,.62); --obs-lift: var(--e1);
   --obs-serif: var(--num); --obs-sans: var(--font); --obs-mono: var(--mono);
   --st-active: var(--run); --st-done: var(--ok);
   --st-wait: var(--wait); --st-wait-bar: var(--wait-bar); --st-wait-bg: var(--wait-bg); --st-wait-line: var(--wait-line);
   --st-gate: var(--gate); --st-gate-ink: var(--gate-ink); --st-gate-bg: var(--gate-bg); --st-gate-line: var(--gate-line);
-  --st-error: var(--err); --st-error-line: var(--err-line); --st-idle: var(--idle); --st-queued: #b6bfd0; --st-meter-off: #cfd6e2;
+  --st-error: var(--err); --st-error-line: var(--err-line); --st-idle: var(--idle); --st-queued: #c0b7a4; --st-meter-off: #d9d1c0;
   display: grid;
   min-width: 0;
   min-height: 0;
@@ -135,7 +135,7 @@
 /* effort meter: six bars lit in the seat ink */
 .obs-effort { display: inline-flex; align-items: center; gap: 6px; min-width: 0; white-space: nowrap; }
 .obs-meter { display: inline-flex; align-items: flex-end; gap: 1.5px; height: 10px; flex: none; }
-.obs-meter > i { width: 2.5px; background: var(--st-meter-off, #cfd6e2); }
+.obs-meter > i { width: 2.5px; background: var(--st-meter-off, #d9d1c0); }
 .obs-meter > i:nth-child(1) { height: 3px; } .obs-meter > i:nth-child(2) { height: 4.4px; } .obs-meter > i:nth-child(3) { height: 5.8px; }
 .obs-meter > i:nth-child(4) { height: 7.2px; } .obs-meter > i:nth-child(5) { height: 8.6px; } .obs-meter > i:nth-child(6) { height: 10px; }
 .obs-meter > i[data-lit] { background: var(--node-color, var(--ink-2)); }
@@ -150,7 +150,7 @@
 /* ---------- seat cards (HTML over the canvas; the canvas never draws text) ---------- */
 .observatory :is(.obs-node, .obs-ctx, .obs-stage-card) {
   position: absolute; z-index: 2; overflow: hidden; border: 1px solid var(--obs-card-line); border-radius: var(--r2);
-  background: rgba(252, 251, 248, .97); color: var(--ink); box-shadow: var(--e1); font-size: var(--fs-ui); line-height: 1.3; text-align: left;
+  background: rgba(252,249,241,.97); color: var(--ink); box-shadow: var(--e1); font-size: var(--fs-ui); line-height: 1.3; text-align: left;
   /* one property per channel (§7 guards): translate = lift, opacity = dormant × dim; transform belongs to FLIP and the camera */
   translate: 0 var(--lift-land, 0px);
   opacity: calc(var(--o-dormant, 1) * var(--o-dim, 1));
@@ -167,7 +167,7 @@
 .observatory .obs-node[data-kind="active"] { --lift-land: -2px; box-shadow: var(--e2); }
 .observatory .obs-node[data-kind="active"] > .obs-node-ring { transform: scaleX(1); }
 .observatory .obs-node[data-kind="done"] > .obs-node-ring { transform: scaleX(1); background: var(--ok); opacity: .65; }
-.observatory :is(.obs-node, .obs-ctx)[data-kind="hold-user"] { border-color: var(--gate-line); border-left-color: var(--ink-s, var(--node-color)); box-shadow: 0 0 0 3px rgba(88, 107, 153, .16), var(--e1); }
+.observatory :is(.obs-node, .obs-ctx)[data-kind="hold-user"] { border-color: var(--gate-line); border-left-color: var(--ink-s, var(--node-color)); box-shadow: 0 0 0 3px rgba(168,116,26,.16), var(--e1); }
 .observatory :is(.obs-node, .obs-ctx):is([data-kind="error"], [data-kind="unavailable"]) { border-color: var(--err-line); border-left-color: var(--ink-s, var(--node-color)); }
 .observatory .obs-node[data-dormant] { --o-dormant: .42; box-shadow: none; }
 .obs-node-name { display: flex; align-items: baseline; gap: 6px; width: 100%; min-width: 0; }
@@ -214,7 +214,7 @@ button.obs-you-node:hover { background: var(--gate-bg); border-color: var(--gate
 .obs-gauge { position: relative; display: inline-flex; align-items: baseline; justify-content: center; width: 52px; height: 52px; padding-top: 14px; color: var(--ink); }
 .obs-gauge::before {
   content: ""; position: absolute; inset: 0; border-radius: 50%;
-  background: conic-gradient(var(--node-color) calc(var(--p) * 1%), #dfe4ec 0);
+  background: conic-gradient(var(--node-color) calc(var(--p) * 1%), #e4ddcf 0);
   -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 7px), #000 calc(100% - 6.5px));
   mask: radial-gradient(farthest-side, transparent calc(100% - 7px), #000 calc(100% - 6.5px));
 }
@@ -248,9 +248,9 @@ button.obs-you-node:hover { background: var(--gate-bg); border-color: var(--gate
 .obs-band-current > small { grid-column: 1 / -1; color: var(--muted); font-size: var(--fs-meta); }
 .obs-band-current > strong { font: 600 var(--fs-num-s)/1.1 var(--num); white-space: nowrap; }
 .obs-segments { display: flex; gap: 3px; }
-.obs-segments > i { flex: 1; height: 8px; border-radius: 1px; background: #dfe4ec; }
+.obs-segments > i { flex: 1; height: 8px; border-radius: 1px; background: #e4ddcf; }
 .obs-segments > i[data-kind="done"] { background: var(--ok); }
-.obs-segments > i[data-kind="active"] { background: repeating-linear-gradient(135deg, var(--run) 0 4px, #4a505c 4px 8px); }
+.obs-segments > i[data-kind="active"] { background: repeating-linear-gradient(135deg, var(--run) 0 4px, #4d483d 4px 8px); }
 .obs-segments > i[data-kind="hold-user"] { background: var(--gate); }
 .obs-segments > i[data-kind="hold-children"] { background: var(--wait-bar); }
 .obs-segments > i[data-kind="error"] { background: var(--err); }
@@ -270,9 +270,9 @@ button.obs-you-node:hover { background: var(--gate-bg); border-color: var(--gate
 .obs-stage-card > strong { font: 600 22px/1.15 var(--num); }
 .obs-stage-card > p { align-self: stretch; min-height: 0; display: -webkit-box; overflow: hidden; color: var(--ink-2); font-size: var(--fs-ui); line-height: 1.55; -webkit-box-orient: vertical; -webkit-line-clamp: 3; }
 .obs-stage-foot { align-self: end; width: 100%; padding-top: 6px; border-top: 1px solid var(--line); color: var(--muted); font-size: 12px; }
-.obs-watermark { position: absolute; right: 10px; bottom: 30px; color: rgba(71, 86, 116, .07); font: 600 var(--fs-num-l)/1 var(--num); font-style: normal; pointer-events: none; }
+.obs-watermark { position: absolute; right: 10px; bottom: 30px; color: rgba(72,58,30,.07); font: 600 var(--fs-num-l)/1 var(--num); font-style: normal; pointer-events: none; }
 .observatory .obs-stage-card[data-current][data-kind="active"] { border-color: var(--run); box-shadow: var(--e2); }
-.observatory .obs-stage-card[data-kind="hold-user"] { border-color: var(--gate-line); background: var(--gate-bg); box-shadow: 0 0 0 3px rgba(88, 107, 153, .14); }
+.observatory .obs-stage-card[data-kind="hold-user"] { border-color: var(--gate-line); background: var(--gate-bg); box-shadow: 0 0 0 3px rgba(168,116,26,.14); }
 .observatory .obs-stage-card[aria-pressed="true"]:not([data-current]) { box-shadow: 0 0 0 1px var(--ink-2), var(--e1); }
 .obs-frame[data-density="compact"] .obs-stage-card > strong { font-size: 19px; }
 .obs-frame[data-density="compact"] .obs-band { height: 56px; grid-template-columns: 150px minmax(0, 1fr) auto; }
@@ -350,7 +350,7 @@ button.obs-you-node:hover { background: var(--gate-bg); border-color: var(--gate
 
 /* the pinned seat (aria-pressed is written from the .chat-work focus attributes, see mapFocus.ts) */
 .observatory .obs-world :is(.obs-node, .obs-ctx)[aria-pressed="true"] {
-  overflow: visible; border-color: var(--ink-s, var(--node-color)); box-shadow: var(--e2), 0 0 0 3px rgba(41, 53, 83, .10);
+  overflow: visible; border-color: var(--ink-s, var(--node-color)); box-shadow: var(--e2), 0 0 0 3px rgba(72,58,30,.10);
 }
 .observatory .obs-world :is(.obs-node, .obs-ctx)[aria-pressed="true"]::after {
   content: "已固定"; position: absolute; top: -19px; right: 6px; padding: 0 5px; border-radius: var(--r1);
@@ -359,27 +359,27 @@ button.obs-you-node:hover { background: var(--gate-bg); border-color: var(--gate
 
 /* Dark theme (Obsidian Nocturne) adaptation for observatory stage & translucent overlays */
 :root[data-theme="dark"] .map-rail {
-  background: color-mix(in srgb, var(--pane-elevated, #171b26) 88%, transparent);
+  background: color-mix(in srgb, var(--pane-elevated, #292621) 88%, transparent);
 }
 :root[data-theme="dark"] .observatory {
-  --obs-card: color-mix(in srgb, var(--pane-elevated, #171b26) 94%, transparent);
-  --obs-card-hi: var(--pane-elevated, #1d2230);
+  --obs-card: color-mix(in srgb, var(--pane-elevated, #292621) 94%, transparent);
+  --obs-card-hi: var(--pane-elevated, #2d2a25);
   --obs-card-line: var(--border-strong, rgba(148, 163, 184, .28));
-  --st-queued: #4b5563;
-  --st-meter-off: #334155;
+  --st-queued: #5d574b;
+  --st-meter-off: #4a4539;
 }
 :root[data-theme="dark"] .observatory :is(.obs-node, .obs-ctx, .obs-stage-card) {
-  background: color-mix(in srgb, var(--pane-elevated, #171b26) 95%, transparent);
+  background: color-mix(in srgb, var(--pane-elevated, #292621) 95%, transparent);
 }
 :root[data-theme="dark"] .obs-strip,
 :root[data-theme="dark"] .obs-frame[data-density="tiny"] .obs-caption {
-  background: color-mix(in srgb, var(--pane-elevated, #171b26) 88%, transparent);
+  background: color-mix(in srgb, var(--pane-elevated, #292621) 88%, transparent);
 }
 :root[data-theme="dark"] .obs-gauge::before {
-  background: conic-gradient(var(--node-color) calc(var(--p) * 1%), #2a3142 0);
+  background: conic-gradient(var(--node-color) calc(var(--p) * 1%), #37332c 0);
 }
 :root[data-theme="dark"] .obs-segments > i {
-  background: #2a3142;
+  background: #37332c;
 }
 :root[data-theme="dark"] .obs-watermark {
   color: rgba(226, 232, 240, .06);

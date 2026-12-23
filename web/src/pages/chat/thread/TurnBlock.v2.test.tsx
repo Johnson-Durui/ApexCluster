@@ -65,7 +65,7 @@ describe('TurnBlock Wave 2 guard, bot, scene, and Fabel visualization', () => {
     expect(html).toContain('gpt-6-luna');
     expect(html).toContain('语义相似度 93%');
     expect(html).toContain('data-matched-turn="turn-origin-1234"');
-    expect(html).toContain('忽略去重并发送');
+    expect(html).toContain('照原样再发一次');
     expect(html).not.toContain('执行动态');
   });
 
@@ -82,9 +82,16 @@ describe('TurnBlock Wave 2 guard, bot, scene, and Fabel visualization', () => {
     const html = renderToStaticMarkup(
       <TurnBlock chat={makeChat([turn])} tools={[]} turnId="turn-fast" lead="Claude" answered />,
     );
-    expect(html).toContain('小模型直答 · claude-haiku-5-5');
+    expect(html).toContain('小模型直接回答 · claude-haiku-5-5');
     expect(html).toContain('简单寒暄直答快路径');
     expect(html).not.toContain('执行动态');
+  });
+
+  it('does not name a model for an answer that the program gave by its own rules', () => {
+    const turn: ChatTurn = { id: 'turn-rule', rootTaskId: '', status: 'completed', createdAt: '2026-11-30T10:02:00Z', guardOutcome: 'direct_answer' };
+    const html = renderToStaticMarkup(<TurnBlock chat={makeChat([turn])} tools={[]} turnId="turn-rule" lead="Claude" answered />);
+    expect(html).toContain('程序直接回答');
+    expect(html).not.toContain('小模型');
   });
 
   it('renders distinct GrokBot and Muse badges with model and latency metadata', () => {
@@ -138,7 +145,8 @@ describe('TurnBlock Wave 2 guard, bot, scene, and Fabel visualization', () => {
       <ActivityList chat={makeChat([designTurn], [makeTask()])} tools={[]} turnId="turn-1" lead="Claude" />,
     );
     expect(designHtml).toContain('Claude Design');
-    expect(designHtml).toContain('Fabel 工作流编排');
+    expect(designHtml).toContain('按分工计划');
+    expect(designHtml).not.toContain('Fabel');
     expect(designHtml).toContain('Claude · 主控');
 
     const academicTurn: ChatTurn = {

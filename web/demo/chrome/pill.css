@@ -9,7 +9,7 @@
   font:12px/1 var(--font,"Segoe UI","Microsoft YaHei UI",system-ui,sans-serif);white-space:nowrap;
 }
 .mawb-demo-pill[data-place=docked]{bottom:auto}
-.mawb-demo-pill[data-place=banner]{top:2px;right:auto;bottom:auto;left:8px}
+.mawb-demo-pill[data-place=banner]{top:2px;right:auto;bottom:auto;left:8px;border:0;background:none}
 .mawb-demo-strip{position:fixed;z-index:69;top:0;right:0;left:0;height:26px;border-bottom:1px solid var(--line-2,#d6dae3);background:var(--side-bg,#f4f5f8)}
 /* banner: the app frame moves down by the strip's height, so the strip covers nothing */
 :root[data-mawb-banner=true] .app{top:26px}

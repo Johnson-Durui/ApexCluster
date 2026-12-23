@@ -44,15 +44,16 @@ describe('ApexCluster v2.0 Multi-Surface Workbench', () => {
     const md = formatReviewNotesMarkdown(
       [{ id: '1', file: 'src/app.ts', startLine: 10, endLine: 14, comment: 'Check null guard', tag: 'bug', createdAt: '' }],
       'critique',
-      'astra',
+      'GPT',
     );
-    expect(md).toContain('Cross-Lab Code Critique');
+    expect(md).toContain('请让 GPT 的模型单独看一遍');
     expect(md).toContain('`src/app.ts` (L10-L14)');
-    expect(md).toContain('[BUG]');
+    expect(md).toContain('[错误]: Check null guard');
+    expect(formatReviewNotesMarkdown([{ id: '1', file: 'a.ts', startLine: 3, endLine: 3, comment: 'Rename', createdAt: '' }], 'active', undefined, 'en')).toBe('Please change the code according to this note, then run the tests.\n\n1. `a.ts` (L3): Rename');
 
     const unbound = renderToStaticMarkup(<DiffReviewPane disableLiveFetch />);
-    expect(unbound).toContain('尚未绑定项目工作区');
-    expect(unbound).toContain('绑定本机目录 / Worktree');
+    expect(unbound).toContain('先选一个项目文件夹');
+    expect(unbound).toContain('选文件夹');
   });
 
   it('parses ANSI SGR colors safely, strips OSC 7501 sequences, and renders TerminalPane', () => {
@@ -64,7 +65,7 @@ describe('ApexCluster v2.0 Multi-Surface Workbench', () => {
     expect(spans[1].text).toBe(' tests');
 
     const html = renderToStaticMarkup(<TerminalPane disableLiveFetch />);
-    expect(html).toContain('新建终端');
+    expect(html).toContain('新终端');
     expect(html).toContain('git status');
     expect(html).toContain('npm test');
   });
@@ -80,19 +81,17 @@ describe('ApexCluster v2.0 Multi-Surface Workbench', () => {
       viewport: 'mobile',
       selector: '.hero-cta',
       note: 'Increase contrast and spacing',
-      target: 'claudedesign',
-    });
-    expect(prompt).toContain('Mobile (390px)');
+    }, 'en');
+    expect(prompt).toContain('seen on a phone, 390px wide');
     expect(prompt).toContain('.hero-cta');
     expect(prompt).toContain('Increase contrast and spacing');
 
     const html = renderToStaticMarkup(<PreviewPane disableLiveFetch />);
-    expect(html).toContain('Design Mode 视觉反馈');
-    expect(html).toContain('Claude Design');
-    expect(html).toContain('@Muse');
+    expect(html).toContain('哪里要改');
+    expect(html).toContain('写进输入框');
   });
 
-  it('renders 6-Lab Arena, Shared Memory, Session Vault, and elevated Welcome preserving exact demo text', () => {
+  it('shows notes, what the models wrote side by side, and the search in earlier chats', () => {
     const arenaHtml = renderToStaticMarkup(
       <ArenaMemoryPane
         chat={null}
@@ -101,23 +100,38 @@ describe('ApexCluster v2.0 Multi-Surface Workbench', () => {
         disableLiveFetch
       />,
     );
-    expect(arenaHtml).toContain('6-Lab 矩阵与对比');
-    expect(arenaHtml).toContain('共享记忆 SOUL / MEMORY');
-    expect(arenaHtml).toContain('Session Vault 检索');
-    expect(arenaHtml).toContain('Anthropic · Claude');
+    for (const words of ['并排看', '备忘', '以前的聊天', 'SOUL.md', 'MEMORY.md']) expect(arenaHtml).toContain(words);
+    expect(arenaHtml).not.toMatch(/Lab\b|Fabel|Vault|编排|席位/);
+    const two = { tasks: [{ id: 'a', role: 'claude', goal: '写页面', status: 'completed' }, { id: 'b', role: 'sol', goal: '写测试', status: 'running' }] } as never;
+    const side = renderToStaticMarkup(<ArenaMemoryPane chat={two} streams={[{ taskId: 'b', text: '先看现有的测试' } as never]} capabilities={[]} disableLiveFetch />);
+    for (const words of ['写页面', '写测试', '先看现有的测试']) expect(side).toContain(words);
+  });
 
-    const welcomeHtml = renderToStaticMarkup(
-      <Welcome
-        workspaceName="ApexCluster"
-        capabilities={[{ role: 'claude', available: true } as never]}
-        leaving={false}
-        onStart={vi.fn()}
-        onDemo={vi.fn()}
-      />,
-    );
-    expect(welcomeHtml).toContain('ApexCluster v2.0');
-    expect(welcomeHtml).toContain('10 秒快速配置 / 导入 orca.yaml');
-    // Exact demo replacement string required by web/demo/vite.config.ts:
-    expect(welcomeHtml).toContain('演示一个完整项目 · 会议室预约工具 · 4 分钟 →');
+  describe('the first screen', () => {
+    const show = (patch: Partial<Parameters<typeof Welcome>[0]>) => renderToStaticMarkup(<Welcome capabilities={[]} installed={[]} leaving={false} onStart={vi.fn()} onDemo={vi.fn()} {...patch} />);
+    const able = (provider: string, available = true, version = '1') => ({ role: provider, provider, available, version, isolationVerified: true }) as never;
+
+    it('says in one sentence what happens here, and names nobody who cannot work', () => {
+      const html = show({ workspaceName: 'roomdesk', capabilities: [able('anthropic'), able('openai'), able('anthropic'), able('xai', false)] });
+      expect(html).toContain('想改什么？写下来。<br/>改完给你一张收据。');
+      expect(html).toContain('已接上：Claude 和 GPT');
+      expect(html).not.toMatch(/Grok|Lab|Fabel|指挥|v2/);
+      expect(html.match(/<li>/g)).toHaveLength(3);
+      // Exact text that web/demo/vite.config.ts replaces:
+      expect(html).toContain('看一遍完整的过程 · 会议室预约工具 · 4 分钟');
+    });
+
+    it('without a model offers what works without one: a folder and the receipt', () => {
+      const html = show({ capabilities: [able('anthropic', false)], installed: ['Claude Code', 'Codex'] });
+      expect(html).toContain('还没有接上模型');
+      expect(html).toContain('href="#/environment"');
+      expect(html).toContain('选一个项目文件夹');
+      expect(html).toContain('这台电脑上有 Claude Code 和 Codex');
+      expect(html).not.toContain('<li>');
+    });
+
+    it('says when the answers were written in advance', () => {
+      expect(show({ capabilities: [able('anthropic', true, 'simulated')] })).toContain('一段写好的台词');
+    });
   });
 });

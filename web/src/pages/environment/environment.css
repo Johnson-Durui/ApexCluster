@@ -1,4 +1,4 @@
-/* Categorized Tabbed Settings Workspace (#/environment) — Orca-inspired calm left-nav + 780px measure */
+/* Settings: a line about this computer, the groups at the left, one open at the right */
 
 .env-v2-page{
   display:flex;
@@ -20,32 +20,9 @@
   border-bottom:1px solid var(--line);
   background:var(--pane);
 }
-.env-v2-title h1{margin:0 0 3px;font-size:18px;font-weight:650}
-.env-v2-title p{margin:0;color:var(--muted);font-size:12.5px;word-break:keep-all}
-
-.env-kpis{
-  display:flex;
-  align-items:stretch;
-  gap:0;
-  border:1px solid var(--line);
-  border-radius:var(--r2);
-  background:var(--surface);
-  overflow:hidden;
-}
-.env-kpi{
-  display:flex;
-  flex-direction:column;
-  gap:1px;
-  min-width:104px;
-  padding:7px 13px;
-  border-left:1px solid var(--line);
-}
-.env-kpi:first-child{border-left:0}
-.env-kpi.is-wait{background:var(--wait-bg)}
-.env-kpi.is-err{background:var(--err-bg)}
-.env-kpi-num{font-size:18px;font-weight:500;line-height:1.15;color:var(--ink)}
-.env-kpi-word{font-size:11.5px;font-weight:600;color:var(--ink-2)}
-.env-kpi small{font-size:10.5px;color:var(--muted);white-space:nowrap}
+.env-v2-head h1{margin:0;font-size:22px;font-weight:700}
+.env-v2-head p{display:flex;flex-wrap:wrap;gap:4px 16px;margin:0;color:var(--muted);font-size:13.5px}
+.env-fine>summary{padding:8px 0;color:var(--ink-2);font-size:13.5px;cursor:pointer}
 
 .env-v2-shell{
   display:grid;
@@ -84,7 +61,7 @@
   background:var(--surface);
   color:var(--ink);
   font-weight:600;
-  box-shadow:0 1px 2px rgba(41,53,83,.06),inset 0 0 0 1px var(--line-2);
+  box-shadow:0 1px 2px rgba(72,58,30,.06),inset 0 0 0 1px var(--line-2);
 }
 :root[data-theme="dark"] .env-v2-tab.is-active{
   background:var(--pill-active,var(--surface));

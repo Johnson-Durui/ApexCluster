@@ -212,10 +212,16 @@ export class DemoChat {
     });
   }
 
+  /** As in the list of the server (src/chat/store.ts): an open gate waits for the reader, a finished turn says who checked it. */
   summary(): ChatSummary {
+    const last = this.record.turns.at(-1);
+    const stage = this.record.pipeline?.stage;
+    const gate = stage === 'gate-a' ? 'A' as const : stage === 'gate-b' ? 'B' as const : undefined;
+    const acceptance = this.record.tasks.find(task => task.id === last?.rootTaskId)?.acceptance;
     return {
       id: this.id, title: this.record.title, ...(this.record.workspaceId ? { workspaceId: this.record.workspaceId } : {}),
-      updatedAt: this.record.updatedAt, status: this.record.turns.at(-1)?.status ?? 'completed',
+      updatedAt: this.record.updatedAt, status: gate ? 'waiting_user' : last?.status ?? 'idle',
+      ...(gate ? { gate } : {}), ...(acceptance ? { acceptance } : {}),
     };
   }
 

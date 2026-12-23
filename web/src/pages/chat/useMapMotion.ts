@@ -11,8 +11,8 @@ import type { Observatory } from './observatoryModel';
 const EASE_OUT = 'cubic-bezier(.16,1,.3,1)';
 const EASE_SETTLE = 'cubic-bezier(.22,1,.36,1)';
 const EASE_IO = 'cubic-bezier(.65,0,.35,1)';
-const E1 = '0 1px 2px rgba(41,53,83,.07),0 10px 22px -12px rgba(41,53,83,.30)';
-const E2 = 'inset 0 1px 0 rgba(255,255,255,.95),0 2px 4px rgba(41,53,83,.08),0 18px 34px -14px rgba(41,53,83,.36)';
+const E1 = '0 1px 2px rgba(72,58,30,.07),0 10px 22px -12px rgba(72,58,30,.30)';
+const E2 = 'inset 0 1px 0 rgba(255,255,255,.95),0 2px 4px rgba(72,58,30,.08),0 18px 34px -14px rgba(72,58,30,.36)';
 
 function card(scope: HTMLElement | null, seat: string) {
   return [...scope?.querySelectorAll<HTMLElement>('.obs-world .obs-node[data-seat]') ?? []].find(element => element.dataset.seat === seat) ?? null;

@@ -148,7 +148,7 @@ export default function SettingsPanel({ onDirtyChange }: SettingsPanelProps = {}
   function resolveStaleDraft(restore: boolean) {
     dispatch({ type: restore ? 'restoreDraft' : 'dropDraft' });
     if (restore) setAdvancedEdit(null);
-    setNotice(restore ? '草稿已恢复，尚未保存。' : '已放弃草稿，表单为当前配置。');
+    setNotice(restore ? '草稿放进来了，还没有存。' : '草稿不要了，下面是现在的设置。');
     runtimeHeading.current?.focus();
   }
 

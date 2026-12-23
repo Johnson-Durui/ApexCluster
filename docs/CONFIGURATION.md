@@ -17,9 +17,9 @@ Copy `.env.example` to `.env` or export the variables in the process environment
 
 Optional feature override variables are also documented as empty entries in `.env.example`:
 - Scene routing: `CLAUDEDESIGN_MODEL`, `CLAUDEDESIGN_BASE_URL`, `CLAUDE_SCIENCE_MODEL`, `CLAUDE_SCIENCE_BASE_URL`
-- Fabel orchestrator: `FABEL_ORCHESTRATOR_MODEL`, `FABEL_ORCHESTRATOR_EFFORT`
+- Team plan: `FABEL_ORCHESTRATOR_MODEL`, `FABEL_ORCHESTRATOR_EFFORT`
 - One-click bots: `GROKBOT_PORT`, `GROKBOT_UPSTREAM_URL`, `GROKBOT_MODEL`, `MUSE_PORT`, `MUSE_UPSTREAM_URL`, `MUSE_MODEL`
-- Small-model guard: `SMALL_MODEL_GUARD_ENABLED`, `SMALL_MODEL_GUARD_MODEL`
+- Small model for the first message (off by default): `SMALL_MODEL_GUARD_ENABLED`, `SMALL_MODEL_GUARD_MODEL`
 - Multimodal image/video (optional): `FFMPEG_PATH`, `SEEDANCE_MCP_TOKEN`, `FLOW_BRIDGE_API_KEY`
 
 `.env` is local and must never be committed. API mode loads it at startup. Secret values are not returned by the capabilities API; the UI sees only the variable name and whether it is present.
@@ -71,11 +71,12 @@ You do not need all five providers configured to run multi-agent tasks. Startup 
 ### Discovery: `GET /api/chat-capabilities`
 
 - `teamConfiguration` returns the active `driverMode` (`"api"` or `"cli"`), `supported`, `defaultRoster`, and the full `options[]` catalog (`id`, `label`, `provider`, `family`, `authLabel`, `defaultEffort`, `efforts`, `available`, `reason`, `model`, `contextWindow`). Unavailable models remain visible with their exact `reason` and are never silently substituted.
+- `teamConfiguration.defaultRoster` is the team that works on this computer. In API mode without a `rosterFile`, a seat whose model cannot be used here gets the usable model closest to it in price, and `defaultRoster.changes[]` (`{ seatId, from, to }`) names every replacement before the first message is sent. One verified provider is therefore enough to start. A roster file that you set yourself is used exactly as it is written.
 - `apiConfiguration.presets[]` preserves `available` (full end-to-end pipeline readiness) and adds `scope` (`"full"` or `"architecture_only"`) plus `architectureAvailable`. When you only have one API provider family (such as OpenAI with `single-provider`), the UI allows selecting that preset when `architectureAvailable` is `true` and displays a clear Gate-A scope notice (`仅架构阶段 · 至关卡 A`).
 
 ### Creation: `POST /api/chats` (`team` payload)
 
-Pass an optional `team` object when creating a normal chat (`team` and `pipeline` are mutually exclusive; sending both returns `400`). Omitting `team` preserves the default roster behavior.
+Pass an optional `team` object when creating a normal chat (`team` and `pipeline` are mutually exclusive; sending both returns `400`). Omitting `team` uses the default team.
 
 ```json
 {
@@ -103,12 +104,28 @@ Pass an optional `team` object when creating a normal chat (`team` and `pipeline
   - `"reviewer"` (weight `3`): independent read-only snapshot review, test execution, and acceptance (`acceptance`, `exec`).
   - In local CLI mode, the Lead cannot be listed as its own collaborator and each CLI role can appear at most once.
 - `allowLeadWrite` (default `false`): grants the Lead main-workspace write, integration, and `exec` authority (recommended for single-model execution or direct lead coding).
-- `requireAcceptanceReview` (optional): defaults to `true` when `delegation !== "none"` and at least one `"reviewer"` member is selected, otherwise `false`. Setting `true` without a `"reviewer"` or under `delegation: "none"` fails closed with HTTP `400`.
+- `requireAcceptanceReview` (optional): defaults to `true` when `delegation !== "none"` and at least one `"reviewer"` member is selected, otherwise `false`. Setting `true` without a `"reviewer"` or under `delegation: "none"` fails closed with HTTP `400`. It makes the workbench ask the Lead to hand larger work to a reviewer before it ends the turn. It does not decide how the result is marked: see [How a turn ends](#how-a-turn-ends).
 - **Fail-closed & frozen per chat**: Unknown IDs or unsupported efforts return `400`; any unavailable Lead or member returns `503` with the exact reason (zero silent downgrade). Valid teams are synthesized and frozen onto the chat record (`apiRoster` in API mode, `cliRoster` in CLI mode, plus `team: FrozenChatTeam`). During execution, a frozen custom team binds `agent_submit` (and CLI `grok_submit` when authorized) strictly to its frozen authorized members and fails closed with HTTP `503` if a frozen member goes offline mid-session — never silently dropping it (by contrast, default non-pipeline chats automatically prune offline seats/pools from `agent_submit`, `worker_submit`, and `fanout_submit`). `delegationWeight`, `can.delegateSeats`, and `WorkspaceGateway` boundaries are enforced in code throughout.
 
-## Auto scene routing, Fabel orchestration, bots, small-model guard, and built-in skills
+### Choosing again: `POST /api/chats/:id/setup`
 
-All five feature pillars are stored cleanly in the extension/service settings file (`GET /api/chat-settings` / `PUT /api/chat-settings`, persisted under `<dataRoot>/config/chat-services.json`) and configurable directly in Command Deck Settings (`#env-routing`, `#env-bots`, `#env-skills`). None of these features require or invoke local Claude CLI authentication.
+A chat starts with its first accepted message. If that message was refused, for example because a key is missing, send the same body as for `POST /api/chats` to `/api/chats/:id/setup` to choose project, team and pipeline again. After an accepted message the answer is `409`.
+
+### How a turn ends
+
+A finished turn says who checked its result. The value is decided from recorded checks, never from what a model claims, and stands as `acceptance` on the root task of the turn and in `GET /api/chats`:
+
+| `acceptance.state` | In the page | Meaning |
+| --- | --- | --- |
+| `accepted` | Checked · name | Somebody other than the author checked the present state. If the project was changed, tests were run on it and passed. |
+| `reviewed` | Reviewed · name | Somebody else looked at it, but something is missing, such as a test run. `reason` says what. |
+| `unchecked` | Not checked | Nobody else checked the present state. `reason` says why. |
+
+A turn without a product, such as an answer to a question, has no `acceptance`.
+
+## Scene teams, team plans, bots, the small model, and built-in skills
+
+All five are stored in the extension/service settings file (`GET /api/chat-settings` / `PUT /api/chat-settings`, persisted under `<dataRoot>/config/chat-services.json`) and configurable directly in Command Deck Settings (`#env-routing`, `#env-bots`, `#env-skills`). None of these features require or invoke local Claude CLI authentication.
 
 ### 1. Auto scene routing (`sceneRouting`)
 
@@ -129,10 +146,11 @@ Automatically classifies prompts into **art/design** (`ppt`, `web`, `software`, 
 - Optional SSRF-checked URL overrides: `claudeDesignBaseUrl` (`CLAUDEDESIGN_BASE_URL`) and `claudeScienceBaseUrl` (`CLAUDE_SCIENCE_BASE_URL`) accept public `https://` or loopback `http://127.0.0.1|localhost|[::1]` without embedded credentials, query strings, or fragments.
 - Model env overrides: `CLAUDEDESIGN_MODEL` and `CLAUDE_SCIENCE_MODEL`.
 - Preview live routing without creating a chat via `POST /api/chat-route/preview` (`{ prompt, chatId?, hasAttachments?, explicitTeamOrBot? }`), or enable automatic routing on `POST /api/chats` / `POST /api/chats/:id/messages` with `autoSceneRoute: true` and optional `autoScenePrompt`.
+- The team of a scene is used when all of its models can be reached. Otherwise the default team does the work with the instructions of the scene, and `teamNote` in the preview and in `sceneProfile` says which models were missing.
 
-### 2. Fabel rapid workflow orchestration (`fabelOrchestrator`)
+### 2. Team plan before sending (`fabelOrchestrator`)
 
-Uses `claude-fable-5-2` (accepts `fabel` / `fable` aliases) at fast `low` effort by default to synthesize a structured multi-agent team, DAG workflow steps, and recommended skills before launching execution inside the existing `FrozenChatTeam` runtime:
+One model, by default `claude-fable-5-2` at `low` effort (`fabel` and `fable` are accepted as aliases), writes who does what in which steps and which skills help. You read the plan, and the team starts with it:
 
 ```json
 {
@@ -188,14 +206,19 @@ Manages hardened loopback-only bridge services for `grokbot` (default `127.0.0.1
 - Direct chat in any conversation: pass `directBot: "grokbot" | "muse"` (with optional `autoDeployIfStopped: true`) to `POST /api/chats/:id/messages`, or simply prefix the prompt with `@grokbot` / `@muse` in the Command Deck composer.
 - Security: custom `upstreamBaseUrl` values are SSRF-validated (public HTTPS or loopback HTTP only); ApexCluster never scrapes browser cookies.
 
-### 4. Small-model guard (`smallModelGuard`)
+### 4. Small model for the first message (`smallModelGuard`)
 
-Intercepts redundant questions and trivial chitchat before invoking heavy multi-agent workflows:
+Off by default: every message goes to the Lead. When it is on, two things change, and both cost extra calls of the small model:
+
+- The first message of a new chat, if it is short, is shown to the small model. A greeting or a question that needs one sentence is answered directly and no team starts. Attachments, a chosen team, and work such as code, design or research always go to the Lead.
+- A delegated subtask is compared with the subtasks of the same turn that are still running, and is not started a second time. Checks by a reviewer are exempt, and a finished subtask never stops a new one.
+
+Your own messages are never cancelled, also when you ask the same thing twice.
 
 ```json
 {
   "smallModelGuard": {
-    "enabled": true,
+    "enabled": false,
     "model": "gpt-6-luna",
     "dedupEnabled": true,
     "dedupThreshold": 0.82,
@@ -211,7 +234,8 @@ Intercepts redundant questions and trivial chitchat before invoking heavy multi-
 
 - Recommended small models in `config/models.registry.json`: `gpt-6-luna` (default), `claude-haiku-5-5`, `deepseek-flash`, `muse-ember-1.0`.
 - Env overrides: `SMALL_MODEL_GUARD_ENABLED`, `SMALL_MODEL_GUARD_MODEL`.
-- Per-message override: pass `bypassSmallModelGuard: true` (or click **忽略去重并发送** on a cancelled duplicate banner in the UI) to run the full multi-agent pipeline unconditionally. Subtask deduplication (`dedupCheckSubtasks`) automatically exempts independent verification tasks (`purpose === "execution_review"`).
+- `trivialFastPathEnabled` and `maxTrivialChars` belong to the first message. `dedupEnabled` and `dedupCheckSubtasks` must both be `true` for the comparison of subtasks, which `dedupThreshold` and `dedupWindowMs` adjust. Without a usable small model, rules decide instead (`heuristicFallback`).
+- Pass `bypassSmallModelGuard: true` with a message to send it to the Lead in any case.
 
 ### 5. Built-in open-source GitHub skills (`builtinSkills`)
 

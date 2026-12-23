@@ -43,7 +43,7 @@
 .pipe-rail[data-animate] .pnode .edge i{transition:transform 320ms var(--ease-out) 320ms}
 .pipe-read{display:grid;justify-items:end;gap:1px;padding-left:10px;border-left:1px solid var(--line);color:var(--ink-2);font-size:var(--fs-meta);white-space:nowrap}
 .pipe-read b{color:var(--ink);font-weight:600}
-.pipe-sweep{position:absolute;left:0;top:0;bottom:0;width:30%;background:linear-gradient(90deg,rgba(29,113,70,0),rgba(29,113,70,.12),rgba(29,113,70,0));opacity:0;pointer-events:none}
+.pipe-sweep{position:absolute;left:0;top:0;bottom:0;width:30%;background:linear-gradient(90deg,rgba(23,105,74,0),rgba(23,105,74,.12),rgba(23,105,74,0));opacity:0;pointer-events:none}
 /* compact band: one row, knob + label, the status word stays for screen readers */
 .pipe-rail.is-compact{grid-template-columns:minmax(0,1fr)}
 .pipe-rail.is-compact .pnode,.pipe-rail.is-compact .pnode-hit{grid-template-rows:none;grid-template-columns:auto auto minmax(0,1fr);align-items:center;column-gap:6px}

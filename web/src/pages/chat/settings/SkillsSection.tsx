@@ -11,7 +11,7 @@ export function SkillsSection({ settings, onChange, rowKeys }: {
   const update = (index: number, patch: Partial<SkillSetting>) => onChange(current => ({ ...current, skills: current.skills.map((item, itemIndex) => itemIndex === index ? { ...item, ...patch } : item) }));
   return <section className="panel settings-card" id="env-skills" aria-labelledby="env-skills-heading">
     <div className="settings-section-title">
-      <div><h2 id="env-skills-heading">Skill 来源与内置目录</h2><p>管理内置开源 Skill 目录（可按分类筛选与启停），以及自定义本机 Skill 根目录。</p></div>
+      <div><h2 id="env-skills-heading">技能</h2><p>技能是写给模型看的做事方法。可以用自带的，也可以加你自己的文件夹。</p></div>
       <button type="button" className="button compact" onClick={() => onChange(current => ({ ...current, skills: [...current.skills, { id: `skills_${current.skills.length + 1}`, root: 'C:\\path\\to\\skills', enabled: true }] }))}>添加来源</button>
     </div>
     {settings.skills.length ? <div className="settings-collection">{settings.skills.map((skill, index) => <div className="settings-item skill-setting" key={rowKeys?.[index] ?? `skill-${index}`}>

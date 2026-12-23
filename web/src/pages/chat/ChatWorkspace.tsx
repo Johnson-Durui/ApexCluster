@@ -8,8 +8,10 @@ import Splitter from '../../components/Splitter';
 import { SeatFocusProvider, useSeatFocus } from '../../components/seatFocus';
 import { TopBarActions } from '../../components/shell/ShellSlots';
 import { Icon } from '../../components/ui';
+import { useI18n } from '../../lib/i18n';
+import { dispatchSwitchSurface } from './surfaces/types';
 import type { MapVariant } from './workspaceContracts';
-import { autoCollapse, COLLAPSED_KEY, dockRoom, DOCK_MIN, gridTemplate, inspectorPlacement, readStoredFlag, readStoredNumber, splitterRange, syncDockCollapse, threadBounds, threadWidth, THREAD_KEY, writeStored, type DockCollapse, type InspectorPlacement } from './workspaceLayout';
+import { autoCollapse, COLLAPSED_KEY, dockRoom, DOCK_MIN, gridTemplate, inspectorPlacement, ONE_BELOW, readStoredFlag, readStoredNumber, splitterRange, syncDockCollapse, threadBounds, threadWidth, THREAD_KEY, writeStored, type DockCollapse, type InspectorPlacement } from './workspaceLayout';
 
 export interface MapContext { variant: MapVariant; dock?: ReactNode; dockOpen: boolean; onDockFit(fits: boolean, deckH: number): void; onToggleMax(): void; onCollapse(): void; onGateNode(): void }
 export interface ThreadContext { mapCollapsed: boolean; expandMap(): void; focusGate(): void; focusQuestion(): void }
@@ -58,6 +60,7 @@ function readInspectorWidth(): number {
 function WorkspaceGrid(props: ChatWorkspaceProps & { workRef: { current: HTMLElement | null } }) {
   const { workRef, inspectorOpen, onInspector, hasPipeline } = props;
   const seatFocus = useSeatFocus();
+  const { t } = useI18n();
   const [size, setSize] = useState({ w: 0, h: 0, insp: 340 });
   const [fraction, setFraction] = useState<number | null>(() => readStoredNumber(THREAD_KEY));
   const [userCollapsed, setUserCollapsed] = useState(() => readStoredFlag(COLLAPSED_KEY));
@@ -120,6 +123,9 @@ function WorkspaceGrid(props: ChatWorkspaceProps & { workRef: { current: HTMLEle
   const collapsed = userCollapsed || autoCollapse(size.w, wantsColumn ? size.insp : 0);
   const placement = inspectorPlacement({ maximised, collapsed, deckH, railH });
   const column = inspectorOpen && placement === 'column';
+  const single = size.w > 0 && size.w < ONE_BELOW;
+  /** On a phone the chat steps aside for the right side and for the details. */
+  const aside = single && (maximised || column);
   const bounds = threadBounds(size.w, column && !collapsed ? size.insp : 0);
   const threadPx = size.w ? threadWidth(size.w, fraction, column && !collapsed ? size.insp : 0) : 0;
   const range = splitterRange(size.w, threadPx, bounds);
@@ -143,9 +149,9 @@ function WorkspaceGrid(props: ChatWorkspaceProps & { workRef: { current: HTMLEle
     window.requestAnimationFrame(() => {
       if (focus) { focusLater(focus); return; }
       const previous = returnFocus.current;
-      (previous?.isConnected && !previous.closest('[inert]') ? previous : toggleButton.current)?.focus({ preventScroll: true });
+      (previous?.isConnected && !previous.closest('[inert]') ? previous : toggleButton.current ?? workRef.current?.querySelector<HTMLElement>('.surface-bar [aria-keyshortcuts="Alt+A"]'))?.focus({ preventScroll: true });
     });
-  }, []);
+  }, [workRef]);
   const maximise = useCallback(() => {
     returnFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     setUnreadBase(props.itemCount);
@@ -201,30 +207,33 @@ function WorkspaceGrid(props: ChatWorkspaceProps & { workRef: { current: HTMLEle
   const showMap = maximised || !collapsed;
   const unread = Math.max(0, props.itemCount - unreadBase);
   const { flags } = props;
-  const className = ['chat-page', 'chat-work', flags.welcome && 'is-welcome', flags.sending && 'is-sending', flags.working && 'is-working', maximised && 'is-max', collapsed && !maximised && 'is-collapsed', column && 'has-column'].filter(Boolean).join(' ');
-  const style = { gridTemplateColumns: gridTemplate({ maximised, collapsed, inspectorColumn: column }), '--thread-w': `${threadPx}px`, ...(props.speak ? { '--speak': props.speak } : {}) } as CSSProperties;
+  const className = ['chat-page', 'chat-work', flags.welcome && 'is-welcome', flags.sending && 'is-sending', flags.working && 'is-working', maximised && 'is-max', collapsed && !maximised && 'is-collapsed', column && 'has-column', single && 'is-single', aside && 'is-aside'].filter(Boolean).join(' ');
+  const style = { gridTemplateColumns: gridTemplate({ maximised, collapsed, inspectorColumn: column, single }), '--thread-w': `${threadPx}px`, ...(props.speak ? { '--speak': props.speak } : {}) } as CSSProperties;
 
-  return <section ref={workRef} className={className} aria-label="聊天工作台" style={style} data-active={flags.active ? '' : undefined} data-paused={flags.paused ? '' : undefined} data-placement={inspectorOpen ? placement : undefined}>
+  return <section ref={workRef} className={className} aria-label={t('聊天', 'Chat')} style={style} data-active={flags.active ? '' : undefined} data-paused={flags.paused ? '' : undefined} data-placement={inspectorOpen ? placement : undefined}>
     <TopBarActions>
       {props.connection}
-      <button ref={toggleButton} type="button" className="btn ghost" aria-pressed={maximised} aria-keyshortcuts="Alt+A" title="把任务地图展开为完整的架构视图（Alt+A）" onClick={toggleMax}><Icon name="maximize" size={14} />架构视图</button>
-      {props.hasChat ? <button ref={inspectorButton} id="chat-inspector-toggle" type="button" className="btn ghost" aria-expanded={inspectorOpen} aria-controls="chat-inspector" onClick={() => onInspector(!inspectorOpen)}><Icon name="panel-right" size={14} />协作详情</button> : null}
+      {props.hasChat ? <button ref={inspectorButton} id="chat-inspector-toggle" type="button" className="btn ghost" aria-expanded={inspectorOpen} aria-controls="chat-inspector" onClick={() => onInspector(!inspectorOpen)}><Icon name="list" size={14} />{t('明细', 'Details')}</button> : null}
+      {collapsed && !maximised ? <button ref={toggleButton} type="button" className="btn ghost" onClick={() => { dispatchSwitchSurface('receipt'); expandMap(); }}><Icon name="file" size={14} />{t('收据', 'Receipt')}</button> : null}
+      {single && maximised ? <button type="button" className={`btn ${props.pendingGate || props.pendingQuestion ? 'gate outline' : 'ghost'}`} onClick={() => { if (props.pendingGate) focusGate(); else if (props.pendingQuestion) focusQuestion(); else restore(); }}>
+        <Icon name="message" size={14} />{props.pendingGate ? t('等你同意', 'Your OK') : props.pendingQuestion ? t('等你回答', 'Your answer') : t('聊天', 'Chat')}{unread ? <span className="unread mono">{unread}</span> : null}
+      </button> : null}
     </TopBarActions>
     <div className="thread-cell">
-      <div className="thread-holder" inert={maximised} style={maximised && threadPx ? { width: threadPx } : undefined}>
+      <div className="thread-holder" inert={maximised || aside} style={maximised && threadPx ? { width: threadPx } : undefined}>
         {props.thread({ mapCollapsed: collapsed && !maximised, expandMap, focusGate, focusQuestion })}
       </div>
-      {maximised ? <nav className="mini-rail" aria-label="聊天（已收起）">
-        <button type="button" className="mini-back" onClick={() => restore()}><Icon name="message" size={16} />返回聊天{unread ? <span className="unread mono">{unread}</span> : null}</button>
-        {props.pendingGate ? <button type="button" className="btn gate outline mini-flag" onClick={focusGate}>◆<span>关卡 {props.pendingGate}</span></button> : null}
-        {props.pendingQuestion ? <button type="button" className="btn gate outline mini-flag" onClick={focusQuestion}>◆<span>待回答</span></button> : null}
+      {maximised && !single ? <nav className="mini-rail" aria-label={t('聊天（已收起）', 'Chat (hidden)')}>
+        <button type="button" className="mini-back" onClick={() => restore()}><Icon name="message" size={16} />{t('返回聊天', 'Back to the chat')}{unread ? <span className="unread mono">{unread}</span> : null}</button>
+        {props.pendingGate ? <button type="button" className="btn gate outline mini-flag" onClick={focusGate}>◆<span>{t('等你同意', 'Your OK')}</span></button> : null}
+        {props.pendingQuestion ? <button type="button" className="btn gate outline mini-flag" onClick={focusQuestion}>◆<span>{t('等你回答', 'Your answer')}</span></button> : null}
       </nav> : null}
     </div>
     {showMap && !maximised ? <Splitter orientation="vertical" value={range.now} min={range.min} max={range.max} step={size.w ? (24 / size.w) * 100 : 1} scale={size.w / 100 || 1}
-      label="调整聊天与任务地图宽度" controls="chat-thread" valueText={`聊天宽度 ${Math.round(range.now)}%`} className="thread-splitter"
+      label={t('左右两边的宽度', 'Width of the two sides')} controls="chat-thread" valueText={t(`聊天占 ${Math.round(range.now)}%`, `The chat takes ${Math.round(range.now)}%`)} className="thread-splitter"
       onChange={onSplit} onReset={() => { setFraction(null); persistFraction(null); }}
       onDragState={state => { dragging.current = state; if (state) workRef.current?.setAttribute('data-dragging', ''); else { workRef.current?.removeAttribute('data-dragging'); persistFraction(fractionRef.current); } }} /> : null}
-    {showMap ? <div className="map-cell">{props.skeleton ? <div className="map-skeleton" aria-hidden="true" /> : props.map({
+    {showMap ? <div className="map-cell" inert={single && column}>{props.skeleton ? <div className="map-skeleton" aria-hidden="true" /> : props.map({
       variant: maximised ? 'full' : 'docked', dock, dockOpen: Boolean(dock), onDockFit: (_fits, height) => setDeckReport(current => current === height ? current : height),
       onToggleMax: toggleMax, onCollapse: collapseMap, onGateNode: focusGate,
     })}</div> : null}

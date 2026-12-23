@@ -36,11 +36,11 @@ export function CountUp({ value, format, animate }: { value: number; format(valu
 /** Per-seat model-minute bars. A seat with no known bucket shows `未知` and no bar (never a zero-width bar). */
 export function SeatBars({ seats, unknownTotal, animate, stale = false, error = '' }: { seats: SeatMinutes[] | null; unknownTotal: number; animate: boolean; stale?: boolean; error?: string }) {
   const max = Math.max(0, ...(seats ?? []).filter(seat => seat.known).map(seat => seat.minutes));
-  return <section className="hi-seats" aria-label="席位模型分钟" aria-busy={stale || undefined} data-stale={stale ? '' : undefined} data-animate={animate ? '' : undefined}>
-    <div className="hi-sec-head"><h3>席位模型分钟</h3><small>{unknownTotal > 0 ? `程序时间戳 · 未知 ${unknownTotal} 项不按 0 计` : '程序时间戳'}</small></div>
+  return <section className="hi-seats" aria-label="各模型用了多少分钟" aria-busy={stale || undefined} data-stale={stale ? '' : undefined} data-animate={animate ? '' : undefined}>
+    <div className="hi-sec-head"><h3>各模型用了多少分钟</h3><small>{unknownTotal > 0 ? `程序时间戳 · 未知 ${unknownTotal} 项不按 0 计` : '程序时间戳'}</small></div>
     {error ? <p className="hi-bars-note"><b>—</b>指标读取失败：{error}</p>
       : !seats ? <p className="hi-bars-note" role="status">正在读取运行指标…</p>
-        : !seats.length ? <p className="hi-bars-note">暂无席位用时记录</p>
+        : !seats.length ? <p className="hi-bars-note">还没有用时记录</p>
           : <div className="hi-bars">{seats.map(seat => <div className="hi-bar" data-seat={seat.role} key={seat.role}>
             <span className="hi-bar-name"><SeatDot seat={seat.role} />{seatName(seat.role)}</span>
             {seat.known

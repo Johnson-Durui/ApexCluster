@@ -97,6 +97,7 @@ input[type=search]::-webkit-search-cancel-button{cursor:pointer}
 .st.err{color:var(--err)}.st.err>i{font-weight:700}
 .st.stop{color:var(--stop)}.st.stop>i{font-size:8px}
 .st.idle{color:var(--muted)}.st.idle>i{color:var(--idle)}
+.st.reviewed{color:var(--ink-2)}.st.unchecked{color:var(--gate-ink)}.st.unchecked>i{color:inherit}
 .st.block{color:var(--err)}
 .st.demo{height:20px;padding:0 6px;border:1px dashed var(--mock-line);border-radius:var(--r1);background:var(--mock-bg);color:var(--mock-ink)}
 .tag{display:inline-flex;align-items:center;gap:4px;height:20px;padding:0 6px;border:1px solid var(--line-2);border-radius:var(--r1);background:var(--surface);color:var(--ink-2);font-size:var(--fs-meta);font-weight:500;line-height:1;white-space:nowrap}
@@ -115,7 +116,7 @@ input[type=search]::-webkit-search-cancel-button{cursor:pointer}
 .decision-card::after{content:"";position:absolute;left:1px;top:var(--chamfer);bottom:1px;width:3px;background:var(--gate);pointer-events:none}
 .decision-card.sm{--chamfer:var(--chamfer-sm)}
 
-/* ---------- glass: one material, two strengths ---------- */
+/* ---------- a sheet that lies above the page (the names are older than the look) ---------- */
 .glass{background:var(--glass-bg);-webkit-backdrop-filter:var(--glass-blur);backdrop-filter:var(--glass-blur);border:1px solid var(--glass-line);box-shadow:var(--glass-shadow)}
 .glass-strong{background:var(--glass-strong-bg);-webkit-backdrop-filter:var(--glass-strong-blur);backdrop-filter:var(--glass-strong-blur);border:1px solid var(--glass-line);box-shadow:var(--glass-shadow)}
 .glass-flat{background:var(--glass-strong-bg);border:1px solid var(--glass-line);box-shadow:var(--glass-shadow)}

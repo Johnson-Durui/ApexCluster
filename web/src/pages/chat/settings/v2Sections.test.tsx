@@ -14,7 +14,7 @@ import {
   updateSceneRouting,
   updateSmallModelGuard,
 } from './RoutingGuardSection';
-import { countSettingsChanges, resolveSettingsDraft, settingsHash } from './settingsDraft';
+import { countSettingsChanges, effectiveSmallModelGuard, resolveSettingsDraft, settingsHash } from './settingsDraft';
 
 const baseSettings = (): ChatSettings => ({
   version: 1,
@@ -155,16 +155,16 @@ describe('BotsDeploySection', () => {
     expect(html).toContain('GrokBot');
     expect(html).toContain('Muse');
     expect(html).toContain('运行中');
-    expect(html).toContain('未部署');
+    expect(html).toContain('没有启动');
     expect(html).toContain('XAI_API_KEY');
-    expect(html).toContain('密钥已就绪');
+    expect(html).toContain('密钥找到了');
     expect(html).toContain('META_MODEL_API_KEY');
-    expect(html).toContain('未检测到密钥');
+    expect(html).toContain('没有找到密钥');
     expect(html).toContain('grok-4.7');
     expect(html).toContain('muse-spark-1.3');
     expect(html).toContain('https://api.x.ai/v1');
     expect(html).toContain('https://api.meta.ai/v1');
-    expect(html).toContain('一键部署');
+    expect(html).toContain('启动');
     expect(html).toContain('停止');
     expect(html).toContain('发送测试');
   });
@@ -179,7 +179,7 @@ describe('BotsDeploySection', () => {
     const html = renderToStaticMarkup(
       <BotsDeploySection settings={baseSettings()} onChange={vi.fn()} initialBots={[unhealthyRunning, botSnapshots[1]!]} disableLiveFetch />,
     );
-    expect(html).toContain('运行中（异常）');
+    expect(html).toContain('在运行，但不正常');
     expect(html).toContain('health probe timed out');
     // The GrokBot stop button must NOT be disabled while running=true & healthy=false, whereas stopped Muse stop button IS disabled.
     const stopButtons = [...html.matchAll(/<button[^>]*class="button compact danger"[^>]*>停止<\/button>/g)].map(match => match[0]);
@@ -201,23 +201,26 @@ describe('BotsDeploySection', () => {
 });
 
 describe('RoutingGuardSection', () => {
-  it('renders Auto Scene Routing, Fabel Rapid Orchestrator, and Small-Model Guard controls', () => {
+  it('says in plain words who does the work, and that the small model is off until somebody wants it', () => {
     const html = renderToStaticMarkup(
       <RoutingGuardSection settings={baseSettings()} onChange={vi.fn()} />,
     );
     expect(html).toContain('id="env-routing"');
-    expect(html).toContain('自动场景路由');
+    expect(html).toContain('按任务类型选分工');
     expect(html).toContain('claudedesign');
     expect(html).toContain('astra6.2max');
     expect(html).toContain('claude-science');
-    expect(html).toContain('Fabel 快速编排器');
+    expect(html).toContain('分工计划');
     expect(html).toContain('claude-fable-5-2');
-    expect(html).toContain('小模型去重与直答守卫');
+    expect(html).toContain('小模型先看一眼');
+    expect(html).toContain('会多调用一次便宜的小模型');
     expect(html).toContain('gpt-6-luna');
     expect(html).toContain('claude-haiku-5-5');
-    expect(html).toContain('重复/相似问题自动取消');
-    expect(html).toContain('多 Agent 子任务重复派发自动去重');
-    expect(html).toContain('低价值/寒暄话题小模型直答快路径');
+    // No question is taken away any more, so there is nothing to switch.
+    expect(html).not.toMatch(/Fabel|守卫|自动取消/);
+    expect(html).toContain('你的消息不会被取消');
+    expect(html).toContain('同样的子任务还在做时，不再派第二份');
+    expect(effectiveSmallModelGuard({ ...baseSettings(), smallModelGuard: undefined }).enabled).toBe(false);
   });
 
   it('persists edits cleanly across sceneRouting, fabelOrchestrator, and smallModelGuard without clobbering siblings', () => {
@@ -270,10 +273,10 @@ describe('BuiltinSkillsBrowser & settingsDraft persistence', () => {
         disableLiveFetch
       />,
     );
-    expect(html).toContain('内置开源 Skill 目录（6 项）');
+    expect(html).toContain('自带的技能（6 项）');
     expect(html).toContain('设计视觉');
     expect(html).toContain('学术科研');
-    expect(html).toContain('工作流编排');
+    expect(html).toContain('分工');
     expect(html).toContain('工程调试');
     expect(html).toContain('来源研究');
     expect(html).toContain('文档交付');

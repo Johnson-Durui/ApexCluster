@@ -1,6 +1,6 @@
 // Chat page container (BUILD-SPEC-B §4 + ApexCluster v2.0 Multi-Surface Workbench):
 // routes the chat id to a session, wires data hooks, the thread, the 5-surface right workbench
-// (Observatory | Diff Review | Terminal | Live Preview | 6-Lab Arena), browser-native Folder/Worktree picker,
+// (Observatory | Diff Review | Terminal | Live Preview | Arena), browser-native Folder/Worktree picker,
 // cross-shell CustomEvents (`apex:switch-surface`, `apex:apply-layout`, `apex:open-folder-picker`, `apex:inject-prompt`),
 // and the inspector into ChatWorkspace.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -15,12 +15,14 @@ import ChatInspector from './ChatInspector';
 import ChatMap from './ChatMap';
 import ChatWorkspace from './ChatWorkspace';
 import { activeTask, isLiveOrigin, pendingUserTicket, visibleStreams } from './chatModel';
+import { useI18n } from '../../lib/i18n';
+import { acceptanceView } from './acceptance';
 import { parseChatHash } from './chatNavigation';
 import { ChatStatusSlots, IdChip } from './ChatStatusSlots';
-import { CollabPopover } from './composer/CollabPopover';
 import { Composer } from './composer/Composer';
 import { ProjectControl } from './composer/ProjectControl';
 import { SmartRouteControls, type SmartRouteTarget } from './composer/SmartRouteControls';
+import { WhoWorks } from './composer/WhoWorks';
 import FixedDemoProduct from './FixedDemoProduct';
 import { explain, useChatStream } from './hooks/useChatStream';
 import { MAX_ATTACHMENT_BATCH, useChatSend } from './hooks/useChatSend';
@@ -29,7 +31,7 @@ import { useGateDecision } from './hooks/useGateDecision';
 import { useTicketAnswer } from './hooks/useTicketAnswer';
 import { useWorkspaceGrants } from './hooks/useWorkspaceGrants';
 import { buildObservatory } from './observatoryModel';
-import { GateCard, PipelineComposerControls, PipelineRail } from './PipelineStatus';
+import { GateCard, PipelineRail } from './PipelineStatus';
 import { ArenaMemoryPane } from './surfaces/ArenaMemoryPane';
 import { DiffReviewPane } from './surfaces/DiffReviewPane';
 import { FolderPickerModal } from './surfaces/FolderPickerModal';
@@ -83,6 +85,7 @@ export default function ChatPage() {
 }
 
 function ChatSession({ route, handoff }: { route: Route; handoff: { current: string } }) {
+  const { locale, t } = useI18n();
   const stream = useChatStream({ chatId: route.chatId, fresh: route.fresh }, handoff);
   const { state, dispatch, loading, loadError } = stream;
   const errorSink = useRef<(message: string) => void>(() => undefined);
@@ -90,6 +93,8 @@ function ChatSession({ route, handoff }: { route: Route; handoff: { current: str
   const startDemo = useRef<() => Promise<void>>(async () => undefined);
   const fresh = route.fresh;
   const chat = fresh ? null : state.chat?.id === route.chatId ? state.chat : null;
+  // Without an accepted message a chat is still a draft: the composer offers project, team and pipeline as for a new one.
+  const started = chat?.turns.length ? chat : null;
   const defaultPreset =
     grants.globalCapabilities?.apiConfiguration?.presets.find(item => item.available)?.id ??
     grants.globalCapabilities?.apiConfiguration?.presets.find(item => item.architectureAvailable)?.id;
@@ -211,7 +216,7 @@ function ChatSession({ route, handoff }: { route: Route; handoff: { current: str
       } else if (detail.mode === 'route') {
         sendRef.current.setSmartTarget('auto');
       }
-      setInjectedSource(detail.source ?? (detail.mode === 'fabel' ? 'Fabel Dispatch' : 'Workbench'));
+      setInjectedSource(detail.source ?? (detail.mode === 'fabel' ? t('分工计划', 'Team plan') : t('工作台', 'Workbench')));
       window.requestAnimationFrame(() => composeInput.current?.focus());
     };
 
@@ -225,7 +230,7 @@ function ChatSession({ route, handoff }: { route: Route; handoff: { current: str
       window.removeEventListener('apex:open-folder-picker', onOpenFolderPicker);
       window.removeEventListener('apex:inject-prompt', onInjectPrompt);
     };
-  }, [selectSurface, applyPreset]);
+  }, [selectSurface, applyPreset, t]);
 
   // Clear injected source banner once composer is cleared / sent
   useEffect(() => {
@@ -252,7 +257,7 @@ function ChatSession({ route, handoff }: { route: Route; handoff: { current: str
   const streams = visibleStreams(state);
   const welcome = !loading && !loadError && !state.messages.length && !streams.length;
   const pendingGate = chat?.pipeline?.stage === 'gate-a' ? 'A' : chat?.pipeline?.stage === 'gate-b' ? 'B' : null;
-  const effectiveWorkspaceId = chat?.workspaceId ?? (grants.selected || undefined);
+  const effectiveWorkspaceId = started?.workspaceId ?? (grants.selected || undefined);
   const bound = grants.workspaces.find(item => item.id === effectiveWorkspaceId);
   // Written by the program when a run ends (publishRunReceipt); a model can not publish a file of this name.
   const runReceipt = chat?.artifacts.findLast(item => item.name === 'RECEIPT.json' && item.provenance === 'workspace');
@@ -285,6 +290,7 @@ function ChatSession({ route, handoff }: { route: Route; handoff: { current: str
     lastRoot.current = model.rootStatus;
     if (!chat || !live || before === model.rootStatus || model.rootStatus !== 'completed' || !before) return;
     const files = model.counts.artifacts;
+    const end = acceptanceView(chat.tasks.find(task => task.id === chat.turns.at(-1)?.rootTaskId)?.acceptance, locale);
     document.querySelectorAll<HTMLElement>('.chat-delivery .deliv-card').forEach((card, index) => {
       if (index < 12)
         animateOnce(
@@ -298,13 +304,11 @@ function ChatSession({ route, handoff }: { route: Route; handoff: { current: str
     });
     toast({
       id: `chat-done-${chat.id}`,
-      title: '已完成',
-      body: files
-        ? `${files} 个交付文件${chat.artifacts.every(item => item.projectExport?.status === 'saved') ? '已保存到项目' : ''}`
-        : undefined,
+      title: end?.label ?? t('已完成', 'Completed'),
+      body: [end?.reason, files ? `${files} 个交付文件${chat.artifacts.every(item => item.projectExport?.status === 'saved') ? '已保存到项目' : ''}` : ''].filter(Boolean).join(' · ') || undefined,
       actions: files ? [{ label: '查看交付物', primary: true, onClick: () => openInspectorTo('files') }] : undefined,
     });
-  }, [model.rootStatus, live, chat, model.counts.artifacts]);
+  }, [model.rootStatus, live, chat, model.counts.artifacts, locale, t]);
 
   async function stop() {
     if (!chat || stopping) return;
@@ -350,7 +354,7 @@ function ChatSession({ route, handoff }: { route: Route; handoff: { current: str
       <i aria-hidden="true">●</i>此计算机
     </span>
   ) : null;
-  const previewPipeline = !chat && send.mode === 'pipeline';
+  const previewPipeline = !started && send.mode === 'pipeline';
   const previewRail = previewPipeline && welcome;
   const mapRail = (onGateNode: () => void) =>
     chat?.pipeline ? (
@@ -471,7 +475,7 @@ function ChatSession({ route, handoff }: { route: Route; handoff: { current: str
                 input={send.input}
                 onInput={send.setInput}
                 onSubmit={() => void send.send()}
-                fresh={!chat}
+                fresh={!started}
                 fixedDemo={fixedDemo}
                 scripted={scripted}
                 demoInput={demoInput}
@@ -499,27 +503,12 @@ function ChatSession({ route, handoff }: { route: Route; handoff: { current: str
                   invalid: !send.teamValidation.valid,
                   reason: send.teamValidation.error,
                 }}
-                runMode={
-                  !chat && !demoInput && !loadError && !loading ? (
-                    <PipelineComposerControls
-                      configuration={grants.globalCapabilities?.apiConfiguration}
-                      mode={send.mode}
-                      preset={send.preset}
-                      auto={send.auto}
-                      disabled={send.sending || grants.busy}
-                      workspaceGranted={Boolean(grants.selected)}
-                      onMode={send.setMode}
-                      onPreset={send.setPreset}
-                      onAuto={send.setAuto}
-                    />
-                  ) : null
-                }
-                smartControls={
+                notes={
                   !fixedDemo && !demoInput && !loadError && !loading ? (
                     <SmartRouteControls
                       target={send.smartTarget}
-                      onTarget={send.setSmartTarget}
                       input={send.input}
+                      opensChat={!started && send.mode === 'normal' && send.teamDraft.mode !== 'custom'}
                       chatId={chat?.id}
                       workspaceId={grants.selected || undefined}
                       hasAttachments={send.pending.length > 0}
@@ -532,7 +521,7 @@ function ChatSession({ route, handoff }: { route: Route; handoff: { current: str
                 }
                 project={
                   <ProjectControl
-                    chat={chat}
+                    chat={started}
                     unavailable={!fresh && !chat ? (loadError ? 'failed' : 'loading') : false}
                     workspaces={grants.workspaces}
                     selected={grants.selected}
@@ -545,14 +534,23 @@ function ChatSession({ route, handoff }: { route: Route; handoff: { current: str
                     onRevoke={id => void grants.revoke(id)}
                   />
                 }
-                collab={
-                  <CollabPopover
+                who={
+                  <WhoWorks
+                    fresh={!started}
+                    fixedDemo={fixedDemo}
+                    chat={started}
                     capabilities={capabilities}
                     model={model}
-                    demo={fixedDemo}
-                    chat={chat}
-                    runMode={send.mode}
+                    target={send.smartTarget}
+                    onTarget={send.setSmartTarget}
+                    mode={send.mode}
+                    onMode={send.setMode}
                     preset={send.preset}
+                    onPreset={send.setPreset}
+                    auto={send.auto}
+                    onAuto={send.setAuto}
+                    configuration={grants.globalCapabilities?.apiConfiguration}
+                    workspaceGranted={Boolean(grants.selected)}
                     teamConfiguration={grants.globalCapabilities?.teamConfiguration}
                     teamDraft={send.teamDraft}
                     onTeamDraft={send.setTeamDraft}

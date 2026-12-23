@@ -1,4 +1,4 @@
-// 视频生成服务 (#env-video): selectable video engine (builtin-ffmpeg / minimax / seedance / flow),
+// 视频 (#env-video): selectable video engine (builtin-ffmpeg / minimax / seedance / flow),
 // live runtime probe via GET /api/media/video/status, and one-click MiniMax-H3 start/stop controls.
 import { useCallback, useEffect, useState } from 'react';
 import {
@@ -31,22 +31,22 @@ const VIDEO_PROVIDERS: ReadonlyArray<{
   {
     id: 'builtin-ffmpeg',
     title: '内置 FFmpeg 合成',
-    subtitle: '零外部服务依赖；支持分镜图片 Ken Burns / 动效转场合成或纯提示词动态卡片 MP4。',
+    subtitle: '不需要别的服务：把图片或文字做成会动的 MP4。',
   },
   {
     id: 'minimax',
     title: '本地 MiniMax-H3',
-    subtitle: '本机 ComfyUI (127.0.0.1:8188) 高质量文生/首尾帧视频生成，支持一键启停与同步音频。',
+    subtitle: '用这台电脑上的 ComfyUI，从文字或首尾两张图生成视频，可以带声音。',
   },
   {
     id: 'seedance',
     title: '本地 Seedance',
-    subtitle: '支持 Streamable HTTP MCP（含 JianyingHubMCP）、本地回环 REST 网关或本地 CLI。',
+    subtitle: '用 MCP 服务（包括 JianyingHubMCP）、本机上的服务或命令行工具。',
   },
   {
     id: 'flow',
     title: '本地 Flow',
-    subtitle: '支持本地回环视频网关（免付费确认）或本地 CLI，也可选远程 HTTPS 接口。',
+    subtitle: '用本机上的服务或命令行工具，也可以用远程服务。',
   },
 ];
 
@@ -60,7 +60,7 @@ const MOTION_EFFECTS: ReadonlyArray<{ value: BuiltinVideoMotionEffect; label: st
 const SEEDANCE_TRANSPORTS: ReadonlyArray<{ value: SeedanceTransport; label: string }> = [
   { value: 'mcp-http', label: 'Streamable HTTP MCP (mcp-http)' },
   { value: 'local-http', label: '本地 HTTP REST 网关 (local-http)' },
-  { value: 'local-cli', label: '本地命令行工具 (local-cli)' },
+  { value: 'local-cli', label: '本机上的命令行工具' },
 ];
 
 const SEEDANCE_KINDS: ReadonlyArray<{ value: SeedanceJianyingKind; label: string }> = [
@@ -70,7 +70,7 @@ const SEEDANCE_KINDS: ReadonlyArray<{ value: SeedanceJianyingKind; label: string
 
 const FLOW_TRANSPORTS: ReadonlyArray<{ value: FlowTransport; label: string }> = [
   { value: 'local-http', label: 'HTTP REST 接口 (local-http)' },
-  { value: 'local-cli', label: '本地命令行工具 (local-cli)' },
+  { value: 'local-cli', label: '本机上的命令行工具' },
 ];
 
 export function defaultVideoMedia(): VideoMediaConfig {
@@ -323,8 +323,8 @@ export function VideoSettingsSection({
   return <section className="panel settings-card video-media-settings" id="env-video" aria-labelledby="env-video-heading">
     <div className="settings-section-title">
       <div>
-        <h2 id="env-video-heading">视频生成服务</h2>
-        <p>启用 `video_generate` 工具并在内置 FFmpeg、本地 MiniMax-H3、Seedance 与 Flow 之间选择默认引擎。单引擎失败不会静默切换到其他引擎。</p>
+        <h2 id="env-video-heading">视频</h2>
+        <p>让模型能生成视频，并选平时用哪一个。它失败了会直接说，不会悄悄换成别的。</p>
       </div>
       <div className="video-section-actions">
         <label className="settings-switch">
@@ -363,7 +363,7 @@ export function VideoSettingsSection({
     </div>
 
     <fieldset className="video-provider-grid">
-      <legend>默认视频引擎</legend>
+      <legend>平时用哪一个</legend>
       {VIDEO_PROVIDERS.map(item => {
         const selected = cfg.provider === item.id;
         const badge = providerStatusBadge(liveStatus?.providers?.[item.id]);
@@ -521,7 +521,7 @@ export function VideoSettingsSection({
         <div className="video-panel-head">
           <div>
             <h3>本地 MiniMax-H3 (ComfyUI) 配置</h3>
-            <p className="settings-help">直连本机回环 ComfyUI 节点图（24fps，宽高对齐 32 的倍数，帧数对齐 17k+5），不经过系统代理。</p>
+            <p className="settings-help">直接连这台电脑上的 ComfyUI，不经过系统代理。每秒 24 帧，宽和高是 32 的倍数。</p>
           </div>
           <div className="video-minimax-actions">
             <button
@@ -572,7 +572,7 @@ export function VideoSettingsSection({
             />
           </label>
           <label className="settings-field span-2">
-            ComfyUI 回环地址 (endpoint)
+            ComfyUI 的地址
             <input
               className="mono"
               value={cfg.minimax.endpoint}
@@ -845,7 +845,7 @@ export function VideoSettingsSection({
         <div className="video-panel-head">
           <div>
             <h3>本地 Flow 配置</h3>
-            <p className="settings-help">支持本地回环 HTTP 视频网关（免付费确认）、本地 CLI，或需显式授权的远程 HTTPS 视频接口。</p>
+            <p className="settings-help">用本机上的服务或命令行工具，不产生费用；远程服务要先勾选同意。</p>
           </div>
           {flowStatus ? <Tag tone={flowStatus.ready ? 'ok' : 'wait'}>{flowStatus.detail}</Tag> : null}
         </div>
@@ -919,7 +919,7 @@ export function VideoSettingsSection({
               />
             </label>
             <label className="settings-field">
-              API Key 环境变量名（本地回环可选）
+              API Key 环境变量名（本机上的服务可以不填）
               <input
                 className="mono"
                 value={cfg.flow.apiKeyEnv}
@@ -953,8 +953,8 @@ export function VideoSettingsSection({
                 onChange={event => update({ flow: { allowPaidCalls: event.target.checked } })}
               />
               <span>
-                <b>允许调用非回环 HTTPS 计费接口 (allowPaidCalls)</b>
-                <small>本机回环地址（127.0.0.1 / localhost）无需勾选；填写远程 HTTPS 地址时必须勾选确认。</small>
+                <b>允许调用远程的收费服务</b>
+                <small>本机地址（127.0.0.1 或 localhost）不用勾选；远程地址必须勾选。</small>
               </span>
             </label>
           ) : null}

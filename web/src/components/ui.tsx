@@ -51,36 +51,12 @@ export function Icon({ name, size = 16, className = '' }: { name: IconName; size
   return <svg className={`icon ${className}`.trim()} width={size} height={size} viewBox="0 0 24 24" aria-hidden="true" focusable="false">{ICONS[name]}</svg>;
 }
 
-/** ApexCluster mark: vibrant multi-color braided stream A (3C Macaron Pop) with floating cluster beads. */
+/** The mark: a receipt with a tick on it (web/demo/public/receipt.svg has the same lines). */
 export function BrandMark({ size = 30 }: { size?: number }) {
-  const uid = useId().replace(/:/g, '');
-  const archId = `bm-a-${uid}`;
-  const waveId = `bm-w-${uid}`;
-  const maskId = `bm-m-${uid}`;
-  return <svg className="brand-mark" width={size} height={size} viewBox="5 6 54 54" aria-hidden="true" focusable="false">
-    <defs>
-      <linearGradient id={archId} x1="20" y1="36" x2="44" y2="36" gradientUnits="userSpaceOnUse">
-        <stop offset="0%" stopColor="#ff5e92" />
-        <stop offset="50%" stopColor="#a364ff" />
-        <stop offset="100%" stopColor="#4d8dff" />
-      </linearGradient>
-      <linearGradient id={waveId} x1="12" y1="38" x2="52" y2="34" gradientUnits="userSpaceOnUse">
-        <stop offset="0%" stopColor="#ff7847" />
-        <stop offset="100%" stopColor="#ffc83d" />
-      </linearGradient>
-      <mask id={maskId} maskUnits="userSpaceOnUse" x="0" y="0" width="64" height="64">
-        <rect x="0" y="0" width="64" height="64" fill="#ffffff" />
-        <path d="M13.5 34.2 C21.0 34.2 24.4 43.2 32.2 43.2 C39.4 43.2 42.6 32.8 50.6 32.8" fill="none" stroke="#000000" strokeWidth="9.6" strokeLinecap="round" />
-      </mask>
-    </defs>
-    <g fill="none" strokeLinecap="round" strokeLinejoin="round" mask={`url(#${maskId})`}>
-      <path d="M12.5 46.8 C16.8 46.8 19.2 43.4 21.8 37.6" stroke="#24d4b0" strokeWidth="6.2" />
-      <path d="M41.8 36.0 L43.6 40.4 C45.4 44.8 47.6 46.8 51.2 46.8" stroke="#42b8ff" strokeWidth="6.2" />
-      <path d="M21.8 37.6 L27.6 23.4 C30.0 17.6 34.4 17.6 36.8 23.4 L41.8 36.0" stroke={`url(#${archId})`} strokeWidth="6.2" />
-    </g>
-    <path className="bm-flow" d="M13.5 34.2 C21.0 34.2 24.4 43.2 32.2 43.2 C39.4 43.2 42.6 32.8 50.6 32.8" fill="none" stroke={`url(#${waveId})`} strokeWidth="5.6" strokeLinecap="round" strokeLinejoin="round" />
-    <circle className="bm-dot-2" cx="11.2" cy="26.2" r="2.8" fill="#ffc83d" />
-    <circle className="bm-dot" cx="53.6" cy="25.2" r="3.2" fill="#24d4b0" />
+  return <svg className="brand-mark" width={size} height={size} viewBox="0 0 32 32" aria-hidden="true" focusable="false" strokeLinecap="round" strokeLinejoin="round">
+    <path fill="#fcf9f1" stroke="#2a2823" strokeWidth="2" d="M7 3l3 2 3-2 3 2 3-2 3 2 3-2v26l-3-2-3 2-3-2-3 2-3-2-3 2z" />
+    <path stroke="#2a2823" strokeWidth="2" d="M11.5 11h9M11.5 16h9" />
+    <path fill="none" stroke="#17694a" strokeWidth="2.6" d="M12 21.5l2.7 2.5 5-5.5" />
   </svg>;
 }
 
