@@ -17,7 +17,7 @@ function names(model: Observatory, ids: string[]) {
 
 export function SeatPanel({ model, seat }: SeatPanelProps) {
   const role = model.roles.find(item => item.id === seat) ?? model.roles.find(item => item.id === model.rootRole) ?? model.roles[0];
-  if (!role) return <section className="seat-panel" aria-label="席位"><p className="seat-panel-empty">当前没有可查看的席位记录。</p></section>;
+  if (!role) return <section className="seat-panel" aria-label="模型"><p className="seat-panel-empty">还没有记录。</p></section>;
   const root = role.id === model.rootRole;
   const userGate = model.pipeline.gateMode === 'user';
   const kind = root && userGate ? 'hold-user' : roleKind(role);
@@ -29,11 +29,11 @@ export function SeatPanel({ model, seat }: SeatPanelProps) {
   const rotation = usage.rotation ? ROTATION_LABELS[usage.rotation] ?? '已交接' : undefined;
   const done = role.tasks.filter(task => task.status === 'completed').length;
   const ink = { '--ink-s': seatInk(role.id), '--node-color': seatInk(role.id) } as CSSProperties;
-  return <section className="seat-panel" aria-label={'席位 · ' + role.label} style={ink}>
+  return <section className="seat-panel" aria-label={'模型 · ' + role.label} style={ink}>
     <div className="seat-panel-head">
       <i className="seat-panel-dot" aria-hidden="true" />
       <h3>{role.label}</h3>
-      {root ? <span className="tag">主控</span> : null}
+      {root ? <span className="tag">主负责</span> : null}
       <Chip kind={kind}>{word}</Chip>
     </div>
     <p className="seat-panel-role">{role.description}</p>
@@ -42,7 +42,7 @@ export function SeatPanel({ model, seat }: SeatPanelProps) {
       <dd><span className="seat-panel-effort"><EffortMeter effort={role.effort} large /><b>{effortLabel(role.effort)}</b>
         <span className="seat-panel-source" data-kind={role.effort?.source ?? 'unknown'}>{effortSource(role.effort)}</span></span></dd>
       <dt>调用模型</dt>
-      <dd>{role.model ? <><code>{role.model}</code> <span className="seat-panel-source" data-kind={role.modelSource}>{role.modelSource === 'recorded' ? '调用记录' : '席位配置'}</span></>
+      <dd>{role.model ? <><code>{role.model}</code> <span className="seat-panel-source" data-kind={role.modelSource}>{role.modelSource === 'recorded' ? '调用记录' : '设置里写的'}</span></>
         : <span className="seat-panel-muted">未报告</span>}</dd>
       <dt>上下文</dt>
       <dd>

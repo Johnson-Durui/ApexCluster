@@ -84,7 +84,7 @@ it('keeps the command and offers a new terminal when the old one has ended', asy
   answers['POST /api/terminals'] = { terminal: { ...terminal, id: 't2', label: 'Shell 2' } };
   await show(<TerminalPane workspaceId="w1" />);
   expect(button('再开一个')).toBeUndefined();
-  const line = await type('终端命令输入', 'npm test');
+  const line = await type('命令', 'npm test');
   await press('运行');
   expect(host.textContent).toContain('这个终端已经结束，不能再输入。');
   expect(line.value).toBe('npm test');
@@ -107,7 +107,7 @@ it('shows why the list of changes or a new worktree may not be what git shows el
   answers['GET /api/workspaces/w1/worktrees'] = { supported: true, worktrees: [worktree] };
   answers['POST /api/workspaces/w1/worktrees'] = { worktree, notices: [old] };
   await show(<FolderPickerModal workspaces={[{ id: 'w1', path: 'C:/w', name: 'w', version: 1, active: true, grantedAt: '' }]} selectedWorkspaceId="w1" initialTab="worktrees" onGranted={() => {}} onSelectWorkspace={() => {}} onClose={() => {}} />);
-  await type('新 Worktree 名称', 'try');
+  await type('副本的名字', 'try');
   await act(async () => document.querySelector<HTMLFormElement>('.fp-wt-form')!.requestSubmit());
   await settle();
   expect(document.querySelector('.fp-wt-form')).toBeTruthy();

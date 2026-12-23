@@ -1,9 +1,8 @@
-// Interactive Git Diff Reviewer, Workspace File Explorer & Line-Range Review-Notes Loop.
-// Supports Unified & Split diff views, clickable line-range annotations (DiffCommentCard),
-// "Send Notes to Chat", and "Dispatch Cross-Lab Critique" directly into the Composer.
+// What changed: the files, the lines, and notes on them that go back to a model.
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Icon } from '../../../components/ui';
-import { useI18n } from '../../../lib/i18n';
+import { useI18n, type Locale } from '../../../lib/i18n';
+import { VENDORS } from '../../../lib/vendors';
 import * as v2Api from '../../../lib/v2-api';
 import {
   dispatchInjectPrompt,
@@ -43,44 +42,31 @@ export function buildSplitRows(lines: v2Api.GitDiffLine[]): SplitRow[] {
   return rows;
 }
 
-/** Formats review notes into crisp Markdown as an instant fallback if backend dispatch is unavailable. */
-export function formatReviewNotesMarkdown(
-  notes: DiffReviewNote[],
-  mode: 'active' | 'critique',
-  targetLab?: string,
-): string {
-  const header =
-    mode === 'critique'
-      ? `### Cross-Lab Code Critique Request${targetLab ? ` (${targetLab})` : ''}\nPlease review the following annotated code ranges independently, identify bugs, edge cases, architectural risks, and suggest concrete improvements:\n`
-      : `### Inline Code Review Notes (${notes.length})\nPlease address the following line-range review notes:\n`;
+const TAG_WORDS = (tag: DiffReviewNote['tag'], locale: Locale) => { const found = NOTE_TAGS.find(item => item.id === tag); return found ? (locale === 'en' ? found.en : found.zh) : ''; };
 
-  const body = notes
-    .map((note, idx) => {
-      const range = note.startLine === note.endLine ? `L${note.startLine}` : `L${note.startLine}-L${note.endLine}`;
-      const tagPart = note.tag ? ` [${note.tag.toUpperCase()}]` : '';
-      const snippet = note.codeSnippet ? `\n\`\`\`\n${note.codeSnippet}\n\`\`\`` : '';
-      return `${idx + 1}. **\`${note.file}\` (${range})**${tagPart}: ${note.comment}${snippet}`;
-    })
-    .join('\n\n');
-
-  return `${header}\n${body}`;
+/** The notes as a message to the model: 'active' asks the one that is working to change the code, 'critique' asks for a second look by another vendor. */
+export function formatReviewNotesMarkdown(notes: DiffReviewNote[], mode: 'active' | 'critique', vendor?: string, locale: Locale = 'zh'): string {
+  const header = locale === 'en'
+    ? mode === 'critique'
+      ? `Have ${vendor ? `a model from ${vendor}` : 'a model from another vendor'} look at the places below on its own: mistakes, missed cases, risks, and how to fix each one. The model that wrote this code stays out of it.`
+      : `Please change the code according to ${notes.length === 1 ? 'this note' : `these ${notes.length} notes`}, then run the tests.`
+    : mode === 'critique'
+      ? `请让${vendor ? ` ${vendor} 的模型` : '另一家的模型'}单独看一遍下面这几处：有没有错误、漏掉的情况和风险，每一处怎么改。写这段代码的模型不参加。`
+      : `请按下面 ${notes.length} 条批注改代码，改完跑一遍测试。`;
+  const body = notes.map((note, index) => {
+    const lines = note.startLine === note.endLine ? `L${note.startLine}` : `L${note.startLine}-L${note.endLine}`;
+    const tag = TAG_WORDS(note.tag, locale);
+    return `${index + 1}. \`${note.file}\` (${lines})${tag ? ` [${tag}]` : ''}: ${note.comment}${note.codeSnippet ? `\n\`\`\`\n${note.codeSnippet}\n\`\`\`` : ''}`;
+  });
+  return `${header}\n\n${body.join('\n\n')}`;
 }
 
 const NOTE_TAGS: ReadonlyArray<{ id: NonNullable<DiffReviewNote['tag']>; zh: string; en: string }> = [
-  { id: 'bug', zh: '缺陷', en: 'Bug' },
-  { id: 'refactor', zh: '重构', en: 'Refactor' },
+  { id: 'bug', zh: '错误', en: 'Bug' },
+  { id: 'refactor', zh: '写法', en: 'Structure' },
   { id: 'security', zh: '安全', en: 'Security' },
-  { id: 'perf', zh: '性能', en: 'Perf' },
-  { id: 'style', zh: '风格', en: 'Style' },
-];
-
-const CRITIQUE_LABS = [
-  { id: '', zh: '自动跨 Lab', en: 'Auto Cross-Lab' },
-  { id: 'claude', zh: 'Anthropic · Claude', en: 'Anthropic · Claude' },
-  { id: 'astra', zh: 'OpenAI · Astra', en: 'OpenAI · Astra' },
-  { id: 'grok', zh: 'xAI · Grok', en: 'xAI · Grok' },
-  { id: 'deepseek', zh: 'DeepSeek', en: 'DeepSeek' },
-  { id: 'carbon', zh: 'Google · Gemini', en: 'Google · Gemini' },
+  { id: 'perf', zh: '速度', en: 'Speed' },
+  { id: 'style', zh: '样式', en: 'Style' },
 ];
 
 function splitPathParts(filePath: string): { name: string; dir: string } {
@@ -116,7 +102,7 @@ export function DiffReviewPane({
   onStatsChange,
   disableLiveFetch = false,
 }: DiffReviewPaneProps) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const [railMode, setRailMode] = useState<'changes' | 'files'>('changes');
   const [diffMode, setDiffMode] = useState<'unified' | 'split'>('unified');
   const [filter, setFilter] = useState('');
@@ -138,8 +124,7 @@ export function DiffReviewPane({
   const [draftComment, setDraftComment] = useState('');
   const [draftTag, setDraftTag] = useState<DiffReviewNote['tag']>(undefined);
   const [notes, setNotes] = useState<DiffReviewNote[]>([]);
-  const [targetLab, setTargetLab] = useState('');
-  const [dispatching, setDispatching] = useState(false);
+  const [vendor, setVendor] = useState('');
   const [dispatchNotice, setDispatchNotice] = useState('');
 
   // Restore saved notes per workspace
@@ -196,7 +181,7 @@ export function DiffReviewPane({
         });
       } catch (err) {
         if (!signal?.aborted) {
-          setError(err instanceof Error ? err.message : t('加载 Git 差异失败', 'Failed to load git diff'));
+          setError(err instanceof Error ? err.message : t('改动读不出来', 'The changes could not be read'));
         }
       } finally {
         if (!signal?.aborted) setLoading(false);
@@ -221,7 +206,7 @@ export function DiffReviewPane({
         setDirEntries(res.entries ?? []);
       } catch (err) {
         if (!signal?.aborted) {
-          setError(err instanceof Error ? err.message : t('加载目录失败', 'Failed to list files'));
+          setError(err instanceof Error ? err.message : t('文件夹读不出来', 'The folder could not be read'));
         }
       }
     },
@@ -244,7 +229,7 @@ export function DiffReviewPane({
       const res = await v2Api.readWorkspaceFile(workspaceId, filePath);
       setFileContent(res);
     } catch (err) {
-      setError(err instanceof Error ? err.message : t('读取文件失败', 'Failed to read file'));
+      setError(err instanceof Error ? err.message : t('文件读不出来', 'The file could not be read'));
     }
   }
 
@@ -311,50 +296,11 @@ export function DiffReviewPane({
     setNotes(prev => prev.filter(item => item.id !== id));
   }
 
-  async function dispatchNotes(mode: 'active' | 'critique') {
-    if (!notes.length || dispatching) return;
-    setDispatching(true);
-    setDispatchNotice('');
-    try {
-      let prompt = '';
-      if (workspaceId && !disableLiveFetch) {
-        try {
-          const res = await v2Api.dispatchReviewNotes(workspaceId, {
-            notes: notes.map(n => ({
-              file: n.file,
-              startLine: n.startLine,
-              endLine: n.endLine,
-              comment: n.tag ? `[${n.tag.toUpperCase()}] ${n.comment}` : n.comment,
-              codeSnippet: n.codeSnippet,
-            })),
-            targetLab: mode === 'critique' && targetLab ? targetLab : undefined,
-            mode,
-          });
-          prompt = res.prompt;
-        } catch {
-          prompt = formatReviewNotesMarkdown(notes, mode, targetLab || undefined);
-        }
-      } else {
-        prompt = formatReviewNotesMarkdown(notes, mode, targetLab || undefined);
-      }
-
-      dispatchInjectPrompt({
-        text: prompt,
-        mode: mode === 'critique' ? 'route' : 'chat',
-        source:
-          mode === 'critique'
-            ? t(`跨 Lab 评审 (${notes.length} 条批注)`, `Cross-Lab Critique (${notes.length} notes)`)
-            : t(`代码审查批注 (${notes.length} 条)`, `Diff Review Notes (${notes.length})`),
-      });
-      setDispatchNotice(
-        mode === 'critique'
-          ? t('已将跨 Lab 评审请求注入输入框', 'Cross-Lab critique injected into Composer')
-          : t('已将批注注入聊天输入框', 'Review notes injected into Composer'),
-      );
-      window.setTimeout(() => setDispatchNotice(''), 2600);
-    } finally {
-      setDispatching(false);
-    }
+  function sendNotes(mode: 'active' | 'critique') {
+    if (!notes.length) return;
+    dispatchInjectPrompt({ text: formatReviewNotesMarkdown(notes, mode, vendor || undefined, locale), mode: mode === 'critique' ? 'route' : 'chat', source: t(`${notes.length} 条批注`, `${notes.length} notes`) });
+    setDispatchNotice(t('写进输入框了，看一眼再发。', 'It is in the message box. Read it, then send.'));
+    window.setTimeout(() => setDispatchNotice(''), 4000);
   }
 
   if (!workspaceId) {
@@ -362,16 +308,16 @@ export function DiffReviewPane({
       <div className="diff-pane">
         <div className="sf-empty">
           <Icon name="review" size={28} />
-          <h3>{t('尚未绑定项目工作区', 'No Workspace Bound')}</h3>
+          <h3>{t('先选一个项目文件夹', 'Choose a project folder first')}</h3>
           <p>
             {t(
-              '绑定本地 Git 仓库或项目目录后，即可在此实时查看代码差异、浏览文件、框选行号写批注，并一键发起跨 Lab 代码评审。',
-              'Bind a local Git repository or workspace folder to inspect diffs, browse files, attach line-range review notes, and dispatch Cross-Lab critiques.',
+              '选好以后，这里列出改动过的文件。点行号写批注，再交给模型去改。',
+              'Then the changed files are listed here. Click a line number to write a note and hand it to the model.',
             )}
           </p>
           <button type="button" className="sf-pill-btn is-primary" onClick={dispatchOpenFolderPicker}>
             <Icon name="folder" size={13} />
-            {t('绑定本机目录 / Worktree', 'Bind Local Folder / Worktree')}
+            {t('选文件夹', 'Choose a folder')}
           </button>
         </div>
       </div>
@@ -382,23 +328,23 @@ export function DiffReviewPane({
   const activeNotesForFile = notes.filter(n => n.file === selectedPath);
 
   return (
-    <div className="diff-pane" aria-label={t('代码审查工作台', 'Diff Review Workbench')}>
+    <div className="diff-pane" aria-label={t('改动', 'Changes')}>
       {/* Top toolbar */}
       <div className="sf-toolbar">
-        <div className="sf-seg" role="group" aria-label={t('浏览模式', 'Explorer mode')}>
+        <div className="sf-seg" role="group" aria-label={t('看哪些文件', 'Which files')}>
           <button
             type="button"
             aria-pressed={railMode === 'changes'}
             onClick={() => setRailMode('changes')}
           >
-            {t('变更', 'Changes')} ({status?.files.length ?? 0})
+            {t('改动', 'Changes')} ({status?.files.length ?? 0})
           </button>
           <button
             type="button"
             aria-pressed={railMode === 'files'}
             onClick={() => setRailMode('files')}
           >
-            {t('文件树', 'Files')}
+            {t('全部文件', 'All files')}
           </button>
         </div>
 
@@ -421,12 +367,12 @@ export function DiffReviewPane({
         <span className="sf-grow" />
 
         {railMode === 'changes' ? (
-          <div className="sf-seg" role="group" aria-label={t('差异显示方式', 'Diff layout')}>
+          <div className="sf-seg" role="group" aria-label={t('新旧怎么放', 'Layout')}>
             <button type="button" aria-pressed={diffMode === 'unified'} onClick={() => setDiffMode('unified')}>
-              {t('单栏 Unified', 'Unified')}
+              {t('上下', 'Stacked')}
             </button>
             <button type="button" aria-pressed={diffMode === 'split'} onClick={() => setDiffMode('split')}>
-              {t('双栏 Split', 'Split')}
+              {t('左右', 'Side by side')}
             </button>
           </div>
         ) : null}
@@ -436,7 +382,7 @@ export function DiffReviewPane({
           className="sf-pill-btn"
           onClick={() => void (railMode === 'changes' ? loadGit() : loadDir(browseDir))}
           disabled={loading}
-          title={t('刷新变更与文件', 'Refresh diff and files')}
+          title={t('重新读取文件', 'Read the files again')}
         >
           <Icon name="refresh" size={12} />
           {loading ? t('刷新中…', 'Refreshing…') : t('刷新', 'Refresh')}
@@ -452,7 +398,7 @@ export function DiffReviewPane({
 
       {/* Main split: file rail + diff/code viewer */}
       <div className="diff-workspace">
-        <aside className="diff-rail" aria-label={t('文件列表', 'Files list')}>
+        <aside className="diff-rail" aria-label={t('文件', 'Files')}>
           {railMode === 'changes' ? (
             <>
               <div className="diff-rail-filter">
@@ -460,16 +406,16 @@ export function DiffReviewPane({
                   type="search"
                   value={filter}
                   onChange={e => setFilter(e.target.value)}
-                  placeholder={t('筛选变更文件…', 'Filter changed files…')}
-                  aria-label={t('筛选变更文件', 'Filter changed files')}
+                  placeholder={t('找文件', 'Find a file')}
+                  aria-label={t('在改动过的文件里找', 'Find a changed file')}
                 />
               </div>
               <ul className="diff-file-list">
                 {filteredChangedFiles.length === 0 ? (
                   <li style={{ padding: '14px 10px', fontSize: 12, color: 'var(--ink-muted, var(--muted))' }}>
                     {status?.isGitRepo === false
-                      ? t('当前目录不是 Git 仓库，可切换至“文件树”浏览并写批注。', 'Not a Git repository. Switch to "Files" to inspect & annotate.')
-                      : t('工作区干净，暂无未提交改动。', 'Working tree is clean.')}
+                      ? t('这个文件夹没有用 git 管理，看不出改了什么。可以在“全部文件”里看代码、写批注。', 'This folder is not a git repository, so there are no changes to show. You can still read and annotate the code under "All files".')
+                      : t('没有改动。', 'No changes.')}
                   </li>
                 ) : (
                   filteredChangedFiles.map(file => {
@@ -547,10 +493,10 @@ export function DiffReviewPane({
         <div className="diff-viewer">
           <div className="diff-viewer-head">
             <span className="diff-viewer-path">
-              {selectedPath || t('选择左侧文件查看差异或源码', 'Select a file to inspect diff or source')}
+              {selectedPath || t('选一个文件', 'Choose a file')}
             </span>
             <span style={{ fontSize: 11.5, color: 'var(--ink-muted, var(--muted))' }}>
-              {t('点击行号批注 · Shift+点击多行框选', 'Click line to comment · Shift+click for range')}
+              {t('点行号写批注，按住 Shift 再点选多行', 'Click a line number to write a note, Shift+click for several lines')}
             </span>
           </div>
 
@@ -584,13 +530,13 @@ export function DiffReviewPane({
             ) : activeDiffFile ? (
               activeDiffFile.hunks.length === 0 ? (
                 <div className="sf-empty" style={{ height: 'auto', padding: 28 }}>
-                  <p>{t('此文件暂无文本 hunk（可能是二进制或新建空文件）。', 'No text hunks available for this file.')}</p>
+                  <p>{t('这个文件没有能显示的文字改动，可能是图片，也可能是空文件。', 'Nothing to show as text: probably a picture or an empty file.')}</p>
                   <button
                     type="button"
                     className="sf-pill-btn"
                     onClick={() => void openWorkspaceFile(activeDiffFile.path)}
                   >
-                    {t('直接读取文件内容', 'Read Raw File')}
+                    {t('打开文件', 'Open the file')}
                   </button>
                 </div>
               ) : (
@@ -723,8 +669,8 @@ export function DiffReviewPane({
               <div className="sf-empty" style={{ height: 'auto', padding: 36 }}>
                 <p>
                   {t(
-                    '在左侧选择任意变更文件或项目源码，点击行号即可添加精确的行级审查批注。',
-                    'Select any changed file or workspace source file on the left, then click any line number to attach a structured review note.',
+                    '选一个文件，点行号写批注。',
+                      'Choose a file and click a line number to write a note.',
                   )}
                 </p>
               </div>
@@ -732,7 +678,7 @@ export function DiffReviewPane({
 
             {/* Inline DiffCommentCard when a line range is selected */}
             {selection ? (
-              <div className="diff-comment-card" role="region" aria-label={t('添加行级代码批注', 'Add line-range review note')}>
+              <div className="diff-comment-card" role="region" aria-label={t('写批注', 'Write a note')}>
                 <div className="diff-comment-head">
                   <strong className="mono">
                     {selection.file} · L{selection.startLine}
@@ -755,8 +701,8 @@ export function DiffReviewPane({
                   value={draftComment}
                   onChange={e => setDraftComment(e.target.value)}
                   placeholder={t(
-                    '写下对这几行代码的修改意见或安全/性能关注点…',
-                    'Describe the fix, refactor, or review question for these lines…',
+                    '这几行要怎么改？',
+                          'What should change here?',
                   )}
                   onKeyDown={e => {
                     if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
@@ -776,7 +722,7 @@ export function DiffReviewPane({
                     onClick={saveInlineNote}
                   >
                     <Icon name="check" size={12} />
-                    {t('添加批注 (Ctrl+Enter)', 'Add Note (Ctrl+Enter)')}
+                    {t('记下（Ctrl+Enter）', 'Add (Ctrl+Enter)')}
                   </button>
                 </div>
               </div>
@@ -811,50 +757,17 @@ export function DiffReviewPane({
         </div>
       </div>
 
-      {/* Review notes dispatch tray */}
-      <div className="diff-notes-tray">
+      {/* The notes, and who gets them */}
+      {notes.length ? <div className="diff-notes-tray">
         <div className="diff-notes-head">
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-            <strong>{t(`审查批注队列 (${notes.length})`, `Review Notes (${notes.length})`)}</strong>
-            {dispatchNotice ? (
-              <span style={{ color: 'var(--git-add, var(--ok))', fontSize: 12 }}>{dispatchNotice}</span>
-            ) : null}
-          </div>
-
-          <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-            <select
-              className="surface-preset-select"
-              aria-label={t('跨 Lab 评审目标', 'Cross-Lab Critique Target')}
-              value={targetLab}
-              onChange={e => setTargetLab(e.target.value)}
-            >
-              {CRITIQUE_LABS.map(lab => (
-                <option key={lab.id} value={lab.id}>
-                  {t(lab.zh, lab.en)}
-                </option>
-              ))}
-            </select>
-
-            <button
-              type="button"
-              className="sf-pill-btn"
-              disabled={!notes.length || dispatching}
-              onClick={() => void dispatchNotes('active')}
-            >
-              <Icon name="message" size={12} />
-              {t('发送批注到对话', 'Send Notes to Chat')}
-            </button>
-
-            <button
-              type="button"
-              className="sf-pill-btn is-primary"
-              disabled={!notes.length || dispatching}
-              onClick={() => void dispatchNotes('critique')}
-            >
-              <Icon name="layers" size={12} />
-              {t('发起跨 Lab 深度评审', 'Dispatch Cross-Lab Critique')}
-            </button>
-          </div>
+          <strong>{t(`${notes.length} 条批注`, notes.length === 1 ? '1 note' : `${notes.length} notes`)}</strong>
+          <span className="sf-grow" role="status">{dispatchNotice}</span>
+          <button type="button" className="sf-pill-btn is-primary" onClick={() => sendNotes('active')}>{t('照着改', 'Make these changes')}</button>
+          <button type="button" className="sf-pill-btn" onClick={() => sendNotes('critique')}>{t('请另一家看看', 'Ask another vendor')}</button>
+          <select className="surface-preset-select" aria-label={t('请哪一家看', 'Which vendor')} value={vendor} onChange={event => setVendor(event.target.value)}>
+            <option value="">{t('哪一家都行', 'Any vendor')}</option>
+            {Object.values(VENDORS).map(name => <option key={name} value={name}>{name}</option>)}
+          </select>
         </div>
 
         {notes.length > 0 ? (
@@ -869,7 +782,7 @@ export function DiffReviewPane({
                   type="button"
                   className="term-tab-close"
                   onClick={() => removeNote(note.id)}
-                  aria-label={t('删除此批注', 'Remove note')}
+                  aria-label={t('删掉这条批注', 'Remove this note')}
                 >
                   ×
                 </button>
@@ -877,7 +790,7 @@ export function DiffReviewPane({
             ))}
           </div>
         ) : null}
-      </div>
+      </div> : null}
     </div>
   );
 }

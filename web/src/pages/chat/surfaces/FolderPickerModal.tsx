@@ -76,7 +76,7 @@ export function FolderPickerModal({
         setEntries((res.entries ?? []).filter(entry => entry.name !== '.git' && !entry.name.startsWith('.git')));
       } catch (err) {
         if (!signal?.aborted) {
-          setError(err instanceof Error ? err.message : t('浏览本机目录失败', 'Failed to browse local folders'));
+          setError(err instanceof Error ? err.message : t('文件夹打不开', 'The folder could not be opened'));
         }
       } finally {
         if (!signal?.aborted) setLoadingBrowse(false);
@@ -108,7 +108,7 @@ export function FolderPickerModal({
         setDetectedConfigs(cfgRes.detected ?? []);
       } catch (err) {
         if (!signal?.aborted) {
-          setError(err instanceof Error ? err.message : t('加载 Git Worktrees 失败', 'Failed to load Git worktrees'));
+          setError(err instanceof Error ? err.message : t('工作副本读不出来', 'The copies could not be read'));
         }
       } finally {
         if (!signal?.aborted) setLoadingWt(false);
@@ -137,7 +137,7 @@ export function FolderPickerModal({
       });
       onClose();
     } catch (err) {
-      setError(err instanceof Error ? err.message : t('授权目录失败', 'Failed to grant workspace path'));
+      setError(err instanceof Error ? err.message : t('这个文件夹没有选上', 'The folder could not be chosen'));
     } finally {
       setGranting(false);
     }
@@ -159,7 +159,7 @@ export function FolderPickerModal({
       setWtBranch('');
       setWtBaseRef('');
       const imported = res.setupImported?.length ? ` · ${t('已导入配置', 'Imported')}: ${res.setupImported.join(', ')}` : '';
-      setWtNotice(t(`已创建隔离 Worktree「${res.worktree.branch}」${imported}`, `Created isolated worktree "${res.worktree.branch}"${imported}`));
+      setWtNotice(t(`已经建好工作副本“${res.worktree.branch}”${imported}`, `Created isolated worktree "${res.worktree.branch}"${imported}`));
       setWtRemarks(res.notices ?? []);
       await loadWorktrees(wtWorkspaceId);
       if (res.worktree?.path) {
@@ -176,7 +176,7 @@ export function FolderPickerModal({
         }
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : t('创建 Git Worktree 失败', 'Failed to create Git worktree'));
+      setError(err instanceof Error ? err.message : t('工作副本没有建成', 'The copy could not be made'));
     } finally {
       setCreatingWt(false);
     }
@@ -189,7 +189,7 @@ export function FolderPickerModal({
       await v2Api.removeWorktree(wtWorkspaceId, wtId);
       await loadWorktrees(wtWorkspaceId);
     } catch (err) {
-      setError(err instanceof Error ? err.message : t('移除 Worktree 失败', 'Failed to remove worktree'));
+      setError(err instanceof Error ? err.message : t('工作副本没有删掉', 'The copy could not be removed'));
     }
   }
 
@@ -205,21 +205,21 @@ export function FolderPickerModal({
 
   return (
     <Modal
-      title={t('选择项目工作区与 Git Worktrees', 'Workspace & Git Worktrees')}
+      title={t('选一个项目文件夹', 'Choose a project folder')}
       size="lg"
       onClose={onClose}
     >
       <div className="fp-modal">
         {/* Top tab switcher */}
         <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-          <div className="sf-seg" role="tablist" aria-label={t('目录或 Worktree', 'Browse or Worktrees')}>
+          <div className="sf-seg" role="tablist" aria-label={t('文件夹还是工作副本', 'Folder or separate copy')}>
             <button
               type="button"
               role="tab"
               aria-selected={tab === 'browse'}
               onClick={() => setTab('browse')}
             >
-              <Icon name="folder" size={12} /> {t('浏览本机目录', 'Browse Local Folders')}
+              <Icon name="folder" size={12} /> {t('文件夹', 'Folder')}
             </button>
             <button
               type="button"
@@ -227,7 +227,7 @@ export function FolderPickerModal({
               aria-selected={tab === 'worktrees'}
               onClick={() => setTab('worktrees')}
             >
-              <Icon name="layers" size={12} /> {t('Git Worktrees', 'Git Worktrees')}
+              <Icon name="layers" size={12} /> {t('工作副本', 'Separate copies')}
             </button>
           </div>
 
@@ -241,7 +241,7 @@ export function FolderPickerModal({
               }}
             >
               <Icon name="monitor" size={12} />
-              {t('改用系统原生目录弹窗', 'Use Native OS Dialog')}
+              {t('用系统的窗口来选', 'Use the system dialog')}
             </button>
           ) : null}
         </div>
@@ -257,15 +257,11 @@ export function FolderPickerModal({
           <>
             {roots.length > 0 ? (
               <div className="fp-roots">
-                <span style={{ fontSize: 11.5, color: 'var(--ink-muted, var(--muted))' }}>
-                  {t('盘符 / 根目录：', 'Roots:')}
-                </span>
                 {roots.map(root => (
                   <button
                     key={root}
                     type="button"
                     className="sf-pill-btn"
-                    style={{ height: 23, fontSize: 11.5 }}
                     onClick={() => void browse(root)}
                   >
                     <span className="mono">{root}</span>
@@ -286,7 +282,7 @@ export function FolderPickerModal({
                 className="sf-pill-btn"
                 disabled={!parentDir || loadingBrowse}
                 onClick={() => parentDir && void browse(parentDir)}
-                title={t('返回上级目录', 'Go to parent folder')}
+                title={t('上一级', 'One level up')}
               >
                 ↑
               </button>
@@ -294,11 +290,11 @@ export function FolderPickerModal({
                 type="text"
                 value={pathInput}
                 onChange={e => setPathInput(e.target.value)}
-                placeholder={t('输入或粘贴本机目录绝对路径…', 'Enter absolute local directory path…')}
-                aria-label={t('当前目录路径', 'Current directory path')}
+                placeholder={t('也可以把路径粘贴到这里', 'Or paste a path here')}
+                aria-label={t('现在的文件夹', 'Current folder')}
               />
               <button type="submit" className="sf-pill-btn" disabled={loadingBrowse}>
-                {t('进入', 'Go')}
+                {t('打开', 'Open')}
               </button>
               <button
                 type="button"
@@ -307,18 +303,18 @@ export function FolderPickerModal({
                 onClick={() => void handleGrantPath(currentDir)}
               >
                 <Icon name="check" size={12} />
-                {granting ? t('授权中…', 'Granting…') : t('绑定当前目录', 'Bind This Folder')}
+                {granting ? t('正在选…', 'Choosing…') : t('就用这个文件夹', 'Use this folder')}
               </button>
             </form>
 
-            <ul className="fp-list" aria-label={t('子目录列表', 'Subdirectories')}>
+            <ul className="fp-list" aria-label={t('里面的文件夹', 'Folders inside')}>
               {loadingBrowse ? (
                 <li style={{ padding: 14, fontSize: 12.5, color: 'var(--ink-muted, var(--muted))' }}>
-                  {t('正在读取目录…', 'Reading folders…')}
+                  {t('正在读取…', 'Reading…')}
                 </li>
               ) : entries.length === 0 ? (
                 <li style={{ padding: 14, fontSize: 12.5, color: 'var(--ink-muted, var(--muted))' }}>
-                  {t('此目录下没有可浏览的子文件夹。可直接点击上方“绑定当前目录”。', 'No subdirectories here. Click "Bind This Folder" above to select this directory.')}
+                  {t('里面没有别的文件夹了。', 'No more folders inside.')}
                 </li>
               ) : (
                 entries.map(entry => (
@@ -342,11 +338,10 @@ export function FolderPickerModal({
                     <button
                       type="button"
                       className="sf-pill-btn"
-                      style={{ height: 23, fontSize: 11 }}
                       disabled={granting}
                       onClick={() => void handleGrantPath(entry.path)}
                     >
-                      {t('选择', 'Select')}
+                      {t('选它', 'Choose')}
                     </button>
                   </li>
                 ))
@@ -362,8 +357,8 @@ export function FolderPickerModal({
               <div className="sf-empty" style={{ height: 'auto', padding: 24 }}>
                 <p>
                   {t(
-                    '请先在“浏览本机目录”中绑定一个 Git 仓库，即可为其创建隔离并行开发的 Git Worktrees。',
-                    'Bind a Git repository under "Browse Local Folders" first to manage isolated Git Worktrees.',
+                    '先选一个用 git 管理的文件夹。之后可以为它建几份工作副本，几件事同时做也不会互相弄乱。',
+                    'Choose a folder with a git repository first. Then you can make separate copies of it, so that several tasks can run at once without mixing.',
                   )}
                 </p>
               </div>
@@ -371,7 +366,7 @@ export function FolderPickerModal({
               <>
                 <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
                   <label style={{ fontSize: 12, color: 'var(--ink-muted, var(--muted))' }}>
-                    {t('所属仓库：', 'Repository:')}
+                    {t('项目：', 'Project:')}
                   </label>
                   <select
                     value={wtWorkspaceId}
@@ -400,11 +395,11 @@ export function FolderPickerModal({
 
                 {loadingWt ? (
                   <p style={{ margin: 0, fontSize: 12.5, color: 'var(--ink-muted, var(--muted))' }}>
-                    {t('加载 Git Worktrees…', 'Loading Git worktrees…')}
+                    {t('正在读取…', 'Reading…')}
                   </p>
                 ) : wtInfo && !wtInfo.supported ? (
                   <p style={{ margin: 0, fontSize: 12.5, color: 'var(--ink-muted, var(--muted))' }}>
-                    {t('当前所选目录不是 Git 仓库，不支持 Worktree。', 'Selected workspace is not a Git repository.')}
+                    {t('这个文件夹没有用 git 管理，不能建工作副本。', 'This folder is not a git repository, so there are no copies of it.')}
                   </p>
                 ) : (
                   <>
@@ -419,22 +414,22 @@ export function FolderPickerModal({
                         type="text"
                         value={wtName}
                         onChange={e => setWtName(e.target.value)}
-                        placeholder={t('新 Worktree 名称 (如 feat-ui)', 'Worktree slug (e.g. feat-ui)')}
-                        aria-label={t('新 Worktree 名称', 'New worktree name')}
+                        placeholder={t('给副本起个名字，例如 feat-ui', 'Name of the copy, for example feat-ui')}
+                        aria-label={t('副本的名字', 'Name of the copy')}
                       />
                       <input
                         type="text"
                         value={wtBranch}
                         onChange={e => setWtBranch(e.target.value)}
-                        placeholder={t('分支名 (可选)', 'Branch (optional)')}
+                        placeholder={t('分支名，可不填', 'Branch, optional')}
                         aria-label={t('分支名', 'Branch name')}
                       />
                       <input
                         type="text"
                         value={wtBaseRef}
                         onChange={e => setWtBaseRef(e.target.value)}
-                        placeholder={t('基于 Ref (默认 HEAD)', 'Base ref (default HEAD)')}
-                        aria-label={t('基准分支', 'Base ref')}
+                        placeholder={t('从哪里分出来，默认是现在', 'Start from, default: now')}
+                        aria-label={t('从哪里分出来', 'Start from')}
                       />
                       <button
                         type="submit"
@@ -442,7 +437,7 @@ export function FolderPickerModal({
                         disabled={!wtName.trim() || creatingWt}
                       >
                         <Icon name="plus" size={12} />
-                        {creatingWt ? t('创建中…', 'Creating…') : t('新建 Worktree', 'New Worktree')}
+                        {creatingWt ? t('正在建…', 'Making it…') : t('建一份工作副本', 'Make a separate copy')}
                       </button>
                     </form>
 
@@ -476,7 +471,7 @@ export function FolderPickerModal({
                               className="sf-pill-btn"
                               onClick={() => void switchToWorktree(wt)}
                             >
-                              {t('切换工作区', 'Switch')}
+                              {t('换到这份', 'Switch to it')}
                             </button>
                             {!wt.isMain ? (
                               <button
@@ -485,7 +480,7 @@ export function FolderPickerModal({
                                 style={{ color: 'var(--git-del, var(--err))' }}
                                 onClick={() => void handleRemoveWorktree(wt.id)}
                               >
-                                {t('移除', 'Remove')}
+                                {t('删掉', 'Remove')}
                               </button>
                             ) : null}
                           </div>

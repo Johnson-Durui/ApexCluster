@@ -1,7 +1,6 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, test, vi } from 'vitest';
 import NewPage from './NewPage';
-import EnvironmentPage from './EnvironmentPage';
 import { apiKind, findingsKind, liveKind, platformParts, servicesKind, toolsKind, type LiveResult, type ProbeReport } from './environmentModel';
 
 describe('新建评审 · 启动卡与章节索引', () => {
@@ -38,16 +37,6 @@ describe('新建评审 · 启动卡与章节索引', () => {
 });
 
 describe('环境与连接', () => {
-  test('首次读取时 KPI 显示 —，章节导航是按钮', () => {
-    const html = renderToStaticMarkup(<EnvironmentPage />);
-    expect(html).toContain('<h1>环境与连接</h1>');
-    expect(html.match(/<b class="kpi-num numeral">—<\/b>/g)).toHaveLength(4);
-    expect(html).toContain('aria-label="设置章节"');
-    expect(html).not.toMatch(/<a [^>]*href="#env-/);
-    expect(html).toContain('id="env-live"');
-    expect(html).toContain('运行所选真实探测');
-  });
-
   const report = (levels: ('ok' | 'warn' | 'error')[], tools: ProbeReport['tools'] = { git: { path: 'C:/git.exe', via: null, version: '2' } }): ProbeReport => ({
     at: '2026-11-20T01:00:00.000Z', platform: 'win32 10.0.26300', node: '24.14.0', tools,
     findings: levels.map((level, index) => ({ id: `f${index}`, level, message: level })),

@@ -231,7 +231,7 @@ describe('settings draft and dirty state (BUILD-SPEC-B §6.4)', () => {
     expect(dirtyLabel(2)).toBe('2 项未保存更改');
   });
 
-  it('restores a draft made on the loaded settings, and asks first when the settings changed since (草稿基于较早读取的配置)', () => {
+  it('restores a draft made on the loaded settings, and asks first when the settings changed since', () => {
     const loaded = settings();
     const edited = { ...loaded, documentWorker: { ...loaded.documentWorker, url: 'http://127.0.0.1:19999' } };
     const storage = memory();
@@ -241,9 +241,7 @@ describe('settings draft and dirty state (BUILD-SPEC-B §6.4)', () => {
     const stale = resolveSettingsDraft(readSettingsDraft(storage), changedOnServer);
     expect(stale.kind).toBe('stale');
     const html = renderToStaticMarkup(<StaleDraftPrompt onRestore={() => undefined} onDiscard={() => undefined} />);
-    expect(html).toContain('草稿基于较早读取的配置');
-    expect(html).toContain('恢复草稿');
-    expect(html).toContain('放弃草稿');
+    for (const words of ['有一份没存的旧草稿', '用草稿', '不要草稿']) expect(html).toContain(words);
     clearSettingsDraft(storage);
     expect(readSettingsDraft(storage)).toBeNull();
   });
@@ -260,15 +258,16 @@ describe('settings draft and dirty state (BUILD-SPEC-B §6.4)', () => {
     expect(SETTINGS_DRAFT_KEY).toBe('dmw:settings:draft:v1');
   });
 
-  it('keeps 保存设置 in a save bar that names the unsaved count and the busy-runtime rule', () => {
+  it('shows the save bar only while there is something to save or to say, with the count and the rule about running tasks', () => {
+    expect(renderToStaticMarkup(<SettingsSaveBar dirty={0} saving={false} error="" notice="" onDiscard={() => undefined} onSave={() => undefined} />)).toBe('');
     const clean = renderToStaticMarkup(<SettingsSaveBar dirty={0} saving={false} error="" notice="配置已保存并重新加载运行状态。" onDiscard={() => undefined} onSave={() => undefined} />);
     expect(clean).toContain('没有未保存的更改');
-    expect(clean).toContain('>保存设置</button>');
+    expect(clean).toContain('>存</button>');
     expect(clean).toContain('role="status">配置已保存并重新加载运行状态。');
-    expect(clean).toContain('有执行中或等待中的任务时，运行层会拒绝保存。');
+    expect(clean).toContain('有任务在做的时候存不了。');
     const dirty = renderToStaticMarkup(<SettingsSaveBar dirty={3} saving error="当前不能保存：有任务在执行" notice="" onDiscard={() => undefined} onSave={() => undefined} />);
     expect(dirty).toContain('3 项未保存更改');
-    expect(dirty).toContain('保存并重载中…');
+    expect(dirty).toContain('正在存…');
     expect(dirty).toContain('role="alert">当前不能保存：有任务在执行');
   });
 

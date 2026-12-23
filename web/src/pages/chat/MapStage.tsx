@@ -212,13 +212,13 @@ export default function MapStage({ model, chat, variant, view, demo, animateChan
 
   const summary = pipelineSummary(model);
   const caption: ReactNode[] = view === 'topology'
-    ? dormant ? ['任务光纤', (welcome?.ready ?? 0) + ' 个席位就绪', '发送后分派']
-      : [(playback ? '记录回放 · ' : '') + '任务光纤', model.links.length + ' 条席位分派', <b key="you" data-you={summary.waiting > 0 || undefined}>{summary.waiting} 项等你</b>,
-        ...(topology.ids.length < model.roles.length ? ['显示 ' + topology.ids.length + ' / ' + model.roles.length + ' 席位'] : [])]
+    ? dormant ? [(welcome?.ready ?? 0) + ' 个模型可以用', '发送以后才分工']
+      : [...(playback ? ['记录回放'] : []), '分了 ' + model.links.length + ' 次工', <b key="you" data-you={summary.waiting > 0 || undefined}>{summary.waiting} 项等你</b>,
+        ...(topology.ids.length < model.roles.length ? ['显示 ' + topology.ids.length + ' / ' + model.roles.length + ' 个模型'] : [])]
     : view === 'pipeline' ? ['阶段轨迹', '预设 ' + (chat?.pipeline?.preset ?? '普通聊天'),
       ...(model.pipeline.cancelled ? ['已终止'] : activeStage ? ['当前 ' + pad(model.pipeline.stages.indexOf(activeStage) + 1) + ' / ' + pad(model.pipeline.stages.length)] : [])]
-    : ['模型调用', model.roles.filter(role => role.latestInvocation).length + ' 个席位有调用记录', model.rotationCount + ' 次交接',
-      ...(context.ids.length < model.roles.length ? ['显示 ' + context.ids.length + ' / ' + model.roles.length + ' 席位'] : [])];
+    : ['模型调用', model.roles.filter(role => role.latestInvocation).length + ' 个模型用过', model.rotationCount + ' 次交接',
+      ...(context.ids.length < model.roles.length ? ['显示 ' + context.ids.length + ' / ' + model.roles.length + ' 个模型'] : [])];
   // 阶段详情 of a stage the user picked: right of the caption, or in place of the 当前阶段 band on a tiny map (the stage keeps its rows).
   const detail = view === 'pipeline' && phase && stage?.id === phase ? <StageDetail model={model} stage={stage} onClose={() => setPhase(undefined)} /> : null;
   const controls = full && view !== 'pipeline' ? <div className="obs-controls">
@@ -241,8 +241,8 @@ export default function MapStage({ model, chat, variant, view, demo, animateChan
   </div> : view === 'context' ? <div className="obs-legend">
     <LegendKey kind="gauge">{long ? '弧长 = 已用 / 硬上限' : '已用 / 上限'}</LegendKey><span data-opt=""><LegendKey kind="unknown">{long ? '虚线 = 尚无调用报告' : '虚线 = 未知'}</LegendKey></span><LegendKey kind="out">{long ? '运行中的调用' : '运行中'}</LegendKey>
   </div> : <PipelineLegend />;
-  const empty = loading ? null : view === 'pipeline' && !model.pipeline.stages.length ? ['当前会话没有流水线', '新聊天启用「流水线」后，可在这里查看阶段和关卡。']
-    : view !== 'pipeline' && !model.roles.length ? ['尚无协作席位', '选中会话或连接模型席位后，可查看任务分派。'] : null;
+  const empty = loading ? null : view === 'pipeline' && !model.pipeline.stages.length ? ['这个聊天没有用流水线', '新聊天打开“流水线”以后，这里显示走到哪一步。']
+    : view !== 'pipeline' && !model.roles.length ? ['还没有人在做', '发出第一条消息以后，这里显示谁做什么。'] : null;
   const shownSeats = view === 'topology' ? topology.ids.length : context.ids.length;
   const picker = loading || !model.roles.length ? false : view === 'pipeline' ? full && model.pipeline.stages.length > 0 : full || shownSeats < model.roles.length;
   const rotationLabel = (id: string) => { const reason = roleById.get(id)?.latestInvocation?.rotationReason; return reason ? '⚠ ' + (ROTATION_LABELS[reason] ?? '已交接') : undefined; };
@@ -265,7 +265,7 @@ export default function MapStage({ model, chat, variant, view, demo, animateChan
           })}
           {context.ids.length ? <div className="obs-core-label" style={{ left: context.geometry.center[0] + 'px', top: context.geometry.center[1] + 'px' }}>
             <strong>上下文窗口</strong>
-            <small>{context.ids.filter(id => { const role = roleById.get(id); return role && contextUsage(role).fraction != null; }).length} / {context.ids.length} 席位已报告</small>
+            <small>{context.ids.filter(id => { const role = roleById.get(id); return role && contextUsage(role).fraction != null; }).length} / {context.ids.length} 个模型报过</small>
             {held && !tiny ? <Chip kind="hold-user">等待人工确认</Chip> : null}
           </div> : null}
         </> : null}
@@ -278,7 +278,7 @@ export default function MapStage({ model, chat, variant, view, demo, animateChan
     </div>
     {tiny && view === 'pipeline' && model.pipeline.stages.length ? <PipelineStrip model={model} /> : null}
     {tiny && !empty ? legend : null}
-    {picker ? <div className="obs-picker" role="group" aria-label={view === 'pipeline' ? '查看阶段' : '查看席位'}>
+    {picker ? <div className="obs-picker" role="group" aria-label={view === 'pipeline' ? '查看阶段' : '看哪个模型'}>
       {view === 'pipeline' ? model.pipeline.stages.map(item => <button type="button" className="btn-reset" key={item.id} aria-pressed={stage?.id === item.id} onClick={() => setPhase(item.id)}>
         <Glyph kind={stageKind(item, userGate, model.pipeline.cancelled)} /><span className="obs-picker-name">{item.label}</span><code>{item.code}</code></button>)
         : model.roles.map(role => {

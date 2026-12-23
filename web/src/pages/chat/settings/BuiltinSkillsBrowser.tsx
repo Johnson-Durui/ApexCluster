@@ -26,7 +26,7 @@ export const SKILL_CATEGORIES: readonly BuiltinSkillCategory[] = [
 export const SKILL_CATEGORY_LABELS: Record<BuiltinSkillCategory, string> = {
   design: '设计视觉',
   academic: '学术科研',
-  orchestration: '工作流编排',
+  orchestration: '分工',
   engineering: '工程调试',
   research: '来源研究',
   delivery: '文档交付',
@@ -35,7 +35,7 @@ export const SKILL_CATEGORY_LABELS: Record<BuiltinSkillCategory, string> = {
 export const SKILL_SCENE_LABELS: Record<BuiltinSkillScene, string> = {
   design: 'Claude Design',
   academic: '学术论文',
-  fabel: 'Fabel 编排',
+  fabel: '分工',
   general: '通用',
 };
 

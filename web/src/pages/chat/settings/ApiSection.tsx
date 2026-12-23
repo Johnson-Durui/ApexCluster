@@ -16,11 +16,11 @@ export function ApiConfigurationStatus({ configuration }: { configuration?: ApiC
       <div className="api-readiness-group"><h3>型号核对</h3>{configuration.modelChecks.length ? <ul>{configuration.modelChecks.map(item => <li key={`${item.provider}-${item.id}`} className={item.status === 'verified' ? 'is-ready' : 'is-blocked'} data-status={item.status}><span className="api-status-dot" aria-hidden="true" /><div><b>{item.id}</b><small>{item.provider} · {modelCheckLabels[item.status]}</small></div></li>)}</ul> : <p className="muted">未返回任何型号核对记录。</p>}</div>
     </div>
     <div className="api-preset-list"><h3>流水线预设</h3>{configuration.presets.length ? configuration.presets.map(preset => <article key={preset.id} className={`api-preset ${preset.available || preset.architectureAvailable ? 'is-ready' : 'is-blocked'}`}>
-      <header><div><b>{preset.id}</b><small>根席位：{preset.rootSeat}</small></div><span>{preset.available ? '可用' : preset.architectureAvailable ? '仅架构可用（至关卡 A）' : '不可用'}</span></header>
-      {!preset.available ? <p className="api-preset-reason" role="status">{preset.reason || '预设中至少一个席位当前不可用；请核对对应密钥和型号状态。'}</p> : null}
+      <header><div><b>{preset.id}</b><small>主负责：{preset.rootSeat}</small></div><span>{preset.available ? '可用' : preset.architectureAvailable ? '仅架构可用（至关卡 A）' : '不可用'}</span></header>
+      {!preset.available ? <p className="api-preset-reason" role="status">{preset.reason || '里面至少有一个模型现在用不了，请看一下它的密钥。'}</p> : null}
       <ul>{preset.seats.map((seat, index) => <li key={`${seat.role}-${seat.model ?? 'unbound'}-${index}`} data-seat={seat.role}>
         <div><b>{seat.role}{seat.role === preset.rootSeat ? <em>根</em> : null}</b><span>{seat.model ?? '未绑定型号'}{seat.effort ? ` · ${seat.effort}` : ''}</span></div>
-        <small>{seat.contextHard ? `换窗上限 ${seat.contextHard.toLocaleString()} tokens` : '未返回换窗上限'} · {seat.available ? '席位可用' : seat.reason || '席位不可用'}</small>
+        <small>{seat.contextHard ? `换窗上限 ${seat.contextHard.toLocaleString()} tokens` : '未返回换窗上限'} · {seat.available ? '可以用' : seat.reason || '现在用不了'}</small>
       </li>)}</ul>
     </article>) : <p className="muted">未配置流水线预设。</p>}</div>
   </section>;

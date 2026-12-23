@@ -49,21 +49,21 @@ export const DELEGATION_OPTIONS: ReadonlyArray<{
   short: string;
   description: string;
 }> = [
-  { value: 'proactive', label: '自主调度', short: '自主调度', description: '主 Agent 可按任务需要主动派发已授权协作者并行协作。' },
-  { value: 'explicit', label: '按需调度', short: '按需调度', description: '仅在你明确要求协作或点名模型时，主 Agent 才派发协作者。' },
-  { value: 'none', label: '禁止调度', short: '独立执行', description: '由主 Agent 独立完成任务，不会向其他协作者派发子任务。' },
+  { value: 'proactive', label: '自己分工', short: '自己分工', description: '主 Agent 可按任务需要主动派发已授权协作者并行协作。' },
+  { value: 'explicit', label: '要求时才分工', short: '要求时才分工', description: '仅在你明确要求协作或点名模型时，主 Agent 才派发协作者。' },
+  { value: 'none', label: '不分工', short: '不分工', description: '由主 Agent 独立完成任务，不会向其他协作者派发子任务。' },
 ];
 
 export const DELEGATION_LABEL: Record<DelegationMode, string> = {
-  proactive: '自主调度',
-  explicit: '按需调度',
-  none: '禁止调度',
+  proactive: '自己分工',
+  explicit: '要求时才分工',
+  none: '不分工',
 };
 
 export const DELEGATION_SHORT: Record<DelegationMode, string> = {
-  proactive: '自主调度',
-  explicit: '按需调度',
-  none: '独立执行',
+  proactive: '自己分工',
+  explicit: '要求时才分工',
+  none: '不分工',
 };
 
 export const MEMBER_ROLE_OPTIONS: ReadonlyArray<{ value: TeamMemberRole; label: string; summary: string }> = [
@@ -206,7 +206,7 @@ export interface TeamValidationResult {
 
 export function validateTeamDraft(draft: TeamDraft, config?: ChatTeamConfiguration | null): TeamValidationResult {
   if (draft.mode !== 'custom') return { valid: true, hasReviewer: false };
-  if (!config) return { valid: false, error: '尚未取得可选模型状态，请稍候或在「环境与连接」中重载检查。', hasReviewer: false };
+  if (!config) return { valid: false, error: '尚未取得可选模型状态，请稍等，或在“设置”里再检查一次。', hasReviewer: false };
   if (!config.supported) return { valid: false, error: '当前运行环境不支持自定义协作团队。', hasReviewer: false };
   const optionById = new Map(config.options.map(item => [item.id, item]));
   const leadOption = optionById.get(draft.leadModel);
@@ -215,7 +215,7 @@ export function validateTeamDraft(draft: TeamDraft, config?: ChatTeamConfigurati
     return { valid: false, error: anyAvailable ? '请选择一个可用的主 Agent。' : '当前没有可用的模型，无法启动自定义协作团队。', hasReviewer: false };
   }
   if (!leadOption.available) {
-    return { valid: false, error: `主 Agent「${leadOption.label}」当前不可用：${leadOption.reason ?? '请先在环境与连接中核对'}`, leadOption, hasReviewer: false };
+    return { valid: false, error: `主负责的“${leadOption.label}”现在用不了：${leadOption.reason ?? '请先在“设置”里看一下'}`, leadOption, hasReviewer: false };
   }
 
   const members: ChatTeamMemberInput[] = [];
@@ -226,10 +226,10 @@ export function validateTeamDraft(draft: TeamDraft, config?: ChatTeamConfigurati
     seen.add(member.model);
     const opt = optionById.get(member.model);
     if (!opt) {
-      return { valid: false, error: `所选协作者「${member.model}」不在当前可用清单中。`, leadOption, hasReviewer };
+      return { valid: false, error: `所选一起做的“${member.model}」不在当前可用清单中。`, leadOption, hasReviewer };
     }
     if (!opt.available) {
-      return { valid: false, error: `协作者「${opt.label}」当前不可用：${opt.reason ?? '请先在环境与连接中核对'}`, leadOption, hasReviewer };
+      return { valid: false, error: `一起做的“${opt.label}”现在用不了：${opt.reason ?? '请先在“设置”里看一下'}`, leadOption, hasReviewer };
     }
     const effort = member.effort && (!opt.efforts.length || opt.efforts.includes(member.effort)) ? member.effort : opt.defaultEffort;
     if (member.role === 'reviewer') hasReviewer = true;

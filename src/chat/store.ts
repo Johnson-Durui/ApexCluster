@@ -3,6 +3,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { appendLine, completeLines, cutBrokenTail, notice, writeFileAtomicSync as atomic } from '../core/files.js';
 import { pendingPipelineGate, type PipelineGateId } from '../pipeline/state.js';
+import { formatSharedMemoryContext } from './memory.js';
 import type { AgentTask, ChatEvent, ChatMessage, ChatRecord } from './types.js';
 
 interface EventSegment { file: string; first: number; last: number; count: number; bytes: number }
@@ -96,6 +97,8 @@ export class ChatStore {
   private readonly stateCache = new Map<string, { chat: ChatRecord; revision: number; hash: string }>();
   private readonly messageSeq = new Map<string, number>();
   constructor(root: string, private readonly options: ChatStoreOptions = {}) { this.root = path.resolve(root); mkdirSync(this.root, { recursive: true }); }
+  /** What the user wrote down for every model, in general and for this project. */
+  notes(workspaceId?: string): string | undefined { return formatSharedMemoryContext(this.root, workspaceId); }
   private dir(chatId: string) { return path.join(this.root, 'chats', safe(chatId)); }
   private messagesDir(chatId: string) { const d = path.join(this.dir(chatId), 'messages'); mkdirSync(d, { recursive: true }); return d; }
   private eventsDir(chatId: string) { const d = path.join(this.dir(chatId), 'events'); mkdirSync(d, { recursive: true }); return d; }

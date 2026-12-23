@@ -26,7 +26,7 @@ export const TASK_CHIP: Record<TaskStatus, { kind: ChipKind; word: string }> = {
   cancelled: { kind: 'stopped', word: '已取消' },
   interrupted: { kind: 'error', word: '已中断' },
 };
-const SOURCE_WORDS = { recorded: '调用记录', configured: '席位配置' } as const;
+const SOURCE_WORDS = { recorded: '调用记录', configured: '设置里写的' } as const;
 
 export function roleKind(role: Role): ChipKind {
   // A wait on the user outranks everything else the seat is doing; it is the one thing the user must act on.
@@ -114,7 +114,7 @@ export function TopologyCard({ role, box, root, density, kind, word, related, co
     aria-describedby={counter?.id} {...handlers}>
     <i className="obs-node-ring" aria-hidden="true" />
     {density === 'tiny' ? <><strong>{role.label}</strong><Glyph kind={kind} />{count}</> : <>
-      <span className="obs-node-name"><strong>{role.label}</strong><small>{root ? '主控' : role.description}</small>{count}</span>
+      <span className="obs-node-name"><strong>{role.label}</strong><small>{root ? '主负责' : role.description}</small>{count}</span>
       <span className="obs-node-st"><Chip kind={kind}>{word}</Chip></span>
       <span className="obs-node-meta"><EffortTag effort={role.effort} short={density !== 'regular'} /></span>
     </>}
