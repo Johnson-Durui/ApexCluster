@@ -1,15 +1,20 @@
 /**
  * 进程被结束或机器断电之后，再启动时：一行没写完只损失那一行，一个聊天坏了只停那一个。
- * 每个用例先做出真实的残局（截断、空字节），再像重新启动那样从硬盘读回来。
+ * 每个用例先做出真实的残局（截断、空字节、只写了一半的集成），再像重新启动那样从硬盘读回来。
  */
 import assert from 'node:assert/strict';
-import fs, { appendFileSync, existsSync, readFileSync, readdirSync, truncateSync, writeFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
+import fs, { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, truncateSync, utimesSync, writeFileSync } from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 import path from 'node:path';
 import test from 'node:test';
+import { pathToFileURL } from 'node:url';
 import { ChatRuntime } from '../src/chat/runtime.js';
 import { ChatStore } from '../src/chat/store.js';
 import type { ChatDriver, ChatRole } from '../src/chat/types.js';
+import { WorkspaceRegistry } from '../src/chat/workspace.js';
+import { notices } from '../src/core/files.js';
 import { createApp } from '../src/server/app.js';
 import { Orchestrator } from '../src/orchestrator/orchestrator.js';
 import { EventBus } from '../src/orchestrator/events.js';
@@ -168,4 +173,121 @@ test('a damaged review run is skipped at the start; a cut event log goes on', ()
   assert.ok(existsSync(path.join(store.runDir(broken.id), 'run.json')), 'the damaged file stays where it is');
   const seqs = bus.replay(other.id, 0).map(event => event.seq);
   assert.deepEqual(seqs, seqs.map((_, index) => index + 1));
+});
+
+const project = (root: string, name: string, files: Record<string, string>) => {
+  const folder = path.join(root, name); mkdirSync(folder, { recursive: true });
+  for (const [relative, text] of Object.entries(files)) { mkdirSync(path.dirname(path.join(folder, relative)), { recursive: true }); writeFileSync(path.join(folder, relative), text); }
+  return folder;
+};
+
+test('a cut list of folders costs nothing but the folder in the cut line, and that one only until it is chosen again', () => {
+  const root = tempDir('crash-folders-'); const managed = path.join(root, 'managed'); const list = path.join(managed, 'workspaces.json');
+  const registry = new WorkspaceRegistry(managed);
+  const [first, second, third] = ['一', '二', '三'].map(name => registry.grantLocalDirectory(project(root, name, { 'a.txt': name })));
+  registry.revoke(second!.id);
+  const raw = readFileSync(list, 'utf8');
+  writeFileSync(list, raw.slice(0, raw.lastIndexOf('"active"') + 5));
+
+  const restarted = new WorkspaceRegistry(managed);
+  assert.deepEqual(restarted.list().map(item => [item.id, item.active]), [[first!.id, true], [second!.id, false], [third!.id, false]]);
+  assert.equal(aside(managed).length, 1);
+  assert.match(notices.at(-1)!, /授权名单.*找回 1 个/);
+  assert.throws(() => restarted.assert(third!.id), /撤销/, 'what was not finished gives no access');
+  assert.equal(restarted.grantLocalDirectory(third!.path).id, third!.id, 'its chats find it again');
+
+  writeFileSync(list, raw.slice(0, raw.lastIndexOf('"path"')));
+  assert.deepEqual(new WorkspaceRegistry(managed).list().map(item => item.id), [first!.id, second!.id]);
+  writeFileSync(list, Buffer.alloc(500));
+  assert.deepEqual(new WorkspaceRegistry(managed).list(), []);
+});
+
+/** 真的结束一个正在集成的进程：在第 stopBefore 次改名之前退出，后面的收尾代码一行都不会跑。 */
+const CRASH = `
+  import fs from 'node:fs';
+  import { syncBuiltinESMExports } from 'node:module';
+  const [moduleUrl, managed, input, stopBefore] = process.argv.slice(1);
+  const { WorkspaceRegistry } = await import(moduleUrl);
+  const { baseline, edited, files } = JSON.parse(fs.readFileSync(input, 'utf8'));
+  const registry = new WorkspaceRegistry(managed);
+  const rename = fs.renameSync; let count = 0;
+  fs.renameSync = (from, to) => { if (!String(to).endsWith('.integration') && ++count >= Number(stopBefore)) process.exit(7); rename(from, to); };
+  syncBuiltinESMExports();
+  registry.integrateEdit(baseline.workspaceId, baseline, edited, files);
+`;
+
+/** 改动依次写入 a.ts、new.ts、z.ts。改名的顺序：记录、a.ts、new.ts、z.ts、记录。 */
+function interrupted(stopBefore: number) {
+  const root = tempDir('crash-integration-'); const managed = path.join(root, 'managed');
+  const before = { 'src/a.ts': '原来的 a\n', 'src/z.ts': '原来的 z\n' }; const folder = project(root, '项目', before);
+  const registry = new WorkspaceRegistry(managed); const grant = registry.grantLocalDirectory(folder);
+  const baseline = registry.freeze(grant.id, 'task'); const copy = registry.createEditCopy(baseline);
+  const after = { 'src/a.ts': '改过的 a\n', 'src/new.ts': '新文件\n', 'src/z.ts': '改过的 z\n' };
+  project(root, path.relative(root, copy.path), after);
+  const edited = registry.freezeCopy(copy); const files = Object.keys(after); const input = path.join(root, 'input.json');
+  writeFileSync(input, JSON.stringify({ baseline, edited, files }));
+  const { PATH, SystemRoot, TEMP, TMP } = process.env;
+  const child = spawnSync(process.execPath, ['--import', 'tsx', '--input-type=module', '-e', CRASH, pathToFileURL(path.resolve('src/chat/workspace.ts')).href, managed, input, String(stopBefore)],
+    { encoding: 'utf8', env: { PATH, SystemRoot, TEMP, TMP }, windowsHide: true });
+  assert.equal(child.status, 7, child.stderr);
+  const now = () => Object.fromEntries(readdirSync(path.join(folder, 'src')).sort().map(name => [`src/${name}`, readFileSync(path.join(folder, 'src', name), 'utf8')]));
+  const journal = () => { const journals = path.join(managed, 'integration', grant.id); const name = readdirSync(journals).find(item => item.endsWith('.json'))!; return { file: path.join(journals, name), ...JSON.parse(readFileSync(path.join(journals, name), 'utf8')) as { id: string; state: string } }; };
+  return { managed, folder, grant, before, after, now, journal, integrate: (target: WorkspaceRegistry) => target.integrateEdit(grant.id, baseline, edited, files) };
+}
+
+test('an integration that was cut off halfway is taken back at the next start and can be repeated', () => {
+  for (const [stopBefore, written] of [[2, 0], [4, 2]] as const) {
+    const f = interrupted(stopBefore);
+    const left = f.now(); assert.equal(Object.keys(left).filter(name => name.endsWith('.tmp')).length, 1, 'the crash really happened between copying and renaming');
+    assert.equal(left['src/a.ts'], written ? f.after['src/a.ts'] : f.before['src/a.ts']);
+    assert.equal(left['src/z.ts'], f.before['src/z.ts']);
+    const restarted = new WorkspaceRegistry(f.managed); restarted.settleIntegrations();
+    assert.deepEqual(f.now(), f.before);
+    assert.equal(f.journal().state, 'rolled_back');
+    if (written) assert.match(notices.at(-1)!, /「项目」.*2 个.*退回/);
+    f.integrate(restarted);
+    assert.deepEqual(f.now(), f.after);
+  }
+});
+
+test('an integration that was cut off after its last file counts as done', () => {
+  const f = interrupted(5);
+  assert.deepEqual(f.now(), f.after); assert.equal(f.journal().state, 'pending');
+  assert.equal(f.integrate(new WorkspaceRegistry(f.managed)).journalId, f.journal().id);
+  assert.equal(f.journal().state, 'applied');
+  assert.deepEqual(f.now(), f.after);
+});
+
+test('files that somebody changed after the crash are left alone, and the message says where the old content is', () => {
+  const f = interrupted(4); writeFileSync(path.join(f.folder, 'src', 'a.ts'), '自己又改了\n');
+  const left = f.now(); const restarted = new WorkspaceRegistry(f.managed); restarted.settleIntegrations();
+  assert.deepEqual(f.now(), left);
+  const { id, file: record } = f.journal();
+  for (const text of [notices.at(-1)!, (() => { try { f.integrate(restarted); return ''; } catch (error) { return (error as Error).message; } })()]) {
+    assert.match(text, /src\/a\.ts 后来又改过.*未收口的集成 journal/);
+    assert.ok(text.includes(path.join(path.dirname(record), id, 'backups')) && text.endsWith(record));
+  }
+  assert.equal(readFileSync(path.join(path.dirname(record), id, 'backups', 'src', 'a.ts'), 'utf8'), f.before['src/a.ts']);
+  rmSync(record);
+  assert.throws(() => f.integrate(restarted), /原工作区在集成前发生变化/);
+
+  const damaged = interrupted(4); writeFileSync(damaged.journal().file, Buffer.alloc(200));
+  assert.throws(() => damaged.integrate(new WorkspaceRegistry(damaged.managed)), /看不出写到了哪里.*journal/);
+});
+
+test('a lock that a crash left behind does not block a project', () => {
+  const f = interrupted(3); const locks = path.join(f.managed, 'locks'); const lock = path.join(locks, `${f.grant.id}.integration`);
+  assert.ok(existsSync(lock), 'the ended process still holds it');
+  rmSync(lock, { recursive: true });
+  // 旧版本的锁文件；进程号后来给了别的程序（十分钟后作废）；给了我们自己；标记没有写完。
+  writeFileSync(path.join(locks, `${f.grant.id}.lock`), '1\n');
+  const leave = (pid: number, minutes: number, text = '') => {
+    mkdirSync(lock); const marker = path.join(lock, `owner-${pid}-${randomUUID()}.json`); writeFileSync(marker, text);
+    const when = new Date(Date.now() - minutes * 60_000); utimesSync(marker, when, when);
+  };
+  const registry = new WorkspaceRegistry(f.managed);
+  for (const [pid, minutes] of [[process.ppid, 11], [process.pid, 0]] as const) {
+    leave(pid, minutes); f.integrate(registry); assert.equal(existsSync(lock), false);
+  }
+  assert.deepEqual(f.now(), f.after);
 });

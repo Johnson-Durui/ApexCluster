@@ -6,7 +6,7 @@
  * 坏掉的内容不删除，以 .damaged-<时间> 留在原处；发生过什么用一句话说清楚。
  */
 import { randomUUID } from 'node:crypto';
-import { closeSync, fstatSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, truncateSync, unlinkSync, writeFileSync } from 'node:fs';
+import { closeSync, copyFileSync, fstatSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, truncateSync, unlinkSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 
 const NEWLINE = 0x0a;
@@ -29,6 +29,14 @@ export function writeFileAtomicSync(file: string, data: string | Uint8Array): vo
     try { unlinkSync(temp); } catch { /* 没有建成 */ }
     throw error;
   }
+}
+
+/** 复制并落盘，保留权限位。只读文件打不开来落盘，由系统稍后写入。 */
+export function copyFileFlushedSync(source: string, target: string): void {
+  copyFileSync(source, target);
+  let handle: number;
+  try { handle = openSync(target, 'r+'); } catch { return; }
+  try { fsyncSync(handle); } finally { closeSync(handle); }
 }
 
 /** 追加一行。中途失败（例如磁盘满）就退回原来的长度，否则下一行会接在半行后面，两行都读不出来。 */
