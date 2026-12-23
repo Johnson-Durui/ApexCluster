@@ -11,12 +11,9 @@ import {
   smallModelGuardConfigSchema,
 } from '../src/chat/small-model-config.js';
 import {
-  SmallModelGuard,
   computeQuestionSimilarity,
-  evaluateDuplicateQuestion,
   evaluateSubtaskDuplicate,
   evaluateTrivialTopic,
-  inspectIncomingTurn,
   normalizeQuestionText,
 } from '../src/chat/small-model-guard.js';
 import { loadModelRegistry } from '../src/providers/registry.js';
@@ -50,7 +47,7 @@ function makeScriptedProvider(
 
 test('smallModelGuardConfigSchema applies defaults, supports small-model candidates, and validates bounds', () => {
   const defaults = defaultSmallModelGuardConfig();
-  assert.equal(defaults.enabled, true);
+  assert.equal(defaults.enabled, false, 'it calls a model, so somebody has to switch it on');
   assert.equal(defaults.model, DEFAULT_SMALL_MODEL);
   assert.equal(defaults.dedupEnabled, true);
   assert.equal(defaults.dedupThreshold, 0.82);
@@ -93,15 +90,15 @@ test('computeQuestionSimilarity handles CJK and English normalization, near-dupl
   assert.ok(computeQuestionSimilarity('设计一个咖啡店官网', '写一篇量子计算论文') < 0.25);
 });
 
-test('evaluateDuplicateQuestion cancels exact CN & EN duplicates immediately without invoking provider', async () => {
+test('evaluateSubtaskDuplicate cancels exact CN & EN duplicates immediately without invoking provider', async () => {
   const { provider, getCalls } = makeScriptedProvider(() => {
     throw new Error('provider should not be called for exact match');
   });
   const now = 1_700_000_000_000;
 
-  const cn = await evaluateDuplicateQuestion({
-    text: '请问，帮我分析一下这个项目的目录结构！',
-    candidates: [{ id: 'm1', text: '帮我分析这个项目的目录结构', status: 'running', createdAt: now - 5_000 }],
+  const cn = await evaluateSubtaskDuplicate({
+    goal: '请问，帮我分析一下这个项目的目录结构！',
+    existingSubtasks: [{ id: 'm1', goal: '帮我分析这个项目的目录结构', status: 'running', createdAt: now - 5_000 }],
     provider,
     modelSpec: lunaSpec,
     now,
@@ -112,9 +109,9 @@ test('evaluateDuplicateQuestion cancels exact CN & EN duplicates immediately wit
   assert.equal(cn.similarity, 1);
   assert.equal(cn.matchedId, 'm1');
 
-  const en = await evaluateDuplicateQuestion({
-    text: 'Please explain how HTTP/2 works, thanks!',
-    candidates: [{ id: 'm2', text: 'Explain how HTTP/2 works?', status: 'queued', createdAt: now - 10_000 }],
+  const en = await evaluateSubtaskDuplicate({
+    goal: 'Please explain how HTTP/2 works, thanks!',
+    existingSubtasks: [{ id: 'm2', goal: 'Explain how HTTP/2 works?', status: 'queued', createdAt: now - 10_000 }],
     provider,
     modelSpec: lunaSpec,
     now,
@@ -126,7 +123,7 @@ test('evaluateDuplicateQuestion cancels exact CN & EN duplicates immediately wit
   assert.equal(getCalls(), 0);
 });
 
-test('evaluateDuplicateQuestion catches CN & EN paraphrases via ScriptedProvider small model and respects non-duplicates', async () => {
+test('evaluateSubtaskDuplicate catches CN & EN paraphrases via ScriptedProvider small model and respects non-duplicates', async () => {
   const now = 1_700_000_000_000;
   const { provider, getCalls } = makeScriptedProvider(prompt => {
     const parsed = JSON.parse(prompt) as { incoming: string; candidates: Array<{ id: string; text: string }> };
@@ -139,9 +136,9 @@ test('evaluateDuplicateQuestion catches CN & EN paraphrases via ScriptedProvider
     return JSON.stringify({ duplicate: false, matchedId: null, similarity: 0.42, reason: 'Different sorting algorithm' });
   });
 
-  const cnParaphrase = await evaluateDuplicateQuestion({
-    text: '用代码实现一下快排算法',
-    candidates: [{ id: 'q-cn', text: '帮我写一个快速排序', status: 'running', createdAt: now - 15_000 }],
+  const cnParaphrase = await evaluateSubtaskDuplicate({
+    goal: '用代码实现一下快排算法',
+    existingSubtasks: [{ id: 'q-cn', goal: '帮我写一个快速排序', status: 'running', createdAt: now - 15_000 }],
     provider,
     modelSpec: lunaSpec,
     now,
@@ -152,9 +149,9 @@ test('evaluateDuplicateQuestion catches CN & EN paraphrases via ScriptedProvider
   assert.equal(cnParaphrase.matchedId, 'q-cn');
   assert.equal(cnParaphrase.modelUsed, 'gpt-6-luna');
 
-  const enParaphrase = await evaluateDuplicateQuestion({
-    text: 'Explain React to me',
-    candidates: [{ id: 'q-en', text: 'What is React?', status: 'completed', createdAt: now - 30_000 }],
+  const enParaphrase = await evaluateSubtaskDuplicate({
+    goal: 'Explain React to me',
+    existingSubtasks: [{ id: 'q-en', goal: 'What is React?', status: 'running', createdAt: now - 30_000 }],
     provider,
     modelSpec: lunaSpec,
     now,
@@ -164,9 +161,9 @@ test('evaluateDuplicateQuestion catches CN & EN paraphrases via ScriptedProvider
   assert.equal(enParaphrase.decidedBy, 'small-model');
   assert.equal(enParaphrase.matchedId, 'q-en');
 
-  const distinct = await evaluateDuplicateQuestion({
-    text: '帮我写一个归并排序',
-    candidates: [{ id: 'q-cn', text: '帮我写一个快速排序', status: 'running', createdAt: now - 15_000 }],
+  const distinct = await evaluateSubtaskDuplicate({
+    goal: '帮我写一个归并排序',
+    existingSubtasks: [{ id: 'q-cn', goal: '帮我写一个快速排序', status: 'running', createdAt: now - 15_000 }],
     provider,
     modelSpec: lunaSpec,
     now,
@@ -177,12 +174,12 @@ test('evaluateDuplicateQuestion catches CN & EN paraphrases via ScriptedProvider
   assert.equal(getCalls(), 3);
 });
 
-test('evaluateDuplicateQuestion heuristic mode handles high similarity, dedupWindowMs expiry, failed/cancelled retries, and LLM errors', async () => {
+test('evaluateSubtaskDuplicate heuristic mode handles high similarity, dedupWindowMs expiry, failed/cancelled retries, and LLM errors', async () => {
   const now = 1_700_000_000_000;
 
-  const heuristicCancel = await evaluateDuplicateQuestion({
-    text: '请写一个快速排序算法代码',
-    candidates: [{ id: 'c1', text: '帮我写一个快速排序算法', status: 'running', createdAt: now - 60_000 }],
+  const heuristicCancel = await evaluateSubtaskDuplicate({
+    goal: '请写一个快速排序算法代码',
+    existingSubtasks: [{ id: 'c1', goal: '帮我写一个快速排序算法', status: 'running', createdAt: now - 60_000 }],
     now,
   });
   assert.equal(heuristicCancel.isDuplicate, true);
@@ -190,19 +187,20 @@ test('evaluateDuplicateQuestion heuristic mode handles high similarity, dedupWin
   assert.equal(heuristicCancel.decidedBy, 'heuristic');
   assert.equal(heuristicCancel.matchedId, 'c1');
 
-  const expired = await evaluateDuplicateQuestion({
-    text: '帮我写一个快速排序算法',
-    candidates: [{ id: 'c-old', text: '帮我写一个快速排序算法', status: 'completed', createdAt: now - 11 * 60_000 }],
+  const expired = await evaluateSubtaskDuplicate({
+    goal: '帮我写一个快速排序算法',
+    existingSubtasks: [{ id: 'c-old', goal: '帮我写一个快速排序算法', status: 'running', createdAt: now - 11 * 60_000 }],
     now,
   });
   assert.equal(expired.isDuplicate, false);
   assert.equal(expired.action, 'allow');
 
-  const retryAfterFailed = await evaluateDuplicateQuestion({
-    text: '帮我写一个快速排序算法',
-    candidates: [
-      { id: 'c-fail', text: '帮我写一个快速排序算法', status: 'failed', createdAt: now - 5_000 },
-      { id: 'c-cancel', text: '帮我写一个快速排序算法', status: 'cancelled', createdAt: now - 3_000 },
+  const retryAfterFailed = await evaluateSubtaskDuplicate({
+    goal: '帮我写一个快速排序算法',
+    existingSubtasks: [
+      { id: 'c-fail', goal: '帮我写一个快速排序算法', status: 'failed', createdAt: now - 5_000 },
+      { id: 'c-cancel', goal: '帮我写一个快速排序算法', status: 'cancelled', createdAt: now - 3_000 },
+      { id: 'c-done', goal: '帮我写一个快速排序算法', status: 'completed', createdAt: now - 2_000 },
     ],
     now,
   });
@@ -212,9 +210,9 @@ test('evaluateDuplicateQuestion heuristic mode handles high similarity, dedupWin
   const failingProvider = new ScriptedProvider(() => {
     throw new Error('simulated transport outage');
   });
-  const fallbackDecision = await evaluateDuplicateQuestion({
-    text: '请写一个快速排序算法代码',
-    candidates: [{ id: 'c1', text: '帮我写一个快速排序算法', status: 'running', createdAt: now - 5_000 }],
+  const fallbackDecision = await evaluateSubtaskDuplicate({
+    goal: '请写一个快速排序算法代码',
+    existingSubtasks: [{ id: 'c1', goal: '帮我写一个快速排序算法', status: 'running', createdAt: now - 5_000 }],
     provider: failingProvider,
     modelSpec: lunaSpec,
     now,
@@ -223,9 +221,9 @@ test('evaluateDuplicateQuestion heuristic mode handles high similarity, dedupWin
   assert.equal(fallbackDecision.action, 'cancel');
   assert.equal(fallbackDecision.decidedBy, 'heuristic');
 
-  const noFallbackDecision = await evaluateDuplicateQuestion({
-    text: '请写一个快速排序算法代码',
-    candidates: [{ id: 'c1', text: '帮我写一个快速排序算法', status: 'running', createdAt: now - 5_000 }],
+  const noFallbackDecision = await evaluateSubtaskDuplicate({
+    goal: '请写一个快速排序算法代码',
+    existingSubtasks: [{ id: 'c1', goal: '帮我写一个快速排序算法', status: 'running', createdAt: now - 5_000 }],
     provider: failingProvider,
     modelSpec: lunaSpec,
     config: { heuristicFallback: false },
@@ -420,71 +418,18 @@ test('evaluateTrivialTopic safety guardrails NEVER intercept design, academic, c
   assert.equal(getCalls(), 0);
 });
 
-test('inspectIncomingTurn and SmallModelGuard combine dedup first, trivial second, proceed third, and honor config toggles', async () => {
-  const now = 1_700_000_000_000;
-  const guard = new SmallModelGuard({ now: () => now });
-
-  const dup = await guard.inspectIncomingTurn({
-    text: '帮我写一个快速排序！',
-    candidates: [{ id: 'turn-1', text: '请问帮我写一个快速排序', status: 'running', createdAt: now - 3_000 }],
-  });
-  assert.equal(dup.outcome, 'cancel_duplicate');
-  assert.equal(dup.decision.matchedId, 'turn-1');
-
-  const trivial = await guard.inspectIncomingTurn({
-    text: '你好',
-    candidates: [{ id: 'turn-1', text: '帮我写一个快速排序', status: 'running', createdAt: now - 3_000 }],
-  });
-  assert.equal(trivial.outcome, 'direct_answer');
-  assert.equal(trivial.decision.category, 'greeting');
-  assert.ok(trivial.decision.answer);
-
-  const proceed = await guard.inspectIncomingTurn({
-    text: '帮我设计一个多模型架构网页原型',
-    candidates: [{ id: 'turn-1', text: '帮我写一个快速排序', status: 'running', createdAt: now - 3_000 }],
-  });
-  assert.equal(proceed.outcome, 'proceed');
-
-  const disabledAll = await inspectIncomingTurn({
-    text: '你好',
-    candidates: [{ id: 't1', text: '你好', status: 'running', createdAt: now - 1_000 }],
-    config: { enabled: false },
-    now,
-  });
-  assert.equal(disabledAll.outcome, 'proceed');
-
-  const disabledDedup = await inspectIncomingTurn({
-    text: '你好',
-    candidates: [{ id: 't1', text: '你好', status: 'running', createdAt: now - 1_000 }],
-    config: { dedupEnabled: false },
-    now,
-  });
-  assert.equal(disabledDedup.outcome, 'direct_answer');
-
-  const disabledTrivial = await inspectIncomingTurn({
-    text: '你好',
-    candidates: [],
-    config: { trivialFastPathEnabled: false },
-    now,
-  });
-  assert.equal(disabledTrivial.outcome, 'proceed');
-});
-
-test('SmallModelGuard handles useLlmWhenAvailable=false, malformed JSON, and hallucinated matchedId safely', async () => {
+test('the guard handles useLlmWhenAvailable=false, a switched-off fast path, malformed JSON, and hallucinated matchedId safely', async () => {
   const now = 1_700_000_000_000;
   const { provider: neverCall, getCalls } = makeScriptedProvider(() => {
     throw new Error('must not invoke provider when useLlmWhenAvailable is false');
   });
 
-  const guardNoLlm = new SmallModelGuard({
-    config: { useLlmWhenAvailable: false },
-    provider: neverCall,
-    modelSpec: lunaSpec,
-    now: () => now,
-  });
-  const noLlmRes = await guardNoLlm.inspectIncomingTurn({ text: '你好', candidates: [] });
-  assert.equal(noLlmRes.outcome, 'direct_answer');
-  assert.equal(noLlmRes.decision.decidedBy, 'heuristic');
+  const noLlm = await evaluateTrivialTopic({ text: '你好', config: { useLlmWhenAvailable: false }, provider: neverCall, modelSpec: lunaSpec, now });
+  assert.equal(noLlm.action, 'direct_answer');
+  assert.equal(noLlm.decidedBy, 'heuristic');
+  assert.equal(noLlm.modelUsed, undefined);
+  const switchedOff = await evaluateTrivialTopic({ text: '你好', config: { trivialFastPathEnabled: false }, provider: neverCall, modelSpec: lunaSpec, now });
+  assert.equal(switchedOff.action, 'escalate');
   assert.equal(getCalls(), 0);
 
   const { provider: badJsonProvider } = makeScriptedProvider(() => 'not-valid-json-at-all');
@@ -501,9 +446,9 @@ test('SmallModelGuard handles useLlmWhenAvailable=false, malformed JSON, and hal
   const { provider: hallucinatedIdProvider } = makeScriptedProvider(() =>
     JSON.stringify({ duplicate: true, matchedId: 'nonexistent-id-999', similarity: 0.95, reason: 'bogus match' }),
   );
-  const safeAllow = await evaluateDuplicateQuestion({
-    text: '帮我写一个归并排序',
-    candidates: [{ id: 'q1', text: '帮我写一个快速排序', status: 'running', createdAt: now - 5_000 }],
+  const safeAllow = await evaluateSubtaskDuplicate({
+    goal: '帮我写一个归并排序',
+    existingSubtasks: [{ id: 'q1', goal: '帮我写一个快速排序', status: 'running', createdAt: now - 5_000 }],
     provider: hallucinatedIdProvider,
     modelSpec: lunaSpec,
     now,
@@ -515,14 +460,14 @@ test('SmallModelGuard handles useLlmWhenAvailable=false, malformed JSON, and hal
 
 test('smallModelGuardConfigFromEnv parses SMALL_MODEL_GUARD_ENABLED and SMALL_MODEL_GUARD_MODEL safely', () => {
   const empty = smallModelGuardConfigFromEnv({});
-  assert.equal(empty.enabled, true);
+  assert.equal(empty.enabled, false);
   assert.equal(empty.model, DEFAULT_SMALL_MODEL);
 
   const blankStrings = smallModelGuardConfigFromEnv({
     SMALL_MODEL_GUARD_ENABLED: '   ',
     SMALL_MODEL_GUARD_MODEL: '',
   });
-  assert.equal(blankStrings.enabled, true);
+  assert.equal(blankStrings.enabled, false);
   assert.equal(blankStrings.model, DEFAULT_SMALL_MODEL);
 
   for (const falsy of ['false', 'FALSE', '0', 'off', 'no']) {

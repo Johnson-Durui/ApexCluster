@@ -23,7 +23,8 @@ const modelIdSchema = z
 
 export const smallModelGuardConfigSchema = z
   .object({
-    enabled: z.boolean().default(true),
+    // It calls a model that nobody asked for by name, so somebody has to switch it on.
+    enabled: z.boolean().default(false),
     model: modelIdSchema.default(DEFAULT_SMALL_MODEL),
     dedupEnabled: z.boolean().default(true),
     dedupThreshold: z.number().finite().min(0.5).max(1).default(0.82),
@@ -111,7 +112,6 @@ export interface TrivialTopicDecision {
 }
 
 export type IncomingTurnInspection =
-  | { outcome: 'cancel_duplicate'; decision: DuplicateDecision }
   | { outcome: 'direct_answer'; decision: TrivialTopicDecision }
   | { outcome: 'proceed'; reason: string };
 
@@ -136,19 +136,6 @@ export interface EvaluateTrivialTopicInput extends GuardCallOptions {
   hasAttachments?: boolean;
   explicitTeamOrBot?: boolean;
   sceneHint?: string;
-}
-
-export interface InspectIncomingTurnInput extends EvaluateTrivialTopicInput {
-  candidates?: readonly DuplicateCandidate[];
-  excludeId?: string;
-}
-
-export interface SmallModelGuardOptions {
-  config?: Partial<SmallModelGuardConfig>;
-  provider?: ModelProvider;
-  modelSpec?: ModelSpec;
-  timeoutMs?: number;
-  now?: () => number;
 }
 
 export function defaultSmallModelGuardConfig(): SmallModelGuardConfig {

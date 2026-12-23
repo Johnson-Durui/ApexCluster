@@ -7,14 +7,10 @@ import {
   resolveSmallModelGuardConfig,
   type DuplicateCandidate,
   type DuplicateDecision,
-  type EvaluateDuplicateInput,
   type EvaluateSubtaskDuplicateInput,
   type EvaluateTrivialTopicInput,
   type GuardCallOptions,
-  type IncomingTurnInspection,
-  type InspectIncomingTurnInput,
   type SmallModelGuardConfig,
-  type SmallModelGuardOptions,
   type SubtaskCandidate,
   type TrivialCategory,
   type TrivialTopicDecision,
@@ -23,14 +19,10 @@ import {
 export type {
   DuplicateCandidate,
   DuplicateDecision,
-  EvaluateDuplicateInput,
   EvaluateSubtaskDuplicateInput,
   EvaluateTrivialTopicInput,
   GuardCallOptions,
-  IncomingTurnInspection,
-  InspectIncomingTurnInput,
   SmallModelGuardConfig,
-  SmallModelGuardOptions,
   SubtaskCandidate,
   TrivialCategory,
   TrivialTopicDecision,
@@ -38,7 +30,8 @@ export type {
 
 const DEFAULT_LLM_TIMEOUT_MS = 8_000;
 const MAX_LLM_CANDIDATES = 8;
-const EXCLUDED_STATUSES = new Set(['cancelled', 'canceled', 'failed', 'interrupted', 'error', 'rejected']);
+/** Once the first one has ended, asking again is a decision: the files may have changed since. */
+const ENDED_STATUSES = new Set(['completed', 'cancelled', 'canceled', 'failed', 'interrupted', 'error', 'rejected']);
 const NEUTRAL_SCENE_HINTS = new Set(['', 'general', 'chat', 'default', 'trivial', 'chitchat']);
 const EN_STOPWORDS = new Set([
   'a', 'an', 'the', 'is', 'are', 'am', 'was', 'were', 'to', 'of', 'in', 'for', 'on', 'at', 'by', 'with',
@@ -186,19 +179,18 @@ async function querySmallModelJson<T>(options: {
   }
 }
 
-async function runDuplicateEvaluation(input: EvaluateDuplicateInput, scope: 'question' | 'subtask'): Promise<DuplicateDecision> {
+async function runDuplicateEvaluation(input: GuardCallOptions & { text: string; candidates: readonly DuplicateCandidate[]; excludeId?: string }): Promise<DuplicateDecision> {
   const config = resolveSmallModelGuardConfig(undefined, input.config);
   const allow = (similarity: number, reason: string, extra?: Partial<DuplicateDecision>): DuplicateDecision => ({
     isDuplicate: false, action: 'allow', similarity, reason, decidedBy: 'heuristic', ...extra,
   });
-  if (!config.enabled || !config.dedupEnabled) return allow(0, 'Duplicate check disabled by config');
   const incoming = input.text.trim();
   if (!incoming) return allow(0, 'Empty input text');
   const now = input.now ?? Date.now();
   const eligible = input.candidates.filter(c =>
     (!input.excludeId || c.id !== input.excludeId)
     && c.text.trim().length > 0
-    && !EXCLUDED_STATUSES.has(c.status.toLowerCase())
+    && !ENDED_STATUSES.has(c.status.toLowerCase())
     && (c.createdAt === undefined || now - c.createdAt <= config.dedupWindowMs));
   if (!eligible.length) return allow(0, 'No active or recent candidates within dedup window');
 
@@ -214,7 +206,7 @@ async function runDuplicateEvaluation(input: EvaluateDuplicateInput, scope: 'que
     return {
       isDuplicate: true, action: 'cancel', similarity: 1, decidedBy: 'exact',
       matchedId: exactMatch.candidate.id, matchedText: exactMatch.candidate.text,
-      reason: `Exact normalized match with existing ${scope}`,
+      reason: `Exact normalized match with existing subtask`,
     };
   }
 
@@ -223,12 +215,10 @@ async function runDuplicateEvaluation(input: EvaluateDuplicateInput, scope: 'que
 
   if (config.useLlmWhenAvailable && input.provider && input.modelSpec) {
     const shortlist = scored.slice(0, MAX_LLM_CANDIDATES);
-    const system = scope === 'subtask'
-      ? 'Judge whether a newly delegated multi-agent subtask goal duplicates an existing active/recent subtask goal. Output strict JSON only: {"duplicate":boolean,"matchedId":string|null,"similarity":number,"reason":string}.'
-      : 'Judge whether a new user question duplicates or semantically paraphrases an existing active/recent question. Different topics or algorithms are NOT duplicates. Output strict JSON only: {"duplicate":boolean,"matchedId":string|null,"similarity":number,"reason":string}.';
+    const system = 'Judge whether a newly delegated multi-agent subtask goal duplicates an existing active/recent subtask goal. Output strict JSON only: {"duplicate":boolean,"matchedId":string|null,"similarity":number,"reason":string}.';
     const verdict = await querySmallModelJson({
       provider: input.provider, modelSpec: input.modelSpec, system, schema: llmDedupVerdictSchema,
-      cacheKey: `small-guard-dedup-${scope}`, signal: input.signal, timeoutMs: input.timeoutMs,
+      cacheKey: 'small-guard-dedup-subtask', signal: input.signal, timeoutMs: input.timeoutMs,
       prompt: JSON.stringify({
         incoming, threshold: config.dedupThreshold,
         candidates: shortlist.map(item => ({ id: item.candidate.id, status: item.candidate.status, text: item.candidate.text })),
@@ -243,11 +233,11 @@ async function runDuplicateEvaluation(input: EvaluateDuplicateInput, scope: 'que
             isDuplicate: true, action: 'cancel', decidedBy: 'small-model', modelUsed: input.modelSpec.id,
             similarity: verdict.data.similarity ?? Math.max(resolved.similarity, config.dedupThreshold),
             matchedId: resolved.candidate.id, matchedText: resolved.candidate.text,
-            reason: verdict.data.reason?.trim() || `Semantic duplicate ${scope} detected by small model`,
+            reason: verdict.data.reason?.trim() || `Semantic duplicate subtask detected by small model`,
           };
         }
       } else {
-        return allow(verdict.data.similarity ?? best.similarity, verdict.data.reason?.trim() || `Small model confirmed ${scope} is distinct`, {
+        return allow(verdict.data.similarity ?? best.similarity, verdict.data.reason?.trim() || `Small model confirmed subtask is distinct`, {
           decidedBy: 'small-model', modelUsed: input.modelSpec.id,
           ...(matched ? { matchedId: matched.candidate.id, matchedText: matched.candidate.text } : {}),
         });
@@ -260,19 +250,15 @@ async function runDuplicateEvaluation(input: EvaluateDuplicateInput, scope: 'que
     return {
       isDuplicate: true, action: 'cancel', similarity: best.similarity, decidedBy: 'heuristic',
       matchedId: best.candidate.id, matchedText: best.candidate.text,
-      reason: `High lexical similarity (${best.similarity.toFixed(2)} >= ${config.dedupThreshold.toFixed(2)}) with existing ${scope}`,
+      reason: `High lexical similarity (${best.similarity.toFixed(2)} >= ${config.dedupThreshold.toFixed(2)}) with existing subtask`,
     };
   }
   return allow(best.similarity, `Similarity (${best.similarity.toFixed(2)}) below duplicate threshold (${config.dedupThreshold.toFixed(2)})`);
 }
 
-export async function evaluateDuplicateQuestion(input: EvaluateDuplicateInput): Promise<DuplicateDecision> {
-  return runDuplicateEvaluation(input, 'question');
-}
-
 export async function evaluateSubtaskDuplicate(input: EvaluateSubtaskDuplicateInput): Promise<DuplicateDecision> {
   const config = resolveSmallModelGuardConfig(undefined, input.config);
-  if (!config.enabled || !config.dedupEnabled || !config.dedupCheckSubtasks) {
+  if (!config.dedupEnabled || !config.dedupCheckSubtasks) {
     return { isDuplicate: false, action: 'allow', similarity: 0, reason: 'Subtask duplicate check disabled by config', decidedBy: 'heuristic' };
   }
   const sameModeOnly = input.sameModeOnly ?? true;
@@ -281,11 +267,11 @@ export async function evaluateSubtaskDuplicate(input: EvaluateSubtaskDuplicateIn
     .filter(task => (!sameModeOnly || !input.mode || !task.mode || task.mode === input.mode)
       && (!sameRoleOnly || !input.role || !task.role || task.role === input.role))
     .map(task => ({ id: task.id, text: task.goal, status: task.status, ...(task.createdAt !== undefined ? { createdAt: task.createdAt } : {}) }));
-  return runDuplicateEvaluation({ ...input, text: input.goal, candidates }, 'subtask');
+  return runDuplicateEvaluation({ ...input, text: input.goal, candidates });
 }
 
 function checkTrivialBypass(input: EvaluateTrivialTopicInput, config: SmallModelGuardConfig): string | null {
-  if (!config.enabled || !config.trivialFastPathEnabled) return 'Trivial fast-path disabled by config';
+  if (!config.trivialFastPathEnabled) return 'Trivial fast-path disabled by config';
   if (input.hasAttachments) return 'Prompt includes file attachments';
   if (input.explicitTeamOrBot) return 'Prompt explicitly targets a team, pipeline, workflow, or bot';
   const scene = (input.sceneHint ?? '').trim().toLowerCase();
@@ -407,62 +393,4 @@ export async function evaluateTrivialTopic(input: EvaluateTrivialTopicInput): Pr
   if (!config.heuristicFallback) return { isTrivial: false, action: 'escalate', reason: 'Small model unavailable and heuristic fallback disabled', decidedBy: 'heuristic' };
   if (heuristic) return { isTrivial: true, action: 'direct_answer', ...heuristic, decidedBy: 'heuristic' };
   return { isTrivial: false, action: 'escalate', reason: 'Prompt did not match trivial fast-path; escalating to full runtime', decidedBy: 'heuristic' };
-}
-
-export async function inspectIncomingTurn(input: InspectIncomingTurnInput): Promise<IncomingTurnInspection> {
-  const config = resolveSmallModelGuardConfig(undefined, input.config);
-  if (!config.enabled) return { outcome: 'proceed', reason: 'Small-model guard disabled by config' };
-  if (config.dedupEnabled && input.candidates?.length) {
-    const dedup = await evaluateDuplicateQuestion({ ...input, candidates: input.candidates, config });
-    if (dedup.isDuplicate && dedup.action === 'cancel') return { outcome: 'cancel_duplicate', decision: dedup };
-  }
-  if (config.trivialFastPathEnabled) {
-    const trivial = await evaluateTrivialTopic({ ...input, config });
-    if (trivial.isTrivial && trivial.action === 'direct_answer') return { outcome: 'direct_answer', decision: trivial };
-    return { outcome: 'proceed', reason: trivial.reason };
-  }
-  return { outcome: 'proceed', reason: 'Passed duplicate check; trivial fast-path disabled' };
-}
-
-export class SmallModelGuard {
-  readonly config: SmallModelGuardConfig;
-  private readonly provider?: ModelProvider;
-  private readonly modelSpec?: ModelSpec;
-  private readonly timeoutMs?: number;
-  private readonly now: () => number;
-
-  constructor(options: SmallModelGuardOptions = {}) {
-    this.config = resolveSmallModelGuardConfig(options.config);
-    this.provider = options.provider;
-    this.modelSpec = options.modelSpec;
-    this.timeoutMs = options.timeoutMs;
-    this.now = options.now ?? (() => Date.now());
-  }
-
-  private merge<T extends GuardCallOptions>(input: T): T {
-    return {
-      ...input,
-      config: resolveSmallModelGuardConfig(this.config, input.config),
-      provider: input.provider ?? this.provider,
-      modelSpec: input.modelSpec ?? this.modelSpec,
-      timeoutMs: input.timeoutMs ?? this.timeoutMs,
-      now: input.now ?? this.now(),
-    };
-  }
-
-  evaluateDuplicateQuestion(input: EvaluateDuplicateInput): Promise<DuplicateDecision> {
-    return evaluateDuplicateQuestion(this.merge(input));
-  }
-
-  evaluateSubtaskDuplicate(input: EvaluateSubtaskDuplicateInput): Promise<DuplicateDecision> {
-    return evaluateSubtaskDuplicate(this.merge(input));
-  }
-
-  evaluateTrivialTopic(input: EvaluateTrivialTopicInput): Promise<TrivialTopicDecision> {
-    return evaluateTrivialTopic(this.merge(input));
-  }
-
-  inspectIncomingTurn(input: InspectIncomingTurnInput): Promise<IncomingTurnInspection> {
-    return inspectIncomingTurn(this.merge(input));
-  }
 }
