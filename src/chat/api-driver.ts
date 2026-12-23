@@ -142,9 +142,11 @@ async function invokeProvider(provider: ModelProvider, model: ModelSpec, seat: R
       const calls: Extract<ProviderEvent, { type: 'tool_call' }>[] = [];
       let reason: Extract<ProviderEvent, { type: 'end' }>['reason'] | undefined;
       let responseUsage: ProviderUsage | undefined;
+      // What a model says before and after its tool calls are separate paragraphs. An answer that was cut off goes on where it stopped.
+      let gap = next.toolResults && text && !text.endsWith('\n') ? '\n\n' : '';
       try {
         for await (const event of session.send(next, input.signal)) {
-          if (event.type === 'text') { text += event.delta; input.onText(event.delta); }
+          if (event.type === 'text') { const delta = event.delta && gap + event.delta; if (delta) gap = ''; text += delta; input.onText(delta); }
           else if (event.type === 'tool_call') calls.push(event);
           else if (event.type === 'usage') { responseUsage = event; input.invocation.usage = usageValue(event); }
           else if (event.type === 'end') reason = event.reason;

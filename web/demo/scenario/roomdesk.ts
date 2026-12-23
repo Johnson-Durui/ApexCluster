@@ -660,6 +660,8 @@ class RoomDeskDriver implements ChatDriver {
       raw(chat, 'pipeline_trace_published', { ref: `blobs/artifact-${trace.id}.txt`, hash: traceFile.sha256, artifactId: trace.id, unverified: [], mirrorReceipt: receipt }, L, inv);
       const implementation = this.pipeline.implementation as unknown as Record<string, unknown> | undefined;
       if (implementation) implementation.trace = { ref: `blobs/artifact-${trace.id}.txt`, hash: traceFile.sha256, artifactId: trace.id };
+      // The program writes the receipt from the trace; no seat has a hand in it.
+      publish(chat, L, null, 'receipt', { provenance: 'workspace' });
     });
     yield* tool(chat, L, inv, 'artifact_publish', '已打包 roomdesk.zip（13 个文件：源码、测试、文档与测试报告）。', () => { publish(chat, L, inv, 'zip'); });
     const delivery = plainMarkdown(seatNote('claude/final-summary'));
