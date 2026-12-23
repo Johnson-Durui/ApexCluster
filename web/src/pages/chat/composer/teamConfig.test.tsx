@@ -210,9 +210,9 @@ describe('CollabPopover & CollabPanel', () => {
       teamConfiguration={apiConfig} teamDraft={draft} onTeamDraft={vi.fn()} teamValidation={validation} />);
     expect(panel).toContain('API Key');
     expect(panel).toContain('自定义协作团队');
-    expect(panel).toContain('自主调度');
-    expect(panel).toContain('按需调度');
-    expect(panel).toContain('禁止调度');
+    expect(panel).toContain('自己分工');
+    expect(panel).toContain('要求时才分工');
+    expect(panel).toContain('不分工');
     expect(panel).toContain('允许主 Agent 直接写入与执行');
     expect(panel).toContain('完成前要求独立评审验收');
     // Unavailable model is explicitly shown with its reason and disabled, never hidden.
@@ -226,7 +226,7 @@ describe('CollabPopover & CollabPanel', () => {
     const model = buildObservatory(chat, [], [], [], false);
     const pill = renderToStaticMarkup(<CollabPopover capabilities={[]} model={model} demo={false} chat={chat} />);
     expect(pill).toContain('自定义团队');
-    expect(pill).toContain('主 Codex CLI · 按需调度 · +1');
+    expect(pill).toContain('主 Codex CLI · 要求时才分工 · +1');
     expect(pill).toContain('data-seat="astra"');
 
     const panel = renderToStaticMarkup(<CollabPanel capabilities={[]} model={model} demo={false} chat={chat} />);
@@ -234,7 +234,7 @@ describe('CollabPopover & CollabPanel', () => {
     expect(panel).toContain('本地订阅 CLI');
     expect(panel).toContain('已冻结');
     expect(panel).toContain('Codex CLI · gpt-6.2-astra');
-    expect(panel).toContain('按需调度');
+    expect(panel).toContain('要求时才分工');
     expect(panel).toContain('Codex CLI · gpt-6.2-sol');
     expect(panel).toContain('实现写入');
     expect(panel).not.toContain('name="collab-team-mode"');

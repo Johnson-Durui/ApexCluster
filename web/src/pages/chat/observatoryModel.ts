@@ -29,7 +29,7 @@ const seatDetails = new Map([
   ['carbon', ['Carbon', '提供备选思路与适用条件']],
   ['hydrogen', ['Hydrogen', '并行分析与校验']],
   ['deepseek', ['DeepSeek', '分析代码与执行有界工程任务']],
-  ['mini', ['Mini', '执行随父席位分配的快速子任务']],
+  ['mini', ['Mini', '做分给它的小任务']],
 ]);
 
 export interface ObservatoryRole {
@@ -180,11 +180,11 @@ export function buildObservatory(chat: ChatRecord | null, capabilities: DriverCa
     const customMember = teamMembers.get(id);
     const customLabel = customLead?.label ?? customMember?.label;
     const customDesc = customLead
-      ? (team?.delegation === 'none' ? '主 Agent · 独立执行' : team?.delegation === 'explicit' ? '主 Agent · 按需调度' : '主 Agent · 自主调度')
+      ? (team?.delegation === 'none' ? '主负责 · 自己做' : team?.delegation === 'explicit' ? '主负责 · 要求时才分工' : '主负责 · 自己分工')
       : customMember
-        ? (customMember.role === 'reviewer' ? '独立评审与验收' : customMember.role === 'writer' ? '实现写入与执行' : '可调度协作者')
+        ? (customMember.role === 'reviewer' ? '独立评审与验收' : customMember.role === 'writer' ? '实现写入与执行' : '可以分到任务')
         : undefined;
-    const [defaultLabel, defaultDesc] = seatDetails.get(id) ?? [id, '协作席位'];
+    const [defaultLabel, defaultDesc] = seatDetails.get(id) ?? [id, '一起做的模型'];
     const label = customLabel ?? defaultLabel;
     const description = customDesc ?? defaultDesc;
     const roleTasks = tasksByRole.get(id) ?? [];
