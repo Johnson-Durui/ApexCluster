@@ -152,6 +152,20 @@
   cursor: pointer;
 }
 
+/* A phone: the words are enough, and a finger needs more room. The way back to the chat is in the top bar. */
+.chat-work.is-single .surface-bar {
+  padding: 0 10px;
+}
+.chat-work.is-single .surface-pill {
+  height: 44px;
+  min-height: 44px;
+  padding: 0 11px;
+  font-size: 14px;
+}
+.chat-work.is-single :is(.surface-pill > svg, .surface-bar-right) {
+  display: none;
+}
+
 .surface-icon-btn {
   display: inline-grid;
   place-items: center;

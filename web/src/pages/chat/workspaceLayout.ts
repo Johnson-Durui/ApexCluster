@@ -10,6 +10,8 @@ export const RAIL_H = 68;
 export const STAGE_MIN = 330;
 export const DOCK_MIN = 150;
 export const DOCK_MAX = 320;
+/** Below this `.chat-work` width only one part is shown at a time (a phone). */
+export const ONE_BELOW = 640;
 /** Below this `.chat-work` width the map cannot keep 420px next to a 400px thread. */
 export const COLLAPSE_BELOW = THREAD_MIN + SPLITTER_W + MAP_MIN;
 export const THREAD_KEY = 'dmw:deck:thread-w:v1';
@@ -90,10 +92,13 @@ export interface GridInput {
   collapsed: boolean;
   /** A column inspector is open (always a column while maximised). */
   inspectorColumn: boolean;
+  /** No room for two parts next to each other. */
+  single?: boolean;
 }
 
 /** `grid-template-columns` for `.chat-work`: thread | splitter | map | inspector column. */
-export function gridTemplate({ maximised, collapsed, inspectorColumn }: GridInput): string {
+export function gridTemplate({ maximised, collapsed, inspectorColumn, single }: GridInput): string {
+  if (single) return inspectorColumn ? '0 0 0 minmax(0,1fr)' : maximised ? '0 0 minmax(0,1fr) 0' : 'minmax(0,1fr) 0 0 0';
   if (maximised) return `var(--mini-rail-w) 0 minmax(0,1fr) ${inspectorColumn ? 'clamp(320px,26%,400px)' : '0'}`;
   if (collapsed) return `minmax(0,1fr) 0 0${inspectorColumn ? ' var(--insp-w)' : ' 0'}`;
   return `var(--thread-w) var(--splitter-w) minmax(0,1fr)${inspectorColumn ? ' var(--insp-w)' : ' 0'}`;

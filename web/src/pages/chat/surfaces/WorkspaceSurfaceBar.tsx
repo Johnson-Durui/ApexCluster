@@ -1,6 +1,6 @@
 // Tabs of the right side of the workbench, the receipt first. Arrow keys, Home and End move between them.
 // The task layouts (LAYOUT_PRESETS) are in the command palette.
-import { useRef, type KeyboardEvent } from 'react';
+import { useEffect, useRef, type KeyboardEvent } from 'react';
 import { Icon } from '../../../components/ui';
 import { useI18n } from '../../../lib/i18n';
 import { WORDS } from '../../../components/receipt/Receipt';
@@ -27,6 +27,15 @@ export function WorkspaceSurfaceBar({
   const { t, locale } = useI18n();
   const w = WORDS[locale];
   const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
+
+  // The open tab is in sight, also where the row of tabs is wider than the window.
+  useEffect(() => {
+    const tab = tabRefs.current[WORKSPACE_SURFACES.findIndex(item => item.id === active)];
+    const row = tab?.parentElement;
+    if (!tab || !row || row.scrollWidth <= row.clientWidth) return;
+    const box = tab.getBoundingClientRect(), outer = row.getBoundingClientRect();
+    row.scrollLeft += box.left - outer.left - (outer.width - box.width) / 2;
+  }, [active]);
 
   function onTabKeyDown(event: KeyboardEvent<HTMLDivElement>) {
     const idx = WORKSPACE_SURFACES.findIndex(item => item.id === active);

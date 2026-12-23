@@ -80,4 +80,10 @@ describe('workspace layout', () => {
     expect(gridTemplate({ maximised: false, collapsed: false, inspectorColumn: false })).toBe('var(--thread-w) var(--splitter-w) minmax(0,1fr) 0');
     expect(gridTemplate({ maximised: false, collapsed: false, inspectorColumn: true })).toBe('var(--thread-w) var(--splitter-w) minmax(0,1fr) var(--insp-w)');
   });
+
+  it('shows one part at a time on a phone: the chat, the right side, or the details', () => {
+    expect(gridTemplate({ maximised: false, collapsed: true, inspectorColumn: false, single: true })).toBe('minmax(0,1fr) 0 0 0');
+    expect(gridTemplate({ maximised: true, collapsed: true, inspectorColumn: false, single: true })).toBe('0 0 minmax(0,1fr) 0');
+    expect(gridTemplate({ maximised: true, collapsed: true, inspectorColumn: true, single: true })).toBe('0 0 0 minmax(0,1fr)');
+  });
 });
