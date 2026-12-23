@@ -75,7 +75,7 @@ export function useChatStream(target: ChatTarget, handoff: { current: string }) 
             const page = await chatApi.trace(snapshot.chat.id, since, controller.signal);
             const events = page.items.filter(event => event.seq <= through);
             if (!alive) return;
-            dispatch({ type: 'history', chatId: snapshot.chat.id, events: events.filter(event => ['tool_started', 'tool_result', 'tool_error', 'test_result'].includes(event.type)) });
+            dispatch({ type: 'history', chatId: snapshot.chat.id, events: events.filter(event => ['tool_started', 'tool_result', 'tool_error', 'test_result', 'log_gap'].includes(event.type)) });
             const next = page.items.at(-1)?.seq ?? since;
             if (next <= since) break;
             since = next;

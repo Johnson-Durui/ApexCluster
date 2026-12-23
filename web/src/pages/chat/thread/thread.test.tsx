@@ -5,7 +5,7 @@ import type { AgentTask, ChatMessage, ChatRecord } from '../../../lib/chat-api';
 import { emptyChatState, reduceChat } from '../chatModel';
 import { MessageItem } from './AnswerCard';
 import { ActivityList, ThinkingLine } from './TurnBlock';
-import { threadItemCount } from './Thread';
+import { Thread, threadItemCount, type ThreadProps } from './Thread';
 
 const gateMessage = (patch: Partial<ChatMessage>): ChatMessage => ({
   id: 'g', seq: 3, role: 'user', text: '关卡 A 确认通过', createdAt: '2026-11-19T07:47:00Z', turnId: 'gate-turn',
@@ -57,6 +57,42 @@ describe('thread messages', () => {
     const html = render({ id: 'u', seq: 1, role: 'user', text: '  两个空格\n第二行', createdAt: '', turnId: 'turn' });
     expect(html).toContain('chat-message user');
     expect(html).toContain('  两个空格\n第二行');
+  });
+});
+
+const thread = (patch: Partial<ThreadProps>) => renderToStaticMarkup(<Thread state={emptyChatState()} chat={null} model={null} demo={false} loading={false} loadError=""
+  onRetryLoad={() => {}} notice="" backfill={false} band={null} mapCollapsed onExpandMap={() => {}} welcome={null} question={null} gateCard={null} gate={null} onGate={() => {}}
+  onOpenInspector={() => {}} older={{ available: false, loading: false, error: '', onLoad: () => {} }} composer={null} {...patch} />);
+
+describe('the end of a turn', () => {
+  const ended = (acceptance?: AgentTask['acceptance']) => chat([task({ status: 'completed', ...(acceptance ? { acceptance } : {}) })]);
+  const both = (value: ChatRecord) => [renderToStaticMarkup(<ActivityList chat={value} tools={[]} turnId="turn" />), /<summary>.*?<\/summary>/.exec(thread({ chat: value }))![0]];
+
+  it('says in the turn and below the thread that nobody checked the work, and why', () => {
+    const [turn, below] = both(ended({ state: 'unchecked', reason: '没有交给别人检查' }));
+    expect(turn).toMatch(/st idle unchecked.*没人验过.*没有交给别人检查/);
+    for (const html of [turn!, below!]) { expect(html).toContain('没人验过'); expect(html).not.toContain('已完成'); expect(html).not.toContain('st ok'); }
+  });
+
+  it('names who accepted the work, and keeps the plain word for a turn without a result to check', () => {
+    for (const html of both(ended({ state: 'accepted', by: 'astra' }))) expect(html).toMatch(/st ok accepted.*已验收 · Astra/);
+    for (const html of both(ended())) expect(html).toContain('已完成');
+  });
+});
+
+describe('a lost piece of the record', () => {
+  it('is one quiet line where it happened, however many events were lost', () => {
+    const message = (seq: number, at: string): ChatMessage => ({ id: `m${seq}`, seq, role: 'user', text: `第${seq}条`, createdAt: at });
+    const gap = (seq: number) => ({ seq, chatId: 'c', type: 'log_gap', at: '2026-11-19T08:00:00Z', data: {} });
+    const snapshot = { chat: { ...chat([]), seq: 10 }, messages: [message(1, '2026-11-19T07:40:00Z'), message(2, '2026-11-19T09:00:00Z')], capabilities: [], streams: [], recentEvents: [gap(8)] };
+    let state = reduceChat(emptyChatState(), { type: 'snapshot', snapshot });
+    state = reduceChat(state, { type: 'history', chatId: 'c', events: [gap(6), gap(7)] });
+    const html = thread({ state, chat: state.chat });
+    expect(html.match(/这里有一段记录没存下来/g)).toHaveLength(1);
+    expect(html.indexOf('第1条')).toBeLessThan(html.indexOf('没存下来'));
+    expect(html.indexOf('没存下来')).toBeLessThan(html.indexOf('第2条'));
+    const later = reduceChat(state, { type: 'event', event: { ...gap(11), at: '2026-11-19T10:00:00Z' } });
+    expect(thread({ state: later, chat: later.chat }).match(/没存下来/g)).toHaveLength(2);
   });
 });
 

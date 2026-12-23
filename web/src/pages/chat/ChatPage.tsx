@@ -15,6 +15,8 @@ import ChatInspector from './ChatInspector';
 import ChatMap from './ChatMap';
 import ChatWorkspace from './ChatWorkspace';
 import { activeTask, isLiveOrigin, pendingUserTicket, visibleStreams } from './chatModel';
+import { useI18n } from '../../lib/i18n';
+import { acceptanceView } from './acceptance';
 import { parseChatHash } from './chatNavigation';
 import { ChatStatusSlots, IdChip } from './ChatStatusSlots';
 import { CollabPopover } from './composer/CollabPopover';
@@ -83,6 +85,7 @@ export default function ChatPage() {
 }
 
 function ChatSession({ route, handoff }: { route: Route; handoff: { current: string } }) {
+  const { locale, t } = useI18n();
   const stream = useChatStream({ chatId: route.chatId, fresh: route.fresh }, handoff);
   const { state, dispatch, loading, loadError } = stream;
   const errorSink = useRef<(message: string) => void>(() => undefined);
@@ -285,6 +288,7 @@ function ChatSession({ route, handoff }: { route: Route; handoff: { current: str
     lastRoot.current = model.rootStatus;
     if (!chat || !live || before === model.rootStatus || model.rootStatus !== 'completed' || !before) return;
     const files = model.counts.artifacts;
+    const end = acceptanceView(chat.tasks.find(task => task.id === chat.turns.at(-1)?.rootTaskId)?.acceptance, locale);
     document.querySelectorAll<HTMLElement>('.chat-delivery .deliv-card').forEach((card, index) => {
       if (index < 12)
         animateOnce(
@@ -298,13 +302,11 @@ function ChatSession({ route, handoff }: { route: Route; handoff: { current: str
     });
     toast({
       id: `chat-done-${chat.id}`,
-      title: '已完成',
-      body: files
-        ? `${files} 个交付文件${chat.artifacts.every(item => item.projectExport?.status === 'saved') ? '已保存到项目' : ''}`
-        : undefined,
+      title: end?.label ?? t('已完成', 'Completed'),
+      body: [end?.reason, files ? `${files} 个交付文件${chat.artifacts.every(item => item.projectExport?.status === 'saved') ? '已保存到项目' : ''}` : ''].filter(Boolean).join(' · ') || undefined,
       actions: files ? [{ label: '查看交付物', primary: true, onClick: () => openInspectorTo('files') }] : undefined,
     });
-  }, [model.rootStatus, live, chat, model.counts.artifacts]);
+  }, [model.rootStatus, live, chat, model.counts.artifacts, locale, t]);
 
   async function stop() {
     if (!chat || stopping) return;

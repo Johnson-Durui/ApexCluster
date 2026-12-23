@@ -4,6 +4,8 @@
 import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
 import type { ChatRecord, WaitTicket } from '../../../lib/chat-api';
 import { Icon, Status, Tag, type StatusKind } from '../../../components/ui';
+import { useI18n, type Locale } from '../../../lib/i18n';
+import { acceptanceView } from '../acceptance';
 import { activeTask, activityAnchors, isLiveOrigin, publicActivities, type ChatState } from '../chatModel';
 import { ArtifactList, AttachmentList, attachmentsForMessage, QuestionCard, TaskTree, TodoList, ToolEvidenceList } from '../ChatPanels';
 import type { Observatory } from '../observatoryModel';
@@ -12,7 +14,7 @@ import { MessageItem } from './AnswerCard';
 import { ConnectionNotice } from './ConnectionNotice';
 import { FollowPill } from './FollowPill';
 import { SeatStrip } from './SeatStrip';
-import { activityRows, TurnBlock } from './TurnBlock';
+import { activityRows, directAnswerLabel, TurnBlock } from './TurnBlock';
 import { useFollowLatest } from './useFollowLatest';
 import { seatLabel } from './seats';
 
@@ -54,7 +56,7 @@ export function threadItemCount(chat: ChatRecord | null, state: ChatState): numb
   return state.messages.length + rows;
 }
 
-function progressOf(chat: ChatRecord, ticket: boolean): { kind: StatusKind; label: string; count: string } {
+function progressOf(chat: ChatRecord, ticket: boolean, locale: Locale): { kind: StatusKind; label: string; count: string; className?: string } {
   const canStop = chat.tasks.some(activeTask);
   const completed = chat.tasks.filter(task => task.status === 'completed').length;
   const root = chat.tasks.find(task => task.id === chat.turns.at(-1)?.rootTaskId) ?? chat.tasks.filter(task => !task.parentTaskId).at(-1);
@@ -64,11 +66,14 @@ function progressOf(chat: ChatRecord, ticket: boolean): { kind: StatusKind; labe
   if (outcome === 'failed') return { kind: 'err', label: '任务执行失败', count: '查看过程' };
   if (outcome === 'interrupted') return { kind: 'err', label: '任务已中断', count: '查看过程' };
   if (outcome === 'cancelled') return { kind: 'stop', label: '任务已停止', count: '查看过程' };
+  const end = outcome === 'completed' ? acceptanceView(root?.acceptance, locale) : null;
+  if (end) return { kind: end.kind, className: end.className, label: end.label, count: `${completed} / ${chat.tasks.length} · 查看过程` };
   return { kind: 'ok', label: `${completed} / ${chat.tasks.length} 项任务已完成`, count: '查看过程' };
 }
 
 export function Thread(props: ThreadProps) {
   const { state, chat, model, loading } = props;
+  const { locale, t } = useI18n();
   const log = useRef<HTMLDivElement>(null);
   const firstSeen = useRef<Map<string, number> | null>(null);
   const [gateHidden, setGateHidden] = useState(false);
@@ -101,7 +106,12 @@ export function Thread(props: ThreadProps) {
     }
   }
   const rootOf = (turnId?: string) => chat?.tasks.find(task => task.turnId === turnId && !task.parentTaskId);
-  const progress = chat?.tasks.length ? progressOf(chat, Boolean(props.question)) : null;
+  const progress = chat?.tasks.length ? progressOf(chat, Boolean(props.question), locale) : null;
+
+  const gapAfter = (index: number) => {
+    const next = state.messages[index + 1];
+    return state.gaps?.some(gap => gap.at >= state.messages[index]!.createdAt && (!next || gap.at < next.createdAt)) ?? false;
+  };
 
   function jumpToTurn(matchedTurnId: string) {
     const area = log.current;
@@ -129,7 +139,7 @@ export function Thread(props: ThreadProps) {
           <button type="button" className="btn" onClick={props.onRetryLoad}><Icon name="refresh" size={14} />重试</button>
         </section> : null}
         {props.welcome}
-        {state.messages.map(message => {
+        {state.messages.map((message, index) => {
           const anchor = message.turnId ? anchors.get(message.turnId) : undefined;
           const root = rootOf(message.turnId);
           const turn = message.turnId ? turnsById.get(message.turnId) : undefined;
@@ -153,7 +163,7 @@ export function Thread(props: ThreadProps) {
           const messageLead = turn?.directBot
             ? seatLabel(turn.directBot)
             : turn?.guardOutcome === 'direct_answer'
-              ? (turn.guardModel ? `小模型直答 · ${turn.guardModel}` : '小模型直答')
+              ? directAnswerLabel(turn, t)
               : seatLabel(seat);
           const files = chat ? attachmentsForMessage(chat.attachments ?? [], message) : [];
           const messageDomId = message.turnId && message.role === 'user' ? `turn-${message.turnId}` : undefined;
@@ -162,10 +172,11 @@ export function Thread(props: ThreadProps) {
             <MessageItem id={messageDomId} message={message} lead={messageLead} seat={seat} demo={props.demo} fresh={fresh(message.id)}
               attachments={files.length && chat ? <AttachmentList chatId={chat.id} attachments={files} tasks={chat.tasks} /> : null} />
             {anchor?.before ? null : turnBlock}
+            {gapAfter(index) ? <p className="log-gap">{t('这里有一段记录没存下来', 'A part of the record could not be saved here.')}</p> : null}
           </Fragment>;
         })}
         {chat && progress ? <details className="chat-progress">
-          <summary><Status kind={progress.kind}>{progress.label}</Status><span className="progress-count mono">{progress.count}</span><Icon name="chevron-down" size={13} /></summary>
+          <summary><Status kind={progress.kind} className={progress.className}>{progress.label}</Status><span className="progress-count mono">{progress.count}</span><Icon name="chevron-down" size={13} /></summary>
           <TaskTree tasks={chat.tasks} invocations={chat.invocations} fanoutGroups={chat.fanoutGroups} />
           {chat.todos?.length ? <div className="inline-todos"><h3>程序计划</h3><TodoList todos={chat.todos} /></div> : null}
           {state.tools.length ? <details className="inline-tools"><summary>工具调用记录 · {state.tools.length}</summary><ToolEvidenceList tools={state.tools} /></details> : null}

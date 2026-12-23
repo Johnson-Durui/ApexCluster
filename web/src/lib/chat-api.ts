@@ -111,6 +111,8 @@ export interface ChatSceneProfile {
   displayName: string;
   aliases?: string[];
   recommendedSkills: string[];
+  /** Why the team of this scene is not the one that works: somebody in it cannot be reached. */
+  teamNote?: string;
 }
 
 export interface SceneClassification {
@@ -319,6 +321,8 @@ export interface ChatTeamConfiguration {
     leadModel?: string;
     delegation: DelegationMode;
     seats: Array<{ id: string; model?: string; available: boolean }>;
+    /** Seats of the shipped team that another model fills, because the intended one does not work on this computer. */
+    changes?: Array<{ seatId: string; from: string; to: string }>;
   };
   options: SelectableAgentOption[];
 }
@@ -404,6 +408,11 @@ export interface ChatTurn {
   sceneProfileId?: string;
   fabelPlanSummary?: string;
 }
+/** Who confirmed the final state of a finished turn; the program writes it (src/chat/types.ts). */
+export type TurnAcceptance =
+  | { state: 'accepted'; by: ChatRole }
+  | { state: 'reviewed'; by: ChatRole; reason: string }
+  | { state: 'unchecked'; reason: string };
 export interface AgentTask {
   id: string; turnId: string; parentTaskId?: string; role: ChatRole; goal: string;
   status: TaskStatus; createdAt: string; updatedAt: string; segment: number;
@@ -413,6 +422,8 @@ export interface AgentTask {
   groupId?: string;
   profileId?: 'general' | 'document' | 'spreadsheet' | 'presentation' | 'research' | 'image' | 'video';
   evidenceHashes?: string[]; sourceCoverage?: Record<string, number[]>; sourceCoverageHashes?: Record<string, string>;
+  /** Only on finished main tasks that changed or produced something. */
+  acceptance?: TurnAcceptance;
 }
 export interface Invocation {
   id: string; taskId: string; segment: number; status: InvocationStatus; startedAt: string; endedAt?: string;
@@ -471,7 +482,15 @@ export interface ChatPipeline {
   gates: { clarify: 'user' | 'auto'; architecture: 'user' | 'auto'; delivery: 'user' | 'auto' };
   implementation?: { error?: string; milestones: Array<{ id: string; status: string }> };
 }
-export interface ChatSummary { id: string; title: string; workspaceId?: string; updatedAt: string; status: string; team?: FrozenChatTeam }
+export interface ChatSummary {
+  id: string; title: string; workspaceId?: string; updatedAt: string; team?: FrozenChatTeam;
+  /** The state of the last turn; idle before the first message, waiting_user at an open gate. */
+  status: string;
+  gate?: PipelineGateId;
+  acceptance?: TurnAcceptance;
+  /** Why this chat cannot be opened. Its files are still there. */
+  problem?: string;
+}
 export interface ChatEvent {
   seq: number; chatId: string; type: string; at: string; data: unknown;
   taskId?: string; parentTaskId?: string; invocationId?: string; turnId?: string;
