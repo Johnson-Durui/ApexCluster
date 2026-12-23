@@ -13,7 +13,8 @@
  * - 一切联网：部分克隆的按需下载和 LFS 下载都会启动仓库指定的 ssh、凭据助手或传输程序。
  */
 import { spawn, spawnSync } from 'node:child_process';
-import { statSync } from 'node:fs';
+import { existsSync, readdirSync, statSync } from 'node:fs';
+import path from 'node:path';
 import { killTree, resolveCommand, scrubEnv, type ResolvedCommand } from './process.js';
 
 export class GitError extends Error {
@@ -239,6 +240,26 @@ export async function runGit(command: GitCommand, args: readonly string[], run: 
 
 export async function gitText(command: GitCommand, args: readonly string[], run: GitRun): Promise<string> {
   return (await runGit(command, args, run)).stdout.toString('utf8');
+}
+
+/**
+ * 把工作区的全部改动放进索引，但不进入嵌套的仓库。
+ * `git add` 会在每个已登记的嵌套仓库里再启动一次 git 去找改动，那时生效的是那个仓库自己的设置和过滤程序。
+ * 所以把它们排除在外，只登记各自的提交号，和 git 一向的记法相同；里面的文件不进入这棵树。
+ */
+export async function stageAll(folder: string, run: (args: string[], input?: string) => Promise<string>): Promise<void> {
+  const links = [...new Set((await run(['ls-files', '-z', '--stage'])).split('\0').flatMap(line => line.startsWith('160000 ') ? [line.slice(line.indexOf('\t') + 1)] : []))];
+  // 里面的 .git 已经删掉，就是普通文件夹了：不再当作仓库，让它的文件照常进入。
+  const plain = new Set(links.filter(name => !existsSync(path.join(folder, name, '.git')) && hasEntries(path.join(folder, name))));
+  if (plain.size) await run(['update-index', '--force-remove', '-z', '--stdin'], [...plain].map(name => `${name}\0`).join(''));
+  const nested = links.filter(name => !plain.has(name));
+  if (!nested.length) { await run(['add', '-A']); return; }
+  await run(['add', '-A', '--pathspec-from-file=-', '--pathspec-file-nul'], ['.', ...nested.map(name => `:(exclude,literal)${name}`)].join('\0'));
+  await run(['update-index', '--remove', '-z', '--stdin'], nested.map(name => `${name}\0`).join(''));
+}
+
+function hasEntries(folder: string): boolean {
+  try { return readdirSync(folder).length > 0; } catch { return false; }
 }
 
 /** 目录不在任何仓库的工作树里时返回 null；读不了的原因则如实抛出，不能冒充“没有改动”。 */

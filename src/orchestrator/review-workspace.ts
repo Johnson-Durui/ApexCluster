@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { lstatSync, realpathSync, statSync } from 'node:fs';
 import { lstat, readFile, realpath, rm, stat } from 'node:fs/promises';
 import path from 'node:path';
-import { gitArguments, openGit, openGitSync, type GitCommand } from '../adapters/git.js';
+import { gitArguments, openGit, openGitSync, stageAll, type GitCommand } from '../adapters/git.js';
 import { runProcess, type RunProcessResult } from '../adapters/process.js';
 
 // runProcess 的内存尾部默认会截断；Git 树/状态一旦截断会造成错误的“未变化”结论。
@@ -59,11 +59,12 @@ async function git(
   args: string[],
   signal?: AbortSignal,
   acceptedExitCodes: readonly number[] = [0],
+  input: string | null = null,
 ): Promise<RunProcessResult> {
   const result = await runProcess(command, gitArguments(args), {
     cwd,
     env: command.env,
-    stdinText: null,
+    stdinText: input,
     timeoutMs: 60_000,
     signal,
     tailBytes: MAX_GIT_OUTPUT_CHARS,
@@ -269,7 +270,7 @@ export async function captureWorkspace(workspaceDir: string, signal?: AbortSigna
   const baselineCommit = previous.exitCode === 0 ? output(previous) : null;
   if (baselineCommit) validateObjectId(baselineCommit, '基线提交');
 
-  await git(command, directory, ['add', '-A'], signal);
+  await stageAll(directory, async (args, input) => (await git(command, directory, args, signal, [0], input)).stdoutTail);
   const staged = await git(command, directory, ['diff', '--cached', '--quiet'], signal, [0, 1]);
   if (staged.exitCode === 1 || baselineCommit === null) {
     await git(

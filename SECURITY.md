@@ -30,7 +30,7 @@ ApexCluster runs on your computer, for you. It guards against web pages, against
 - **Private files are known by name.** A secret in an ordinary file such as `config.yaml` is an ordinary file, and a command, or a command-line agent with file tools of its own, can read whatever its sandbox can reach.
 - **`local-unsafe` is no sandbox**, and neither is the clean copy of a receipt. The checks of a receipt, and the install scripts before them, are code of the repository and run with your rights.
 - **A receipt is not signed.** Its seal shows a changed number, not a deliberate forger. `receipt verify` runs the checks again.
-- **Repositories inside a managed build folder.** The workbench records a build with `git add`. If a model put another repository into that folder, a filter from its settings can run then, outside the sandbox of the model.
+- **Repositories inside a managed build folder** are recorded by their commit, as Git does it. A reviewer does not see the files in them.
 - **A bot bridge asks nobody for a login.** It refuses web pages, listens on `127.0.0.1`, and refuses any other address unless `BOT_ALLOW_REMOTE=1` is set.
 - **A data folder shared with a container or another computer** is not noticed by the check for a second workbench.
 

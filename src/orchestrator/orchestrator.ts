@@ -59,7 +59,7 @@ import type { DesignRole, DocBasis, DocKind, DocRequest, DocVersion, GateId, Jud
 import { newRunId, newSeed, shortHash } from '../core/util.js';
 import { extractJson, validateOutput, type ValidationContext, type ValidationResult } from '../core/validate.js';
 import { verifyAcceptance, type ToolLogItem } from '../core/verify-mvp.js';
-import { openGit } from '../adapters/git.js';
+import { gitText, openGit, stageAll } from '../adapters/git.js';
 import { resolveCommand, runSimple } from '../adapters/process.js';
 import { dispatchBlockReason, recordUnconfirmedProcess } from '../adapters/dispatch-safety.js';
 import { modelReported, type AdapterProgress, type AdapterResult, type ModelAdapter, type ModelTaskSpec, type TaskContext } from '../adapters/types.js';
@@ -2418,12 +2418,14 @@ export class Orchestrator {
         job.gitRepo = false;
       } else {
         const git = await openGit(job.workspaceDir, { env: { GIT_AUTHOR_NAME: 'workbench', GIT_AUTHOR_EMAIL: 'workbench@localhost', GIT_COMMITTER_NAME: 'workbench', GIT_COMMITTER_EMAIL: 'workbench@localhost' } });
-        const { env } = git;
-        const a = await runSimple(git, ['init', '-q'], { cwd: job.workspaceDir, env });
-        if (a.exitCode === 0) ensureGeneratedWorkspaceExcludes(job.workspaceDir);
-        const b = a.exitCode === 0 ? await runSimple(git, ['add', '-A'], { cwd: job.workspaceDir, env }) : a;
-        const c = b.exitCode === 0 ? await runSimple(git, ['commit', '-q', '-m', `MVP spec ${job.spec.ref}`], { cwd: job.workspaceDir, env }) : b;
-        job.gitRepo = c.exitCode === 0;
+        const run = (args: string[], input?: string) => gitText(git, args, { cwd: job.workspaceDir, input });
+        try {
+          await run(['init', '-q']);
+          ensureGeneratedWorkspaceExcludes(job.workspaceDir);
+          await stageAll(job.workspaceDir, run);
+          await run(['commit', '-q', '-m', `MVP spec ${job.spec.ref}`]);
+          job.gitRepo = true;
+        } catch { job.gitRepo = false; }
       }
     }
     job.status = 'running';

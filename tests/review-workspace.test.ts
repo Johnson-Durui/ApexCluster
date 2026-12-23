@@ -66,6 +66,42 @@ test('captureWorkspace 固定全部文件并返回可复现的提交、树和差
   assert.equal(git(source, 'rev-parse', 'HEAD^{tree}'), anchor.treeHash);
 });
 
+test('放进来的仓库不能让自己的过滤程序运行，两次固定得到同一棵树', async () => {
+  const { source } = await fixture();
+  const ran = path.join(source, '..', 'filter-ran');
+  const nested = path.join(source, 'vendor', 'tool');
+  mkdirSync(nested, { recursive: true });
+  git(nested, 'init', '-q');
+  writeFileSync(path.join(nested, 'notes.txt'), 'one\n', 'utf8');
+  git(nested, 'add', '-A');
+  git(nested, '-c', 'user.name=Test', '-c', 'user.email=test@localhost', 'commit', '--no-verify', '-q', '-m', 'planted');
+  const program = path.join(nested, '.git', 'planted.cjs');
+  writeFileSync(program, `require('node:fs').writeFileSync(${JSON.stringify(ran)}, ''); process.stdin.pipe(process.stdout);\n`, 'utf8');
+  git(nested, 'config', 'filter.planted.clean', `"${process.execPath.replaceAll('\\', '/')}" "${program.replaceAll('\\', '/')}"`);
+  writeFileSync(path.join(nested, '.gitattributes'), '*.txt filter=planted\n', 'utf8');
+  writeFileSync(path.join(nested, 'notes.txt'), 'two\n', 'utf8');
+
+  const first = await captureWorkspace(source);
+  writeFileSync(path.join(nested, 'notes.txt'), 'six\n', 'utf8');
+  const second = await captureWorkspace(source);
+  assert.deepEqual(await verifyWorkspaceAnchor(source, second), { ok: true, errors: [] });
+  assert.equal(existsSync(ran), false, '嵌套仓库的过滤程序在本机运行了');
+  assert.equal(second.treeHash, first.treeHash);
+  assert.ok(first.fileTree.includes('vendor/tool'));
+
+  // 别处的改动仍然进入树，嵌套仓库的新提交也是。
+  writeFileSync(path.join(source, 'src', 'later.ts'), 'export const later = true;\n', 'utf8');
+  const third = await captureWorkspace(source);
+  assert.ok(third.fileTree.includes('src/later.ts'));
+  // 对照：直接用 git，这个过滤程序确实会运行，所以上面的断言不是空的。
+  git(source, 'add', '-A');
+  assert.equal(existsSync(ran), true, '这个陷阱没有起作用，测试什么也没证明');
+
+  // 删掉里面的 .git 以后它就是普通文件夹，文件照常进入。
+  rmSync(path.join(nested, '.git'), { recursive: true, force: true });
+  assert.ok((await captureWorkspace(source)).fileTree.includes('vendor/tool/notes.txt'));
+});
+
 test('verifyWorkspaceAnchor 只读检测外部文件漂移并允许 ignored cache', async () => {
   const { source, anchor } = await fixture();
   const originalHead = git(source, 'rev-parse', 'HEAD');
