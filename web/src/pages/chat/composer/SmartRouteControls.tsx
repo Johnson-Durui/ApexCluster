@@ -182,6 +182,8 @@ export function botDisplayName(id: BotId): string {
 export interface SmartRouteControlsProps {
   target: SmartRouteTarget;
   input: string;
+  /** This message opens the chat and nobody was chosen by hand: only then does the kind of task decide who takes it. */
+  opensChat: boolean;
   chatId?: string;
   workspaceId?: string;
   hasAttachments?: boolean;
@@ -200,6 +202,7 @@ export interface SmartRouteControlsProps {
 export function SmartRouteControls({
   target,
   input,
+  opensChat,
   chatId,
   workspaceId,
   hasAttachments = false,
@@ -296,8 +299,8 @@ export function SmartRouteControls({
   }
 
   // The server decides; until it has answered, the same rules in this file give a first guess.
-  const guess = activeBot || target !== 'auto' ? null : serverPreview?.scene.matched ? serverPreview.scene : localScene;
-  const taker = guess ? sceneWords(guess, locale) : null;
+  const guess = !opensChat || activeBot || target !== 'auto' ? null : serverPreview?.scene.matched ? serverPreview.scene : localScene;
+  const taker = guess ? serverPreview?.teamNote ?? sceneWords(guess, locale) : null;
   const guard = serverPreview?.guard;
   const answered = !activeBot && target === 'auto' && guard?.outcome === 'direct_answer' ? guard.decision.reason : null;
   if (!taker && answered === null && !activeBot && target !== 'fabel' && !fabelPreview && !botError && !fabelError) return null;

@@ -508,6 +508,7 @@ function ChatSession({ route, handoff }: { route: Route; handoff: { current: str
                     <SmartRouteControls
                       target={send.smartTarget}
                       input={send.input}
+                      opensChat={!started && send.mode === 'normal' && send.teamDraft.mode !== 'custom'}
                       chatId={chat?.id}
                       workspaceId={grants.selected || undefined}
                       hasAttachments={send.pending.length > 0}

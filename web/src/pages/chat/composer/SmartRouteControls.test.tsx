@@ -127,7 +127,7 @@ describe('SmartRouteControls local detection helpers', () => {
 });
 
 describe('what is said above the text', () => {
-  const show = (patch: Partial<SmartRouteControlsProps>) => renderToStaticMarkup(<SmartRouteControls target="auto" input="" initialBots={[stoppedGrok, runningMuse]} fabelPreview={null} onFabelPreview={vi.fn()} disableLiveFetch {...patch} />);
+  const show = (patch: Partial<SmartRouteControlsProps>) => renderToStaticMarkup(<SmartRouteControls target="auto" input="" opensChat initialBots={[stoppedGrok, runningMuse]} fabelPreview={null} onFabelPreview={vi.fn()} disableLiveFetch {...patch} />);
 
   it('says nothing about an ordinary message', () => {
     expect(show({})).toBe('');
@@ -139,6 +139,21 @@ describe('what is said above the text', () => {
     expect(design).toContain('会交给 Claude');
     expect(design).not.toMatch(/claudedesign|Astra|自动路由/);
     expect(show({ input: '帮我写一篇学术论文文献综述并整理 LaTeX 三线表' })).toContain('会交给 GPT 和 Claude');
+  });
+
+  it('promises nobody in particular when the message does not decide who works on it', () => {
+    const input = '设计一套软件界面 UI/UX 交互原型和组件规范';
+    // In a chat that has started, or with a team or steps chosen by hand.
+    expect(show({ input, opensChat: false })).toBe('');
+    // The team for this kind of task cannot work on this computer: the server says who takes it instead.
+    const teamNote = '这类任务推荐的分工里，claude-opus-5-5 在这台电脑上不能用，所以由默认的分工来做';
+    const initialPreview: ChatRoutePreviewResponse = {
+      scene: { matched: true, scene: 'design', classification: { scene: 'design', confidence: 0.9, score: 3, matchedSignals: [], reason: 'design' } } as never,
+      guard: { outcome: 'proceed', reason: '' }, recommendedSkills: [], teamNote,
+    };
+    const html = show({ input, initialPreview });
+    expect(html).toContain(teamNote);
+    expect(html).not.toContain('会交给 Claude');
   });
 
   it('offers to start a bot that does not run, and only then', () => {
