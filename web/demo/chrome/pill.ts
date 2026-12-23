@@ -25,13 +25,13 @@
 // toast() does nothing and setSpeed() still changes the clock.
 import './pill.css';
 import { getSpeed, onSpeed, setSpeed, type Speed } from '../mock/clock';
+import { inWords, say } from '../mock/language';
 
 const STORAGE_KEY = 'mawb-demo:pill';
 const PLAY_HASH = '#/?new=1&demo=play';
 const PRODUCT_URL = './demo-project/index.html';
 const REPO_URL = 'https://github.com/Johnson-Durui/ApexCluster';
-const LABEL_HEAD = '在线演示';
-const LABEL_TAIL = ' · 预设数据，不调用任何模型';
+const labelText = () => ({ head: say('在线演示', 'Demo'), tail: say(' · 预设数据，不调用任何模型', ' · prepared data, no model is called') });
 const TOAST_MS = 4200;
 const SPEEDS: readonly Speed[] = [1, 2, 4];
 /** Space kept free between the pill and the status cells on either side. */
@@ -65,19 +65,17 @@ function element<K extends keyof HTMLElementTagNameMap>(tag: K, className: strin
   return node;
 }
 
-function button(className: string, text: string, title: string): HTMLButtonElement {
+function button(className: string, text?: string): HTMLButtonElement {
   const node = element('button', className, text);
   node.type = 'button';
-  node.title = title;
   return node;
 }
 
-function link(text: string, href: string, title: string, rel: string): HTMLAnchorElement {
-  const node = element('a', 'mdp-link', text);
+function link(href: string, rel: string): HTMLAnchorElement {
+  const node = element('a', 'mdp-link');
   node.href = href;
   node.target = '_blank';
   node.rel = rel;
-  node.title = title;
   return node;
 }
 
@@ -93,12 +91,12 @@ function secondsLeft(gate: Gate): number | null {
 function gateText(gate: Gate, compact: boolean, widest = false): string {
   const seconds = widest && gate.autoAt !== undefined ? WIDEST_SECONDS : secondsLeft(gate);
   if (compact) {
-    if (seconds === null) return `关卡 ${gate.gate} · 等你确认`;
-    return seconds > 0 ? `关卡 ${gate.gate} · ${seconds} 秒` : `关卡 ${gate.gate} · 确认中`;
+    if (seconds === null) return say(`关卡 ${gate.gate} · 等你确认`, `Gate ${gate.gate} · your turn`);
+    return seconds > 0 ? say(`关卡 ${gate.gate} · ${seconds} 秒`, `Gate ${gate.gate} · ${seconds} s`) : say(`关卡 ${gate.gate} · 确认中`, `Gate ${gate.gate} · confirming`);
   }
-  const head = `关卡 ${gate.gate} 等待你确认`;
+  const head = say(`关卡 ${gate.gate} 等待你确认`, `Gate ${gate.gate} waits for you`);
   if (seconds === null) return head;
-  return seconds > 0 ? `${head} · ${seconds} 秒后自动确认` : `${head} · 正在自动确认`;
+  return seconds > 0 ? say(`${head} · ${seconds} 秒后自动确认`, `${head} · confirms itself in ${seconds} s`) : say(`${head} · 正在自动确认`, `${head} · confirming itself`);
 }
 
 /** The composer's send button when the product shows one that can be pressed. */
@@ -146,7 +144,6 @@ export function installPill(): void {
 
   // ---------------------------------------------------------------- DOM
   const root = element('aside', 'mawb-demo-pill');
-  root.setAttribute('aria-label', '在线演示');
   root.dataset.collapsed = readCollapsed() ? 'true' : 'false';
   root.dataset.place = 'corner';
 
@@ -155,8 +152,8 @@ export function installPill(): void {
   dot.setAttribute('aria-hidden', 'true');
   // One inline label (not two flex items), so its text reads as one phrase to screen readers and innerText.
   const label = element('span', 'mdp-label');
-  const labelHead = element('b', 'mdp-label-head', LABEL_HEAD);
-  const labelTail = element('span', 'mdp-label-tail', LABEL_TAIL);
+  const labelHead = element('b', 'mdp-label-head');
+  const labelTail = element('span', 'mdp-label-tail');
   label.append(labelHead, labelTail);
   badge.append(dot, label);
 
@@ -164,23 +161,22 @@ export function installPill(): void {
   gateLine.setAttribute('role', 'status');
   gateLine.hidden = true;
 
-  const play = button('mdp-btn mdp-play', '▶ 播放完整演示', '打开新聊天并填入预设需求，按发送即开始');
-  const send = button('mdp-btn mdp-send', '发送 ↵', '发送已填入的预设需求');
+  const play = button('mdp-btn mdp-play');
+  const send = button('mdp-btn mdp-send');
   send.hidden = true;
 
   const speedGroup = element('span', 'mdp-speed');
   speedGroup.setAttribute('role', 'group');
-  speedGroup.setAttribute('aria-label', '播放速度');
   const speedButtons = SPEEDS.map(value => {
-    const node = button('mdp-speed-btn', `${value}×`, `${value} 倍速播放`);
+    const node = button('mdp-speed-btn', `${value}×`);
     node.dataset.speed = String(value);
     node.addEventListener('click', () => setSpeed(value));
     speedGroup.append(node);
     return node;
   });
 
-  const product = link('交付成品 ↗', PRODUCT_URL, '在新标签页打开演示交付的会议室预约工具', 'noopener');
-  const repo = link('GitHub ↗', REPO_URL, '在新标签页打开项目仓库', 'noopener noreferrer');
+  const product = link(PRODUCT_URL, 'noopener');
+  const repo = link(REPO_URL, 'noopener noreferrer');
 
   const body = element('span', 'mdp-body');
   /** Controls in display order. Each one leaves the strip for the menu when the gap is too narrow. */
@@ -189,21 +185,20 @@ export function installPill(): void {
   const dropOrder: HTMLElement[] = [repo, product, speedGroup, play];
   body.append(send, ...movable);
 
-  const more = button('mdp-more', '⋯', '更多演示控制');
+  const more = button('mdp-more', '⋯');
   more.setAttribute('aria-haspopup', 'true');
   more.setAttribute('aria-expanded', 'false');
   more.hidden = true;
 
-  const toggle = button('mdp-toggle', '', '');
+  const toggle = button('mdp-toggle', '');
   const toggleGlyph = element('span', 'mdp-toggle-glyph');
   toggleGlyph.setAttribute('aria-hidden', 'true');
   toggle.append(toggleGlyph);
 
   const menu = element('div', 'mdp-menu');
   menu.setAttribute('role', 'group');
-  menu.setAttribute('aria-label', '更多演示控制');
   menu.hidden = true;
-  const menuHead = element('p', 'mdp-menu-head', `${LABEL_HEAD}${LABEL_TAIL}`);
+  const menuHead = element('p', 'mdp-menu-head');
   const menuGate = element('p', 'mdp-menu-gate');
   menuGate.hidden = true;
   const menuItems = element('div', 'mdp-menu-items');
@@ -390,8 +385,8 @@ export function installPill(): void {
   const renderCollapse = () => {
     const collapsed = root.dataset.collapsed === 'true';
     toggle.setAttribute('aria-expanded', String(!collapsed));
-    toggle.setAttribute('aria-label', collapsed ? '展开演示控制' : '收起演示控制');
-    toggle.title = collapsed ? '展开演示控制' : '收起演示控制';
+    toggle.title = collapsed ? say('展开演示控制', 'Show the demo controls') : say('收起演示控制', 'Hide the demo controls');
+    toggle.setAttribute('aria-label', toggle.title);
     toggleGlyph.textContent = collapsed ? '‹' : '›';
     if (collapsed) closeMenu();
     scheduleLayout();
@@ -413,7 +408,6 @@ export function installPill(): void {
   document.addEventListener('keydown', event => {
     if (event.key === 'Escape' && !menu.hidden) { closeMenu(); more.focus(); }
   });
-  renderCollapse();
 
   // ---------------------------------------------------------------- speed
   const renderSpeed = (current: Speed) => {
@@ -454,7 +448,7 @@ export function installPill(): void {
     sendOffered = false;
     renderSend();
     if (target) target.click();
-    else showToast('请先在输入框中确认预设需求，再按发送。');
+    else showToast(say('请先在输入框中确认预设需求，再按发送。', 'Look at the prepared request in the text field first, then press send.'));
   });
   window.addEventListener('hashchange', renderSend);
 
@@ -488,6 +482,27 @@ export function installPill(): void {
       toastTimer = undefined;
     }, TOAST_MS);
   };
+
+  // ---------------------------------------------------------------- the words on it
+  const name = (node: HTMLElement, text: string, title: string) => { node.textContent = text; node.title = title; };
+  inWords(() => {
+    const { head, tail } = labelText();
+    root.setAttribute('aria-label', head);
+    labelHead.textContent = head;
+    labelTail.textContent = tail;
+    menuHead.textContent = `${head}${tail}`;
+    name(play, say('▶ 播放完整演示', '▶ Play the demo (in Chinese)'), say('打开新聊天并填入预设需求，按发送即开始', 'Opens a new chat with a prepared request; press send to begin. The conversation is in Chinese.'));
+    name(send, say('发送 ↵', 'Send ↵'), say('发送已填入的预设需求', 'Send the prepared request'));
+    name(product, say('交付成品 ↗', 'What it built ↗'), say('在新标签页打开演示交付的会议室预约工具', 'Opens the room booking tool from the demo in a new tab'));
+    name(repo, 'GitHub ↗', say('在新标签页打开项目仓库', 'Opens the repository in a new tab'));
+    speedGroup.setAttribute('aria-label', say('播放速度', 'Speed'));
+    for (const node of speedButtons) node.title = say(`${node.dataset.speed} 倍速播放`, `${node.dataset.speed} times as fast`);
+    more.title = say('更多演示控制', 'More demo controls');
+    menu.setAttribute('aria-label', more.title);
+    renderCollapse();
+    renderGate();
+    scheduleLayout();
+  });
 
   document.body.append(strip, root);
   attach();

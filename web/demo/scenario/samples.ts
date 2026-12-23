@@ -11,6 +11,7 @@ import {
   waitFor, type SeatModel,
 } from '../mock/chat-ops';
 import type { Script } from '../mock/chat-scheduler';
+import { say as either } from '../mock/language';
 import { registerText } from './content';
 import { PlainDriver } from './plain';
 import { createRoomDeskChat } from './roomdesk';
@@ -97,7 +98,7 @@ function* weeklyTurn(chat: DemoChat, root: ServerTask): Script {
 }
 
 function buildWeekly(id: string, wallBase: number): SampleBuild {
-  const chat = new DemoChat({ id, title: '整理一份周报模板', wallBase });
+  const chat = new DemoChat({ id, title: either('整理一份周报模板', 'A template for weekly reports'), wallBase });
   chat.driver = new PlainDriver(false);
   const root = firstTurn(chat, WEEKLY_PROMPT);
   chat.sched.spawn(weeklyTurn(chat, root));
@@ -268,7 +269,7 @@ function* readmeTurn(chat: DemoChat, root: ServerTask, driver: ReadmeDriver): Sc
 }
 
 function buildReadme(id: string, wallBase: number): SampleBuild {
-  const chat = new DemoChat({ id, title: 'README 中英对照', wallBase, workspaceId: 'w-roomdesk' });
+  const chat = new DemoChat({ id, title: either('README 中英对照', 'README in two languages'), wallBase, workspaceId: 'w-roomdesk' });
   const driver = new ReadmeDriver(false);
   chat.driver = driver;
   const root = firstTurn(chat, README_PROMPT);
@@ -282,7 +283,7 @@ export const SAMPLES: SampleDefinition[] = [
   {
     key: 'roomdesk', id: 'chat-r7d3k9m2p5xa', offsetMs: 2 * 24 * HOUR + 3 * HOUR + 20 * MINUTE,
     build: wallBase => ({
-      chat: createRoomDeskChat({ id: 'chat-r7d3k9m2p5xa', wallBase, clientMessageId: '6f1c2a9e-4b7d-4e2a-9c51-3d8e7a0b5f14', title: '会议室预约工具 RoomDesk', presetProject: true }),
+      chat: createRoomDeskChat({ id: 'chat-r7d3k9m2p5xa', wallBase, clientMessageId: '6f1c2a9e-4b7d-4e2a-9c51-3d8e7a0b5f14', title: either('会议室预约工具 RoomDesk', 'RoomDesk, a room booking tool'), presetProject: true }),
       inputs: [
         { type: 'gate', gate: 'A', auto: false, delay: 41_000 },
         { type: 'gate', gate: 'B', auto: false, delay: 26_000 },

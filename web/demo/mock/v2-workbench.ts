@@ -14,11 +14,11 @@ import { ADDED, CHANGES, DELETED, FILES } from '../scenario/change';
 import { TEST_REPORT } from '../scenario/content';
 import { DEMO_WORKSPACE_ID, DEMO_WORKSPACE_PATH } from '../scenario/system-data';
 import { listDemoChats } from './chats';
+import { english } from './language';
 import { fail, json, route, stream, type MockRequest } from './router';
 import { addDemoWorkspace, getDemoSettings, removeDemoWorkspaceById } from './system';
 
 const NOT_HERE = '在线演示不会在你的电脑上启动程序。装到自己的电脑上就可以用。';
-const english = () => { try { return localStorage.getItem('apex.locale') === 'en'; } catch { return false; } };
 const SKILLS = catalog.skills as Omit<BuiltinSkillCatalogItem, 'enabled'>[];
 
 // ---------------------------------------------------------------- bots and video: not running here
