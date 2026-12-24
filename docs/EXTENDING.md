@@ -104,4 +104,6 @@ npm run demo:offline
 npm run prepublish:scan
 ```
 
+A change to `src/fleet` is seen best in `npm run demo:fleet`, a whole mission with prepared answers and everything else real. `npm run fleet:live` checks the installed Claude Code and Codex with a real model; it uses the allowance of a person and starts nothing without its flag.
+
 Add targeted tests before relying on the full suite. Live smoke testing is optional, budgeted, and guarded; it is not a substitute for deterministic protocol fixtures.

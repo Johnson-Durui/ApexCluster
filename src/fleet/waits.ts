@@ -19,19 +19,38 @@ const iso = (ms: number): string => new Date(ms).toISOString();
 
 export const openTickets = (state: MissionState): TicketRow[] => Object.values(state.tickets).filter(ticket => ticket.answer === null);
 
+/** The mail, sorted once for a look at all agents: going through it again for each of them takes longer the more there are. */
+interface Post {
+  /** Ids of messages that end a waiting. */
+  urgent: ReadonlySet<string>;
+  /** Questions without an answer, by who asked. */
+  open: ReadonlyMap<string, MessageRow[]>;
+}
+
+function sortMail({ messages }: MissionState): Post {
+  const answered = new Set(messages.filter(row => row.kind === 'answer').map(row => row.replyTo));
+  const open = new Map<string, MessageRow[]>();
+  for (const row of messages) {
+    if (row.kind !== 'question' || answered.has(row.id)) continue;
+    const asked = open.get(row.from);
+    if (asked) asked.push(row);
+    else open.set(row.from, [row]);
+  }
+  return { urgent: new Set(messages.filter(row => row.from === 'owner' || URGENT_MAIL.includes(row.kind)).map(row => row.id)), open };
+}
+
 /** What this agent asked and got no answer to. `late`: the time is up, or the one who was asked has ended. */
-function unansweredQuestions(state: MissionState, id: string, now: number): { row: MessageRow; late: boolean }[] {
-  const answered = new Set(state.messages.filter(row => row.to === id && row.kind === 'answer').map(row => row.replyTo));
-  return state.messages.filter(row => row.from === id && row.kind === 'question' && !answered.has(row.id)).map(row => {
+function unansweredQuestions(state: MissionState, id: string, now: number, { open }: Post): { row: MessageRow; late: boolean }[] {
+  return (open.get(id) ?? []).map(row => {
     const asked = state.agents[row.to];
     return { row, late: !asked || ended(asked) || Date.parse(row.at) + MAIL_MS <= now };
   });
 }
 
 /** What there is to wait for, or null: then waiting would never end. */
-export function waitFor(state: MissionState, id: string, now: number): { for: WaitFor; until: string | null } | null {
+export function waitFor(state: MissionState, id: string, now: number, post = sortMail(state)): { for: WaitFor; until: string | null } | null {
   if (livingChildren(state, id).length) return { for: 'children', until: null };
-  const asked = unansweredQuestions(state, id, now).filter(({ late }) => !late).map(({ row }) => Date.parse(row.at) + MAIL_MS);
+  const asked = unansweredQuestions(state, id, now, post).filter(({ late }) => !late).map(({ row }) => Date.parse(row.at) + MAIL_MS);
   if (asked.length) return { for: 'mail', until: iso(Math.min(...asked)) };
   const blocking = openTickets(state).filter(ticket => ticket.agentId === id && ticket.blocking);
   if (!blocking.length) return null;
@@ -39,12 +58,8 @@ export function waitFor(state: MissionState, id: string, now: number): { for: Wa
   return { for: 'owner', until };
 }
 
-function hasNews(state: MissionState, agent: AgentRow): boolean {
-  if (agent.notices.some(notice => URGENT_NOTICES.includes(notice.kind))) return true;
-  if (!agent.unread.length) return false;
-  const unread = new Set(agent.unread);
-  return state.messages.some(row => unread.has(row.id) && (row.from === 'owner' || URGENT_MAIL.includes(row.kind)));
-}
+const hasNews = (agent: AgentRow, { urgent }: Post): boolean =>
+  agent.notices.some(notice => URGENT_NOTICES.includes(notice.kind)) || agent.unread.some(id => urgent.has(id));
 
 const passed = (until: string | null, now: number): boolean => until !== null && Date.parse(until) <= now;
 
@@ -63,18 +78,19 @@ export function expiredTickets(state: MissionState, now: number): FleetEventInpu
 
 /** Agents that can go on, each with the notice that says why when it cannot see that itself. */
 export function wakeUps(state: MissionState, now: number): FleetEventInput[] {
+  const post = sortMail(state);
   return state.order.flatMap((id): FleetEventInput[] => {
     const agent = state.agents[id]!;
     if (agent.status !== 'waiting' || !agent.wait) return [];
     const ready: FleetEventInput = { type: 'agent.status', by: 'program', data: { id, status: 'ready' } };
     switch (agent.wait.for) {
       case 'siblings': return agent.after.every(other => state.agents[other]?.status === 'done') ? [ready] : [];
-      case 'children': return !livingChildren(state, id).length || hasNews(state, agent) ? [ready] : [];
-      case 'owner': return hasNews(state, agent) || !waitFor(state, id, now) ? [ready] : [];
+      case 'children': return !livingChildren(state, id).length || hasNews(agent, post) ? [ready] : [];
+      case 'owner': return hasNews(agent, post) || !waitFor(state, id, now, post) ? [ready] : [];
       case 'mail': {
-        if (hasNews(state, agent)) return [ready];
-        const over = passed(agent.wait.until, now) || waitFor(state, id, now)?.for !== 'mail';
-        return over ? [{ type: 'agent.notice', by: 'program', data: { id, notice: noAnswer(state, id, now) } }, ready] : [];
+        if (hasNews(agent, post)) return [ready];
+        const over = passed(agent.wait.until, now) || waitFor(state, id, now, post)?.for !== 'mail';
+        return over ? [{ type: 'agent.notice', by: 'program', data: { id, notice: noAnswer(state, id, now, post) } }, ready] : [];
       }
       // The lane wakes these: landing.ts.
       case 'landing': case 'check': return [];
@@ -89,8 +105,8 @@ export function strandedAgents(state: MissionState): string[] {
 }
 
 /** Everything the agent asked that nobody answered in time, with what it said it would do. */
-function noAnswer(state: MissionState, id: string, now: number): Notice {
-  const late = unansweredQuestions(state, id, now).filter(question => question.late).slice(-5);
+function noAnswer(state: MissionState, id: string, now: number, post: Post): Notice {
+  const late = unansweredQuestions(state, id, now, post).filter(question => question.late).slice(-5);
   const lines = late.map(({ row }) => `${row.to}: ${row.plain} -> ${row.ifNoAnswer ?? defaultFor(state)}`);
   const head = say(state.language, '没有人及时回答你。按你写的办：', 'Nobody answered in time. Go on as you said:');
   return { kind: 'default', text: [head, ...(lines.length ? lines : [defaultFor(state)])].join('\n') };

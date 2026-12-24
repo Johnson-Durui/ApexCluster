@@ -26,7 +26,7 @@ Optional feature override variables are also documented as empty entries in `.en
 
 ## Git
 
-Everything that reads a repository (the diff view, workspaces, receipts) needs Git 2.31 or newer; an older one is refused with a message. From that version on, Git can be told for every call which programs from a repository's own settings it must not start.
+Everything that reads a repository (the diff view, workspaces, receipts) needs Git 2.31 or newer, and the fleet needs 2.40; an older one is refused with a message. From that version on, Git can be told for every call which programs from a repository's own settings it must not start.
 
 ## One workbench per data folder
 
@@ -353,6 +353,56 @@ The web UI's [New Review](http://127.0.0.1:5170/#/new) page and `/api/runs` use 
 ### CLI-Backed Chats (`driverMode: "cli"`)
 
 For CLI-backed **new chats** (including custom per-task teams with any qualified CLI role as Lead via `cliRoster`), set `"driverMode": "cli"` in `config/chat.config.json` and supply a local capability proof for each seat you intend to use. `capabilitiesFile` defaults to `<dataRoot>/capabilities/models.json`. Proofs bind the CLI binary, model, effort, and isolation policy. Claude, Astra, and Sol require Windows Job isolation (`windows-job-supervisor.exe`) and a matching supervisor manifest, and Cursor/Grok chat requires WSL2 `bwrap` isolation and verified tool-exclusion records. An absent or stale proof keeps that seat disabled rather than falling back. `npm run probe` does not generate isolation proofs.
+
+## The fleet
+
+The fleet works without a settings file. To change something, copy `config/fleet.config.example.json` to `config/fleet.config.json` and keep only what you need. The file is read at the start. Unknown fields and wrong values are not accepted: the fleet then stays off and its page says why, and the rest of the workbench works as before.
+
+| Field | Meaning | Default |
+| --- | --- | --- |
+| `workRoot` | Where the working copies of the agents and the clean copies for checks go. Relative to the program's folder; `~` is your home folder. On Windows a short path helps, because long ones fail. | `<dataRoot>/fleet/work`; the clean copies go to the system's temporary folder |
+| `limits` | What the form for a new mission starts with, see below. | see below |
+| `concurrency` | Steps of one runner at the same time, over all missions: `api`, `claude-code`, `codex`, each 1 to 64. | 32, 3, 3 |
+| `heavy` | Installs and test runs at the same time, over all missions, 1 to 16. | a quarter of the processor's threads, at least 1, at most 4 |
+
+Each limit can be changed for a single mission before it starts, up to the highest value:
+
+| Field in `limits` | Meaning | Default | Highest |
+| --- | --- | --- | --- |
+| `agents` | agents that are ever created, with the lead | 200 | 2,000 |
+| `depth` | levels below the lead | 3 | 5 |
+| `children` | agents that one agent has below it at a time | 8 | 16 |
+| `running` | steps at the same time in one mission | 8 | 64 |
+| `steps` | steps of one agent | 24 | 200 |
+| `tokens` | tokens of the whole mission | 5,000,000 | 1,000,000,000 |
+| `usd` | dollars of the whole mission; `null` is no limit | `null` | 10,000 |
+| `minutes` | time at work; pauses do not count | 240 | 10,080 |
+| `messages` | messages that one agent may send | 60 | 500 |
+| `returns` | how often one change may come back to its author | 3 | 10 |
+
+When `tokens`, `usd` or `minutes` is used up, no new step starts and the mission asks you. With a subscription there is no bill per step, and the dollars shown are an estimate.
+
+Models come from `config/models.registry.json`: over the API, with `driverMode` on `api`, those with a key and a current listing proof ([Model registry and proof](#model-registry-and-proof)), and those of Claude Code and Codex when the programs are installed and signed in. If a program is not on the PATH, its place is set under `adapters` in `config/workbench.config.json`. In a git repository the fleet needs Git 2.40 or newer.
+
+### Records, and how to throw a mission away
+
+Everything about a mission is in `<dataRoot>/fleet/`, by default `data/chat/fleet/`:
+
+- `missions/<id>/`: the events, prompts, answers and reports. The id of a mission stands in the address of its page.
+- `receipts/<id>-…/`: the receipts of its changes, with what the checks printed.
+- `work/<id>/`, or `<workRoot>/<id>/`: the working copies. Most of it is removed when the mission ends.
+
+In your repository a mission makes branches under `flt/<id>/`. When it has ended, its trunk stays, and so does the branch of every agent whose work did not land.
+
+There is no button that deletes a mission. To do it by hand, end the mission, close the workbench, and delete the three places above. Then run this in your repository; the last command once for each branch that the second one lists:
+
+```sh
+git worktree prune
+git branch --list "flt/<id>/*"
+git branch -D flt/<id>/trunk
+```
+
+What you already brought into your own branch stays there.
 
 ## Data locations
 

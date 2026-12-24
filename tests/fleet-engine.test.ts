@@ -215,6 +215,24 @@ test('words of the person wake a waiting agent and carry their name', async () =
   await assert.rejects(engine.say('a1', 'Hello?'), /已经结束/);
 });
 
+test('what the person has said or answered stays their word, however much is said after it', async () => {
+  const quotes = ['keep the lights on', 'dark blue', 'never on a Monday'];
+  const { engine, log, run, state, tickets } = await openMission({
+    script: ({ n }) => n === 1 ? { askOwner: [{ question: 'Which colour?', options: [], ifNoAnswer: null, blocking: true }], next: 'wait' }
+      : n === 2 ? { next: 'wait' } : { rules: quotes.map(quote => ({ text: `Mind this: ${quote}`, reason: 'asked for', quote })), ...done() },
+  });
+  await run();
+  await engine.say('a1', 'Please keep the lights on.');
+  await engine.settled();
+  for (let count = 0; count < 500; count++) {
+    log.append({ type: 'message.sent', by: 'a1', data: { id: `m${state.next.message}`, from: 'a1', to: 'owner', kind: 'inform', plain: 'Still at it.', bodyRef: null, replyTo: null, ifNoAnswer: null, hop: 0 } });
+  }
+  assert.ok(!state.messages.some(row => row.from === 'owner'), 'the state does not keep it any more');
+  await engine.answer(tickets()[0]!.id, 'The dark blue one.');
+  await engine.settled();
+  assert.deepEqual(Object.values(state.rules).map(rule => rule.origin.kind), ['owner', 'owner', 'agent']);
+});
+
 test('the lead cannot be done while somebody below it still works', async () => {
   const work = deferred<ReturnType<typeof done>>();
   const { engine, state, agent, status } = await openMission({

@@ -9,9 +9,9 @@ export const MAX_OUTPUT = 16_000;
 const OVERDUE = 40;
 
 /** Work that came back goes first: others wait for it. Then crews whose people are done, then new work. */
-function urgency(state: MissionState, agent: AgentRow): number {
+function urgency(agent: AgentRow, answers: ReadonlySet<string>): number {
   const back = agent.notices.some(notice => ['returned', 'gate', 'owner', 'default'].includes(notice.kind));
-  if (back || state.messages.some(row => row.kind === 'answer' && agent.unread.includes(row.id))) return 0;
+  if (back || agent.unread.some(id => answers.has(id))) return 0;
   return agent.steps > 0 && agent.children.length ? 1 : 2;
 }
 
@@ -22,11 +22,13 @@ export class Turns {
 
   next(state: MissionState, may: (agent: AgentRow) => boolean): AgentRow | null {
     let best: { agent: AgentRow; order: number[] } | null = null;
+    // Collected once. Looking through the messages for each of a thousand agents would hold up everything else.
+    const answers = new Set(state.messages.filter(row => row.kind === 'answer').map(row => row.id));
     for (const id of state.order) {
       const agent = state.agents[id]!;
       if (agent.status !== 'ready' || !may(agent)) continue;
       const served = this.served.get(branchOf(state, id)) ?? 0;
-      const order = [this.count - served > OVERDUE ? 0 : 1, urgency(state, agent), served];
+      const order = [this.count - served > OVERDUE ? 0 : 1, urgency(agent, answers), served];
       if (!best || isBefore(order, best.order)) best = { agent, order };
     }
     return best?.agent ?? null;

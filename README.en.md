@@ -86,6 +86,38 @@ This is the real workbench with a small real repository. Only the model's answer
 
 Keys go into `.env`, as shown in [.env.example](.env.example), and stay on your computer. Models and prices are kept in one file, so changing a model needs no change in the code: [docs/CONFIGURATION.md](docs/CONFIGURATION.md).
 
+## The fleet: many agents on one job
+
+A large job goes to one lead. It divides the work and hands it down to managers and workers on several levels; some write, others check, and finished changes are brought together one by one on a branch of the mission's own. One page shows who does what, and what waits for you.
+
+<p align="center">
+  <img src="docs/images/fleet-en.webp" width="900" alt="The fleet page: on the left a question that waits for your answer, on the right the lead and three levels of agents below it, each marked as working, waiting or done.">
+  <br><sub>A prepared example, no model was called.</sub>
+</p>
+
+Have a look first, without a key: run `npm run demo:fleet`. 37 agents on four levels get a small tool for booking meeting rooms ready for a whole company. One question on the way is for you, and in the end you decide whether the work goes into main. It takes one to two minutes. What the agents say and the code they write are prepared; the files, git, the tests and the receipts are real.
+
+For real use, choose "Fleet" on the left of the workbench, write down what you want and pick a folder. Models come through API keys, or through a Claude Code or Codex that is signed in. Agents change files only in a git repository with at least one commit; anywhere else they just read. They begin at the last commit, so uncommitted changes are left out. In a repository the fleet needs git 2.40 or newer.
+
+| Limit | Default | Can be raised to |
+| --- | --- | --- |
+| agents, with the lead | 200 | 2,000 |
+| levels, with the lead | 4 | 6 |
+| agents below one manager | 8 | 16 |
+| at work at the same time | 8 | 64 |
+| tokens of all agents | 5 million | 1 billion |
+| time at work | 4 hours | 7 days |
+
+When the tokens or the time run out, the mission stops and asks you: raise the limit by half, let everybody wrap up, or end it. Money has no default limit. If you pay by key, set one under "More" before the start.
+
+Many agents get confusing quickly. These points keep the work understandable:
+
+- **Everybody reads your own words.** In every step each agent gets the request as you wrote it, not as its manager retold it. If it is too long to fit, a note says that only the beginning is shown. [`src/fleet/prompts.ts`](src/fleet/prompts.ts)
+- **A message is not an order.** What another agent writes counts as information. The program checks rights and budgets, and a manager can only hand down a part of what it has left. A rule that a manager sets for those below carries its name and a reason, and you can revoke it. [`src/fleet/policy.ts`](src/fleet/policy.ts)
+- **Facts stand beside the report.** The program records which files changed, whether there is a receipt for the tests, and how many agents below failed. If a report does not fit the records, its author gets one chance to correct it; after that the mismatch is marked on the report. [`src/fleet/gate.ts`](src/fleet/gate.ts)
+- **Checks come before landing.** Each change is merged with what has landed before, the checks you chose run on a clean copy of the result, and a receipt is printed. If a check fails, the change goes back to its author. If you choose no check at all, changes land as they are, without a receipt. [`src/fleet/lane.ts`](src/fleet/lane.ts)
+- **Your branch waits for your button.** Agents work on branches and in copies of their own. The result goes into your branch when you press the button. [`src/fleet/workspace.ts`](src/fleet/workspace.ts)
+
 ## How a change travels
 
 <p align="center">
@@ -110,11 +142,13 @@ It prints receipts for itself, too. With every update of the main branch, the ch
 | Command | What it checks |
 | --- | --- |
 | `npm test --prefix receipt` | the receipt: are changed numbers, leftovers from old builds and deleted tests noticed |
-| `npm test` | the workbench: chats, teams, permissions, recovery after a power cut, with prepared model answers and real files and git |
+| `npm test` | the workbench and the fleet: chats, teams, permissions, recovery after a power cut, with prepared model answers and real files and git |
 | `npm --prefix web test` | the interface |
 | `npm run typecheck` | the types |
 
 None of them needs a key. There is no public record yet of the whole step-by-step process with real vendors.
+
+Two more commands are for the fleet, and you run them yourself: `npm run fleet:scale` measures without a model how many agents your computer carries; `npm run fleet:live` tries the installed Claude Code and Codex. That uses your allowance, so without its flag it only says what it would do.
 
 ## What it cannot do
 
@@ -124,12 +158,17 @@ None of them needs a key. There is no public record yet of the whole step-by-ste
 - It looks for weakened tests with simple patterns, in JavaScript, TypeScript, Python, Go and Rust. It does not find everything.
 - Tests are counted from the output of node:test, vitest, jest, pytest, go test and cargo test. For other tools it prints only passed or failed.
 - In the step-by-step process every part is checked by another vendor; the final check of the whole currently comes from the main author's vendor.
+- The fleet has not done a mission with real models yet, let alone one of this size. It has carried 2,000 agents with prepared answers: that shows what the program can take, not how well models do the work.
+- The number of agents is not the number at work at once. By default 8 work at the same time, among them no more than 3 on Claude Code and 3 on Codex; the others wait. Changes are checked one at a time, so with checks of 30 seconds about two land per minute.
+- The alerts of the fleet miss a lot. Its self-test plants 80 problems that we made up, and the program finds 39. No alert does not mean no problem.
+- A model of another vendor can look at every change of the fleet first, but only if two vendors are connected. With one, that step is left out.
+- Codex in the fleet can read files outside the project, keys included. [Security](SECURITY.md) says what each kind of agent can reach.
 - It has only been used on Windows. On Linux only the checks on GitHub run it, and macOS has not been tried.
 - The pages "Reviews" and "Process" and part of the settings are in Chinese only.
 
 ## When something else fits better
 
-If you only want evidence of tests for a change, look at [trustbut](https://github.com/isAlmogK/trustbut). If you want to run many coding agents side by side, look at [Orca](https://github.com/stablyai/orca) or [Parallel Code](https://github.com/johannesjo/parallel-code).
+If you only want evidence of tests for a change, look at [trustbut](https://github.com/isAlmogK/trustbut). If you want to run a few coding agents side by side, each in its own worktree, watch them yourself and pick the results yourself, look at [Orca](https://github.com/stablyai/orca) or [Parallel Code](https://github.com/johannesjo/parallel-code). They take more command-line agents than this one does.
 
 ## Documents
 

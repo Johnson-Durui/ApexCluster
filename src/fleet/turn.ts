@@ -25,6 +25,8 @@ export interface Turn {
   output: StepOutput;
   blobs: Blobs;
   now: number;
+  /** Everything the person has said in this mission. A quote that is not in it is not a quote. */
+  ownersWords(): Promise<string>;
   /** Applies the event at once, so that `state` is always up to date. `body` is the long text behind it. */
   write(event: FleetEventInput, body?: string): void;
 }
@@ -93,14 +95,6 @@ function addTerms(turn: Turn): void {
 
 const squeezed = (text: string): string => text.replace(/\s+/g, ' ').trim().toLowerCase();
 
-/** Everything the person has written in this mission. A quote that is not in here is not a quote. */
-async function ownerWords({ state, blobs }: Turn): Promise<string> {
-  const refs = [state.request.ref, ...state.messages.filter(row => row.from === 'owner').map(row => row.bodyRef)].filter(ref => ref !== null);
-  const texts = await Promise.all(refs.map(ref => blobs.get(ref)));
-  const short = state.messages.filter(row => row.from === 'owner').map(row => row.plain);
-  return squeezed([state.request.text, ...texts, ...short].join('\n'));
-}
-
 async function addRules(turn: Turn): Promise<void> {
   const { state, agentId, output, write } = turn;
   if (!output.rules.length) return;
@@ -110,7 +104,7 @@ async function addRules(turn: Turn): Promise<void> {
     refuse(turn, { op: 'rules', target: output.rules[0]!.text, class: 'role', text });
     return;
   }
-  const words = await ownerWords(turn);
+  const words = squeezed(await turn.ownersWords());
   for (const { text, reason, quote } of withinReason(turn, output.rules, MOST.rules, 'rules')) {
     if (!text.trim()) continue;
     const said = quote && squeezed(quote);

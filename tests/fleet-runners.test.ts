@@ -10,7 +10,7 @@ import type { RunnerInfo, StepRequest } from '../src/fleet/contracts.js';
 import { quietStep, stepOutputJsonSchema } from '../src/fleet/output.js';
 import { ApiRunner } from '../src/fleet/runners/api.js';
 import { ClaudeCodeRunner, ClaudeStream } from '../src/fleet/runners/claude-code.js';
-import { CodexRunner } from '../src/fleet/runners/codex.js';
+import { codexArgs, CodexRunner } from '../src/fleet/runners/codex.js';
 import { createRunners, suggestProfile } from '../src/fleet/runners/index.js';
 import { ScriptedRunner } from '../src/fleet/runners/scripted.js';
 import type { Seat } from '../src/fleet/types.js';
@@ -101,6 +101,11 @@ test('API: a result with the wrong shape may be corrected once', async () => {
   const result = await stubborn.runner.run(step());
   // The engine checks the shape itself, so it gets what there is.
   assert.deepEqual([result.status, result.json, stubborn.turns.length], ['ok', { summary: 'done' }, 2]);
+
+  // What is asked for stands in the request; the reader hands in something else than an agent.
+  const schema = { type: 'object', properties: { findings: { type: 'array', items: { type: 'string' } } }, required: ['findings'], additionalProperties: false };
+  const reader = api(() => call('step_submit', { findings: [] }));
+  assert.deepEqual([(await reader.runner.run(step({ schema }))).json, reader.turns.length], [{ findings: [] }, 1]);
 });
 
 test('API: JSON in the text counts when the model forgot the tool, prose does not', async () => {
@@ -170,6 +175,8 @@ test('API: the page learns which models work, and why none does', async () => {
 
 // ---------------------------------------------------------------- Claude Code
 const claude = (command = fake('claude.mjs')) => new ClaudeCodeRunner(registry, ['claude-opus-5-5'], command, 3);
+/** A program that fails with these words, after this event if there is one. */
+const stranger = (words: string, event?: object) => ({ command: process.execPath, args: [path.join(here, 'fixtures', 'fleet', 'stranger.mjs'), words, ...(event ? [JSON.stringify(event)] : [])] });
 const seen = (request: StepRequest) => JSON.parse(readFileSync(path.join(request.logDir, 'seen.json'), 'utf8')) as { argv: string[]; prompt: string; cwd: string; keys: string[] };
 
 test('Claude Code: one step with its bill, its model and what it touched', async () => {
@@ -183,27 +190,29 @@ test('Claude Code: one step with its bill, its model and what it touched', async
 });
 
 test('Claude Code: no shell, no servers, no key, own temp folder, secrets denied', async () => {
-  const before = process.env.ANTHROPIC_API_KEY;
-  process.env.ANTHROPIC_API_KEY = 'test-value';
+  const { ANTHROPIC_API_KEY, CLAUDE_CODE_EFFORT_LEVEL } = process.env;
+  Object.assign(process.env, { ANTHROPIC_API_KEY: 'test-value', CLAUDE_CODE_EFFORT_LEVEL: 'max' });
   const request = step({ seat: OPUS, access: 'write' });
   try { await claude().run(request); } finally {
-    if (before === undefined) delete process.env.ANTHROPIC_API_KEY;
-    else process.env.ANTHROPIC_API_KEY = before;
+    for (const [name, value] of Object.entries({ ANTHROPIC_API_KEY, CLAUDE_CODE_EFFORT_LEVEL })) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
   }
   const { argv, prompt, keys } = seen(request);
   const value = (flag: string) => argv[argv.indexOf(flag) + 1];
   assert.deepEqual(keys, []);
   assert.equal(prompt, 'ok');
   assert.equal(value('--tools'), 'Read,Glob,Grep,Edit,Write');
-  assert.equal(value('--disallowedTools'), 'Bash,PowerShell,REPL,NotebookEdit,WebSearch,WebFetch,mcp__*');
+  const closed = value('--disallowedTools')!;
+  assert.ok(closed.startsWith('Bash,PowerShell,REPL,NotebookEdit,WebSearch,WebFetch,mcp__*,Read(.env),'), closed);
+  for (const rule of ['Read(.env.*)', 'Read(.git)', 'Read(id_rsa)', 'Read(*.pem)', 'Edit(node_modules)']) assert.ok(closed.split(',').includes(rule), rule);
   assert.equal(value('--permission-mode'), 'dontAsk');
   assert.deepEqual(JSON.parse(value('--json-schema')!), stepOutputJsonSchema());
   for (const flag of ['--safe-mode', '--restricted', '--strict-mcp-config', '--no-session-persistence']) assert.ok(argv.includes(flag), flag);
   assert.ok(!argv.includes('--bare'));
   assert.equal(readFileSync(value('--append-system-prompt-file')!, 'utf8'), 'You are a1.');
-  const settings = JSON.parse(readFileSync(value('--settings')!, 'utf8')) as { switchModelsOnFlag: boolean; permissions: { deny: string[] } };
-  assert.equal(settings.switchModelsOnFlag, false);
-  for (const rule of ['Read(.env)', 'Read(.git)', 'Read(id_rsa)', 'Edit(node_modules)']) assert.ok(settings.permissions.deny.includes(rule), rule);
+  assert.deepEqual(JSON.parse(readFileSync(value('--settings')!, 'utf8')), { switchModelsOnFlag: false });
 });
 
 test('Claude Code: files and the web only when the step has them', async () => {
@@ -270,15 +279,15 @@ test('Claude Code: a warning about a limit is not a limit, and seconds and milli
 });
 
 // ---------------------------------------------------------------- Codex
-const codex = () => new CodexRunner(registry, ['gpt-6.2-astra', 'gpt-6.2-sol'], fake('codex.mjs'), 3);
+const codex = (command = fake('codex.mjs')) => new CodexRunner(registry, ['gpt-6.2-astra', 'gpt-6.2-sol'], command, 3);
 
 test('Codex: one step with its usage, an estimated price and what it changed', async () => {
   const request = step({ seat: SOL, access: 'write' });
   const result = await codex().run(request);
   assert.deepEqual([result.status, result.json], ['ok', { ok: true }]);
-  assert.deepEqual(result.usage, { input: 2_000, cachedInput: 500, cacheWrite: 0, output: 300, reasoning: 100 });
+  assert.deepEqual(result.usage, { input: 2_000, cachedInput: 500, cacheWrite: 400, output: 300, reasoning: 100 });
   assert.equal(result.basis, 'registry_estimate');
-  assert.ok(Math.abs(result.usd! - (1_500 * 2 + 500 * 0.1 + 300 * 10) / 1e6) < 1e-12);
+  assert.ok(Math.abs(result.usd! - (1_100 * 2 + 500 * 0.1 + 400 * 2.5 + 300 * 10) / 1e6) < 1e-12);
   assert.deepEqual(result.tools, [
     { op: 'other', target: 'npm test', ok: false, times: 1 }, { op: 'write', target: 'src/b.ts', ok: true, times: 1 },
     { op: 'delete', target: 'old.ts', ok: true, times: 1 }, { op: 'other', target: 'web node 24', ok: true, times: 1 },
@@ -286,7 +295,9 @@ test('Codex: one step with its usage, an estimated price and what it changed', a
   const { argv, prompt } = seen(request);
   assert.equal(prompt, 'You are a1.\n\nok');
   assert.equal(argv[argv.indexOf('--sandbox') + 1], 'workspace-write');
-  for (const flag of ['--ignore-user-config', '--ignore-rules', '--ephemeral', 'web_search=disabled', 'sandbox_workspace_write.network_access=false']) assert.ok(argv.includes(flag), flag);
+  for (const flag of ['--ignore-user-config', '--ignore-rules', '--ephemeral', '--strict-config', 'web_search=disabled', 'sandbox_workspace_write.network_access=false']) assert.ok(argv.includes(flag), flag);
+  // Connectors of the account and helpers of its own are on until somebody turns them off.
+  for (const feature of ['apps', 'plugins', 'multi_agent', 'computer_use']) assert.equal(argv[argv.indexOf(feature) - 1], '--disable', feature);
   assert.deepEqual(JSON.parse(readFileSync(argv[argv.indexOf('--output-schema') + 1]!, 'utf8')), stepOutputJsonSchema());
 });
 
@@ -298,10 +309,46 @@ test('Codex: a reader gets a read-only sandbox, and the web only when the step h
   assert.ok(argv.includes('web_search=live'));
 });
 
+test('Codex: on Windows the step names a sandbox, because the choice of the person is left out with the rest of the settings', () => {
+  const args = (platform: NodeJS.Platform) => codexArgs({ seat: SOL, access: 'write', web: false }, 'schema.json', platform);
+  const windows = args('win32');
+  assert.equal(windows[windows.indexOf('prefer_mxc') - 1], '--enable');
+  assert.ok(windows.includes('windows.sandbox=unelevated'));
+  assert.ok(!args('linux').some(word => /mxc|windows/.test(word)));
+});
+
 test('Codex: a limit and an answer without JSON', async () => {
   assert.equal((await codex().run(step({ seat: SOL, prompt: 'limit' }))).failure?.kind, 'rate_limited');
   const words = await codex().run(step({ seat: SOL, prompt: 'words' }));
   assert.deepEqual([words.failure?.kind, words.text], ['invalid_output', 'I am done.']);
+});
+
+// ---------------------------------------------------------------- Another version of either program
+test('a program that does not know an option stops the runner at once and says what to do', async () => {
+  const refusals: [ClaudeCodeRunner | CodexRunner, Seat, RegExp][] = [
+    [claude(stranger("error: unknown option '--restricted'")), OPUS, /^The Claude Code on this computer.*2\.1\.292.*Update Claude Code.*unknown option '--restricted'$/],
+    [claude(stranger("error: option '--permission-prompts <target>' argument 'none' is invalid. Allowed choices are host.")), OPUS, /argument 'none' is invalid/],
+    [codex(stranger("error: unexpected argument '--ignore-rules' found\n\nUsage: codex exec [OPTIONS] [PROMPT]")), SOL, /^The Codex on this computer.*0\.167.*'--ignore-rules' found$/],
+    [codex(stranger('Error: Unknown feature flag: prefer_mxc')), SOL, /prefer_mxc$/],
+    [codex(stranger('Error loading config.toml:\nunknown configuration field `web_search` in -c/--config override')), SOL, /web_search/],
+  ];
+  for (const [runner, seat, words] of refusals) {
+    const result = await runner.run(step({ seat }));
+    assert.equal(result.failure?.kind, 'not_installed');
+    assert.match(result.failure!.message, words);
+    // Nothing was sent, so the bill is known.
+    assert.deepEqual([result.usd, result.basis, result.exitConfirmed], [0, 'registry_estimate', true]);
+  }
+  const zh = await claude(stranger("error: unknown option '--restricted'")).run(step({ seat: OPUS, language: 'zh' }));
+  assert.match(zh.failure!.message, /不认识集群用到的一个参数.*请更新 Claude Code 或本工作台/);
+});
+
+test('the same words from a program that has begun to work, and other words, are about that one step', async () => {
+  const kind = async (runner: ClaudeCodeRunner | CodexRunner, seat: Seat) => (await runner.run(step({ seat }))).failure?.kind;
+  assert.equal(await kind(claude(stranger("error: unknown option '--x'", { type: 'system', subtype: 'init', model: OPUS.model })), OPUS), 'process_error');
+  assert.equal(await kind(codex(stranger("error: unexpected argument '--x' found", { type: 'thread.started', thread_id: 't' })), SOL), 'process_error');
+  assert.equal(await kind(codex(stranger('out of memory')), SOL), 'process_error');
+  assert.equal(await kind(codex(stranger('Not logged in')), SOL), 'auth_failed');
 });
 
 // ---------------------------------------------------------------- Scripted

@@ -5,7 +5,7 @@ import { api, ApiError } from './api';
 import type { RunnerInfo } from '../../../src/fleet/contracts';
 import type { Digest } from '../../../src/fleet/digest';
 import type { SelfTest } from '../../../src/fleet/selftest';
-import type { AgentRow, Language, Limits, MessageRow, MissionState, MissionSummary, Profile, RefusalRow, RunnerKind, StepStatus } from '../../../src/fleet/types';
+import type { AgentRow, Language, Limits, MessageRow, MissionState, MissionSummary, Profile, RefusalRow, StepStatus } from '../../../src/fleet/types';
 
 export type * from '../../../src/fleet/types';
 export type { Digest, RunnerInfo, SelfTest };
@@ -31,6 +31,8 @@ export interface MissionOrder {
   checks: string[];
   review: MissionState['review'];
   web: boolean;
+  /** The model of the checkers also reads what the agents write to each other. */
+  reader: boolean;
   profile: Profile;
   limits: Partial<Limits>;
   confirmCost: true;
@@ -88,7 +90,8 @@ export const fleetApi = {
   addRule: (id: string, words: string, scope: string | null) => api.post<unknown>(at(id, 'rules'), { text: words, scope }),
   revokeRule: (id: string, ruleId: string) => api.post<unknown>(at(id, 'rules', ruleId, 'revoke')),
   setLimits: (id: string, limits: Partial<Limits>) => api.post<unknown>(at(id, 'limits'), { limits }),
-  resumeRunner: (id: string, kind: RunnerKind) => api.post<unknown>(at(id, 'runners', kind, 'resume')),
+  /** The key of a pause in the state, see pauseKey. */
+  resumeRunner: (id: string, key: string) => api.post<unknown>(at(id, 'runners', 'resume'), { key }),
   closeAlert: (id: string, alertId: string) => api.post<unknown>(at(id, 'alerts', alertId, 'close')),
   promote: (id: string) => api.post<unknown>(at(id, 'promote')),
   takeBack: (id: string, candidateId: string) => api.post<unknown>(at(id, 'candidates', candidateId, 'take-back')),

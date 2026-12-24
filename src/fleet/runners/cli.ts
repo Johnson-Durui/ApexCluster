@@ -16,6 +16,10 @@ import { cancelled, failed, modelChoices, timedOut, UNSENT } from './common.js';
 
 /** What both programs accept. They lower any other effort without a word. */
 const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
+/** The versions whose help texts the options of the runners were held against. */
+const WRITTEN_FOR = { claude: '2.1.292', codex: '0.167' };
+/** How both programs turn away an option, a choice, a feature or a setting that they do not know. */
+const UNKNOWN_OPTION = /unknown option|unexpected argument|argument '.*' is invalid|invalid value '|unknown feature flag|unknown configuration field|unknown variant/i;
 
 /** One installed program: where it is and which registered models it can be asked for. */
 export class Cli {
@@ -58,6 +62,22 @@ export class Cli {
     // Windows reports a missing working folder as a missing program.
     if (!existsSync(request.cwd)) return failed(UNSENT, 'process_error', say(language, '这一步的工作文件夹不存在。', 'The folder of this step does not exist.'));
     return command;
+  }
+
+  /**
+   * The result when the program does not know an option, or null. Another version is installed, so nothing was sent, and
+   * every other agent would fail in the same way: it counts as not installed, which stops the runner at the first one.
+   */
+  misfit(run: RunProcessResult, language: Language): StepResult | null {
+    // Once there are events the program has understood everything, and the words may be about the work.
+    const line = run.exitCode === 0 || run.stdoutTail.trim() ? undefined : run.stderrTail.split('\n').find(text => UNKNOWN_OPTION.test(text));
+    if (line === undefined) return null;
+    const version = WRITTEN_FOR[this.name];
+    return failed({ ...UNSENT, exitConfirmed: exitKnown(run) }, 'not_installed', say(
+      language,
+      `这台电脑上的 ${this.title} 不认识集群用到的一个参数，版本可能太旧或太新（集群按 ${version} 写成）。请更新 ${this.title} 或本工作台。原话：${line.trim().slice(0, 300)}`,
+      `The ${this.title} on this computer does not know an option that the fleet uses. It may be too old or too new: the fleet was written for ${version}. Update ${this.title} or this workbench. Its words: ${line.trim().slice(0, 300)}`,
+    ));
   }
 
   private missing(language: Language): string {

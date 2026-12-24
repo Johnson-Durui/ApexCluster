@@ -13,6 +13,7 @@ import { Ledger } from './ledger.js';
 import { LEAD } from './opening.js';
 import { OwnerDesk } from './owner.js';
 import type { RunnerPool } from './pool.js';
+import { Reader } from './reader.js';
 import { say } from './say.js';
 import { reachedLimit, timeUp } from './schedule.js';
 import { ended, left } from './state.js';
@@ -53,6 +54,7 @@ export class MissionEngine {
   private readonly ledger: Ledger;
   private readonly crew: Crew;
   private readonly lane: Lane | null;
+  private readonly reader: Reader;
   private readonly owner: OwnerDesk;
   private readonly unsubscribe: (() => void)[];
   /** The end of the line of `exclusive`. */
@@ -80,10 +82,11 @@ export class MissionEngine {
       background: (work: () => Promise<void>, broken: (error: unknown) => void) => { this.background(work, broken); },
     };
     this.crew = new Crew({
-      ...shared, runners, pool, workspace, stepRoot, get leaving() { return engine.leaving; },
+      ...shared, runners, pool, workspace, stepRoot, get leaving() { return engine.leaving; }, get reading() { return engine.reader.busy; },
       wake: () => { this.wake(); }, halt: error => { this.halt(error); },
-      leadEnding: () => { this.leadEnding(); }, leadIsBroke: () => { this.leadIsBroke(); }, leadEnded: (status, why) => { this.leadEnded(status, why); },
+      leadEnding: () => { this.leadEnding(); }, leadIsBroke: () => { this.leadIsBroke(); }, leadEnded: () => { this.leadEnded(); },
     });
+    this.reader = new Reader({ ...shared, runners, pool, pauses: this.crew.pauses, stepRoot, get leaving() { return engine.leaving; } });
     this.lane = this.crew.lane = workspace && new Lane({
       ...shared, workspace, exclusive: async work => { await this.exclusive(work); },
       conclude: id => this.crew.conclude(id), wind: (id, status, why) => { void this.crew.wind(id, status, why); }, isStopping: id => this.crew.isStopping(id),
@@ -110,6 +113,7 @@ export class MissionEngine {
     this.background(async () => {
       await this.exclusive(async () => {
         if (GOING.includes(status) && fresh) {
+          this.ledger.recall();
           this.begun = true;
           if (this.clock.now() - Date.parse(updatedAt) < LOOK_MS) return;
           // It was ordered, and the program ended before anything had begun.
@@ -119,8 +123,10 @@ export class MissionEngine {
         }
         // This comes first: the time in which the program was off is not work.
         if (GOING.includes(status)) this.setStatus('interrupted', null);
-        if (!this.isOver) this.crew.closeSteps();
-        if (status !== 'stopping') return;
+        if (this.isOver) return;
+        this.closeCut();
+        // With a result there is nothing to resume: only the last lines were still being read.
+        if (status !== 'stopping' && !ended(agents[LEAD]!)) return;
         await this.beforeStop();
         void this.stop(LEAD);
       });
@@ -164,16 +170,19 @@ export class MissionEngine {
 
   /** Resolves when nothing more will happen without a person, a deadline or another mission. */
   async settled(): Promise<void> {
-    while (this.pumping || this.crew.busy || this.jobs.size) await new Promise<void>(resolve => { this.idlers.push(resolve); });
+    while (this.pumping || this.crew.busy || this.jobs.size) await this.somethingEnded();
   }
+
+  private somethingEnded(): Promise<void> { return new Promise(resolve => { this.idlers.push(resolve); }); }
 
   /** Nothing new starts, and running steps are cut off. What has not ended in time is left behind; the next start finds it. */
   async shutdown(timeoutMs: number): Promise<void> {
     if (this.closed) return;
     this.leaving = true;
-    this.crew.abortAll();
+    this.abortAll();
     await this.stepsEnded(timeoutMs);
     await this.exclusive(() => {
+      if (this.begun && !this.log.failure && ended(this.state.agents[LEAD]!)) this.leadEnded();
       if (GOING.includes(this.state.status) && !this.log.failure) this.setStatus('interrupted', null);
       this.closed = true;
     });
@@ -185,7 +194,7 @@ export class MissionEngine {
     let timer: { cancel(): void } | undefined;
     const patience = new Promise<true>(resolve => { timer = this.clock.setTimeout(() => { resolve(true); }, timeoutMs); });
     let late: true | undefined;
-    while (this.crew.busy && !late) late = await Promise.race([patience, new Promise<undefined>(resolve => { this.idlers.push(() => { resolve(undefined); }); })]);
+    while ((this.crew.busy || this.reader.busy) && !late) late = await Promise.race([patience, this.somethingEnded().then(() => undefined)]);
     timer?.cancel();
   }
 
@@ -234,13 +243,16 @@ export class MissionEngine {
   private async advance(): Promise<void> {
     if (this.log.failure) return;
     await this.crew.finishStops();
-    if (!this.begun || this.leaving || !GOING.includes(this.state.status)) return;
+    if (!this.begun || this.leaving) return;
+    if (ended(this.state.agents[LEAD]!)) { this.leadEnded(); return; }
+    if (!GOING.includes(this.state.status)) return;
     this.passTime();
     for (const id of strandedAgents(this.state)) void this.crew.wind(id, 'stopped', 'upstream');
     await this.crew.finishStops();
     for (const event of wakeUps(this.state, this.clock.now())) this.ledger.write(event);
     if (this.outOfMeans()) return;
     this.lane?.next();
+    this.reader.next();
     this.crew.fill();
     this.setAlarm();
   }
@@ -314,14 +326,23 @@ export class MissionEngine {
     if (this.begun) return;
     await this.log.flushed();
     this.ledger.recall();
-    this.crew.closeSteps();
+    this.closeCut();
     const { state } = this;
     await this.catchUp();
     await this.lane?.recover();
     for (const id of state.order) if (state.agents[id]!.status === 'running' && !this.crew.isRunning(id)) this.crew.putBack(id);
     this.begun = true;
-    const lead = state.agents[LEAD]!;
-    if (ended(lead)) this.leadEnded(lead.status as 'done' | 'failed' | 'stopped', lead.why);
+  }
+
+  /** What was under way when the program ended before. */
+  private closeCut(): void {
+    this.crew.closeSteps();
+    this.reader.closeCut();
+  }
+
+  private abortAll(): void {
+    this.crew.abortAll();
+    this.reader.abort();
   }
 
   private async catchUp(): Promise<void> {
@@ -333,7 +354,11 @@ export class MissionEngine {
   /** What is on the trunk must not be called dropped. But a stop has to work without the files too. */
   private async beforeStop(): Promise<void> {
     if (this.begun) return;
-    try { await this.catchUp(); } catch (error) { tellServer(`集群的任务“${this.state.title}”停止前没有核对主干：${(error as Error).message}`); }
+    try {
+      await this.log.flushed();
+      this.ledger.recall();
+      await this.catchUp();
+    } catch (error) { tellServer(`集群的任务“${this.state.title}”停止前没有核对主干：${(error as Error).message}`); }
   }
 
   /** No new agents, and everybody gets one more step to hand in what there is. */
@@ -357,19 +382,37 @@ export class MissionEngine {
   private stop(agentId: string): Promise<void> {
     const agent = Object.hasOwn(this.state.agents, agentId) ? this.state.agents[agentId] : undefined;
     if (!agent) throw new HttpError(404, '没有这个成员');
-    if (agentId === LEAD) this.setStatus('stopping', 'owner', 'owner');
-    return this.crew.wind(agentId, 'stopped', 'owner');
+    if (agentId !== LEAD) return this.crew.wind(agentId, 'stopped', 'owner');
+    if (ended(agent)) {
+      // Its result is there, and only the last lines were still being read.
+      this.reader.stop();
+      return this.readerEnded();
+    }
+    this.setStatus('stopping', 'owner', 'owner');
+    return this.crew.wind(LEAD, 'stopped', 'owner');
+  }
+
+  private async readerEnded(): Promise<void> {
+    while (this.reader.busy) await this.somethingEnded();
+    try { await this.exclusive(() => { this.leadEnded(); }); } catch (error) { this.halt(error); }
   }
 
   /** The mission ends without a result, because the person or the lead cannot go on. */
   private leadEnding(): void {
     if (this.state.status !== 'stopping') this.setStatus('stopping', 'lead');
+    this.reader.stop();
     // Checks of a change may run for minutes, and nobody needs their result any more.
     if (this.lane?.busy) this.background(() => this.deps.workspace!.dispose(false), error => { tellServer(`集群的检查没有停好：${(error as Error).message}`); });
   }
 
-  private leadEnded(status: 'done' | 'failed' | 'stopped', why: string | null): void {
+  /** Ends the mission. When the lead is done, what was said last is read first; advance() comes back here after that. */
+  private leadEnded(): void {
     const { state, ledger } = this;
+    const { status, why } = state.agents[LEAD]!;
+    if (this.isOver) return;
+    if (status === 'done') this.reader.next();
+    if (this.reader.busy) return;
+    this.reader.leaveOut();
     for (const ticket of openTickets(state)) {
       ledger.write({ type: 'ticket.answered', by: 'program', data: { id: ticket.id, answer: say(state.language, '任务已经结束', 'the mission has ended'), by: 'default' } });
     }
@@ -390,7 +433,7 @@ export class MissionEngine {
     tellServer(`集群的任务“${this.state.title}”停在半路：${message}`);
     this.begun = false;
     this.timer?.cancel();
-    this.crew.abortAll();
+    this.abortAll();
     this.crew.letGo();
     if (this.log.failure || this.closed || !GOING.includes(this.state.status)) return;
     try { this.setStatus('interrupted', `program: ${message}`); } catch { /* the log has failed just now; its failure is shown instead */ }

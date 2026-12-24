@@ -3,6 +3,7 @@
  * often as it needs to and ends by handing in the result through a tool of its own, because no provider in the registry
  * is asked for a schema. There is no local process, so the end of a step is always known.
  */
+import { z } from 'zod/v4';
 import { estimateUsageUsd, reserveUsageUsd } from '../../chat/api-run-settings.js';
 import { ModelThrottle } from '../../chat/model-throttle.js';
 import type { ApiChatBinding, ResolvedSeat } from '../../chat/roster.js';
@@ -12,7 +13,6 @@ import { extractJson } from '../../core/validate.js';
 import { requireModel } from '../../providers/registry.js';
 import type { ModelSpec, ProviderUsage } from '../../providers/types.js';
 import type { RunnerInfo, StepFailure, StepRequest, StepResult, StepRunner } from '../contracts.js';
-import { stepOutputSchema } from '../output.js';
 import { say } from '../say.js';
 import type { Language, Seat, StepUsage } from '../types.js';
 import { answered, cancelled, Deadline, failed, modelChoices, timedOut, UNSENT } from './common.js';
@@ -58,7 +58,7 @@ export class ApiRunner implements StepRunner {
     const model = requireModel(this.binding.registry, request.seat.model, request.seat.effort);
     const meter = new Meter(model, request, this.binding.modelCheckStatus?.(model) === 'simulated');
     const deadline = new Deadline(request);
-    const handIn = new HandIn(language);
+    const handIn = new HandIn(request.schema, language);
     const fullAt = (driver.capability.contextHard ?? WINDOW.hardTokens) * FULL;
     const stopped = (): StepResult => {
       const base = meter.account(true);
@@ -183,11 +183,15 @@ class Meter {
 class HandIn {
   result: unknown;
   private corrected = false;
+  /** Of the request and not of a step: the reader hands in something else. */
+  private readonly schema: z.ZodType;
 
-  constructor(private readonly language: Language) {}
+  constructor(schema: StepRequest['schema'], private readonly language: Language) {
+    this.schema = z.fromJSONSchema(schema as Parameters<typeof z.fromJSONSchema>[0]);
+  }
 
   take(args: unknown): ToolReply {
-    const checked = stepOutputSchema.safeParse(args);
+    const checked = this.schema.safeParse(args);
     if (checked.success || this.corrected) {
       this.result = args;
       return { text: 'ok', stop: 'completed' };

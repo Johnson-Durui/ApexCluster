@@ -9,6 +9,7 @@ import { sampleAgent, story, type Language } from '../demo/agent.js';
 import { createApiChatBinding } from '../src/chat/api-driver.js';
 import { loadRoster } from '../src/chat/roster.js';
 import { defaultConfig } from '../src/config.js';
+import type { FleetOverrides } from '../src/fleet/assemble.js';
 import { loadModelRegistry } from '../src/providers/registry.js';
 import { ScriptedProvider } from '../src/providers/scripted.js';
 import { startWorkbench } from '../src/server/main.js';
@@ -52,34 +53,43 @@ async function freePort(from: number): Promise<number> {
   throw new Error(`No free port between ${from} and ${from + 39}.`);
 }
 
-export async function startDemo(options: { language: Language; folder?: string; port?: number; thinking?: number }) {
-  const { language } = options;
-  const words = story[language];
-  const folder = options.folder ?? path.join(root, 'data', 'demo');
-  const project = layOut(folder, language);
+export interface DemoOptions { language: Language; folder?: string; port?: number; thinking?: number }
+
+/**
+ * The real workbench over a folder of its own: no settings, keys, chats or grants of the person's own workbench are read.
+ * Every chat in it is answered by the sample agent. Without `fleet` it has nobody for a mission.
+ */
+export async function openDemoWorkbench({ language, folder, port, thinking, fleet }: DemoOptions & { folder: string; fleet?: FleetOverrides }) {
   const models = loadModelRegistry(path.join(root, 'config'));
   const roster = loadRoster(path.join(root, 'config', 'roster.json'), models);
   // It works in the seat that writes, under a name of its own: no vendor's model said these sentences.
   const seat = roster.seats.find(item => item.can.writeMain)!.bindings.default.model;
   models.set(AGENT, { ...models.get(seat)!, id: AGENT });
-  const agent = sampleAgent(language, options.thinking);
-  const port = options.port ?? await freePort(5171);
-  // Its own folder for everything: no settings, keys, chats or grants of the person's own workbench are read.
+  const agent = sampleAgent(language, thinking);
+  const chosen = port ?? await freePort(5171);
   let listening!: () => void;
   const ready = new Promise<void>(resolve => { listening = resolve; });
   const workbench = startWorkbench({
     onListening: listening,
-    config: { ...defaultConfig(folder), port },
+    config: { ...defaultConfig(folder), port: chosen },
     cwd: folder,
     staticDir: path.join(root, 'web', 'dist'),
-    chats: { dataRoot: path.join(folder, 'chat'), api: createApiChatBinding(roster, models, null, { offline: true, providerFor: model => new ScriptedProvider(agent, model.protocol) }) },
+    chats: { dataRoot: path.join(folder, 'chat'), api: createApiChatBinding(roster, models, null, { offline: true, providerFor: model => new ScriptedProvider(agent, model.protocol) }), fleet },
   });
   await ready;
-  if (!workbench.chats || !workbench.workspaces) throw new Error('The workbench did not start.');
-  const workspace = workbench.workspaces.grantLocalDirectory(project, words.project);
-  const chat = workbench.chats.create({ workspaceId: workspace.id, team: { leadModel: AGENT, delegation: 'none', members: [], allowLeadWrite: true } });
-  workbench.chats.send(chat.id, { text: words.task, clientMessageId: 'the-task', confirmCost: true });
-  return { workbench, project, chatId: chat.id, url: `http://127.0.0.1:${port}/#/?chat=${chat.id}` };
+  const { chats, workspaces } = workbench;
+  if (!chats || !workspaces) throw new Error('The workbench did not start.');
+  return { workbench, chats, workspaces, origin: `http://127.0.0.1:${chosen}` };
+}
+
+export async function startDemo({ folder = path.join(root, 'data', 'demo'), ...options }: DemoOptions) {
+  const words = story[options.language];
+  const project = layOut(folder, options.language);
+  const { workbench, chats, workspaces, origin } = await openDemoWorkbench({ ...options, folder });
+  const workspace = workspaces.grantLocalDirectory(project, words.project);
+  const chat = chats.create({ workspaceId: workspace.id, team: { leadModel: AGENT, delegation: 'none', members: [], allowLeadWrite: true } });
+  chats.send(chat.id, { text: words.task, clientMessageId: 'the-task', confirmCost: true });
+  return { workbench, project, chatId: chat.id, url: `${origin}/#/?chat=${chat.id}` };
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1])) {

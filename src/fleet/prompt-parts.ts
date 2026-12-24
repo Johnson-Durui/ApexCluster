@@ -3,7 +3,7 @@ import type { Blobs } from './contracts.js';
 import { bytes, clean, clip, inline, listing, passage, together } from './prompt-text.js';
 import { say } from './say.js';
 import { ended, left, livingChildren } from './state.js';
-import type { AgentRole, AgentRow, AgentStatus, HostFacts, MessageKind, MessageRow, MissionState, Notice, ReportRow, RuleRow, RunnerKind, WaitFor } from './types.js';
+import type { AgentRole, AgentRow, AgentStatus, BoardRow, HostFacts, MessageKind, MessageRow, MissionState, Notice, ReportRow, RuleRow, RunnerKind, WaitFor } from './types.js';
 
 /** Room for a rule or an answer in full: the engine keeps 600 characters, and those can be three bytes each. */
 const WORDS = 2_000;
@@ -140,7 +140,7 @@ export function rulesPart(view: View, limit: number): string {
   const head = t('## 现行规则\n对你有效的只有这些。', '## Rules in force\nOnly these bind you.');
   const entries = rules.map(({ id, text, origin }) => {
     const said = inline(text, WORDS);
-    if (origin.kind === 'agent') return `- ${id} ${said}${t(`，${origin.agentId} 定的，理由：`, `, set by ${origin.agentId} because: `)}${inline(origin.reason)}`;
+    if (origin.kind === 'agent') return `- ${id} ${said}${t(`，${origin.agentId} 定的，不是用户说的，理由：`, `, set by ${origin.agentId}, not by the owner, because: `)}${inline(origin.reason)}`;
     const by = origin.kind === 'owner' ? t('，用户定的', ', set by the owner') : t('，程序定的', ', set by the program');
     const quote = origin.quote.trim();
     // The first wording comes first: a rule that is told again loses words on the way.
@@ -152,8 +152,10 @@ export function rulesPart(view: View, limit: number): string {
 /** Only words that occur in what this agent is about to read. */
 export function termsPart({ state, t }: View, limit: number, shown: string): string {
   const lower = shown.toLowerCase();
-  const entries = Object.values(state.terms).filter(({ term }) => clean(term).trim() && lower.includes(clean(term).trim().toLowerCase()))
-    .map(({ term, meaning, agentId }) => `- ${inline(term, 60)}${t('：', ': ')}${inline(meaning)}${t(`（${agentId}）`, ` (${agentId})`)}`);
+  const entries = Object.values(state.terms).filter(({ term }) => {
+    const word = clean(term).trim().toLowerCase();
+    return word && lower.includes(word);
+  }).map(({ term, meaning, agentId }) => `- ${inline(term, 60)}${t('：', ': ')}${inline(meaning)}${t(`（${agentId}）`, ` (${agentId})`)}`);
   return listing(t('## 这个任务里的说法', '## Words used in this mission'), entries, limit, missing => t(`- 还有 ${missing} 个`, `- ${missing} more`)).text;
 }
 
@@ -320,11 +322,19 @@ function wordsIn(text: string): Set<string> {
   return words;
 }
 
+/** Taking sentences apart is slow, an entry never changes, and every step looks at all of them. */
+const boardWords = new WeakMap<BoardRow, ReadonlySet<string>>();
+function wordsOfEntry(entry: BoardRow): ReadonlySet<string> {
+  let words = boardWords.get(entry);
+  if (!words) boardWords.set(entry, words = wordsIn(clean(`${entry.plain} ${entry.evidence.join(' ')}`)));
+  return words;
+}
+
 /** Facts that share words with what the agent works on. A word that few entries have counts for more. */
 export function boardPart(view: View, limit: number, subject: string): string {
   const { state, hostTools, t } = view;
   const wanted = wordsIn(clean(subject));
-  const entries = state.board.map(entry => ({ entry, words: [...wordsIn(clean(`${entry.plain} ${entry.evidence.join(' ')}`))].filter(word => wanted.has(word)) }));
+  const entries = state.board.map(entry => ({ entry, words: [...wordsOfEntry(entry)].filter(word => wanted.has(word)) }));
   const seen = new Map<string, number>();
   for (const { words } of entries) for (const word of words) seen.set(word, (seen.get(word) ?? 0) + 1);
   const worth = (words: readonly string[]) => words.reduce((sum, word) => sum + Math.log(1 + entries.length / seen.get(word)!), 0);

@@ -6,7 +6,8 @@ import { fleetApi, type AlertLevel, type AlertRow, type MissionState, type SelfT
 import { useI18n } from '../../lib/i18n';
 import { alertSentence } from './alertWords';
 import { AgentLink } from './AgentLink';
-import { agentName, clock, many, MESSAGE_WORDS, openTickets, since, span } from './fleetWords';
+import { Clamped } from './Clamped';
+import { clock, grouped, many, MESSAGE_WORDS, openTickets, quotedName, since, span } from './fleetWords';
 import { Landings } from './Landings';
 import { MissionResult } from './MissionResult';
 import { isOver } from './pulse';
@@ -48,6 +49,10 @@ function Waiting({ mission, now, onPick }: WireProps) {
       <ul className="fleet-lines">{digest.decisions.map((item, index) => <li key={`${item.agentId}-${index}`}><p>{item.text}</p><small><AgentLink mission={mission} id={item.agentId} onPick={onPick} /></small></li>)}</ul>
       {digest.decisionsMore ? <p className="fleet-more">{t(`还有 ${digest.decisionsMore} 处，写在各自的报告里`, `${digest.decisionsMore} more in the reports`)}</p> : null}
     </section> : null}
+    <section className="fleet-section">
+      <h3>{t('你的原话', 'Your words')}</h3>
+      <Clamped text={mission.request.text} lines={3} />
+    </section>
   </>;
 }
 
@@ -55,11 +60,23 @@ const LEVELS: Record<AlertLevel, { kind: StatusKind; weight: number }> = { act: 
 const openAlerts = (mission: MissionState) => Object.values(mission.alerts).filter(alert => !alert.closed)
   .sort((a, b) => LEVELS[b.level].weight - LEVELS[a.level].weight || b.at.localeCompare(a.at));
 
+/** The words of an agent stand below the sentence as they were written, so that a person can judge for himself. */
+function Quoted({ alert }: { alert: AlertRow }) {
+  const { t } = useI18n();
+  const { quote, by, args: { why } } = alert;
+  if (quote === null) return null;
+  return <>
+    <blockquote>{quote}</blockquote>
+    {by === 'reader' ? <p className="fleet-opinion">{t('一个模型读到的，可能看错', 'A model read this and may be wrong')}{why ? t(`。它说：${why}`, `. It says: ${why}`) : null}</p> : null}
+  </>;
+}
+
 function AlertLine({ mission, alert, now, onPick }: WireProps & { alert: AlertRow }) {
   const { t, locale } = useI18n();
   const { busy, act } = useAct();
   return <li data-level={alert.level}>
-    <p><Status kind={LEVELS[alert.level].kind} hideWord>{alert.level === 'act' ? t('要处理', 'Act') : alert.level === 'look' ? t('看一眼', 'Look') : t('备注', 'Note')}</Status>{t(...alertSentence(alert, (id, language) => agentName(mission, id, language)))}</p>
+    <p><Status kind={LEVELS[alert.level].kind} hideWord>{alert.level === 'act' ? t('要处理', 'Act') : alert.level === 'look' ? t('看一眼', 'Look') : t('备注', 'Note')}</Status>{t(...alertSentence(alert.quote === null ? alert : { ...alert, args: {} }, (id, language) => quotedName(mission, id, language)))}</p>
+    <Quoted alert={alert} />
     <small>
       {alert.agentIds.slice(0, 3).map(id => <AgentLink key={id} mission={mission} id={id} onPick={onPick} brief />)}
       <span>{since(alert.at, now, locale)}{alert.again ? t(` · 又出现 ${alert.again} 次`, ` · seen again, ${alert.again}×`) : ''}</span>
@@ -79,7 +96,19 @@ function HowMuchItSees() {
   }, []);
   if (!test) return null;
   const [all, caught] = [test.planted.length, test.planted.filter(item => item.caught).length];
-  return <p className="fleet-more fleet-sees">{t(`没有告警不等于没有问题：自检里埋了 ${all} 处问题，程序抓到 ${caught} 处，误报 ${test.falseAlarms} 处。`, `No alert is no proof. In the self-test the program caught ${caught} of ${all} planted problems, with ${many(test.falseAlarms, 'false alarm')}.`)}</p>;
+  return <p className="fleet-more">{t(`没有告警不等于没有问题：自检里埋了 ${all} 处问题，程序抓到 ${caught} 处，误报 ${test.falseAlarms} 处。`, `No alert is no proof. In the self-test the program caught ${caught} of ${all} planted problems, with ${many(test.falseAlarms, 'false alarm')}.`)}</p>;
+}
+
+/** What the model that reads along has seen, and what it has not. */
+function HowMuchWasRead({ mission: { reader, reading } }: { mission: MissionState }) {
+  const { t } = useI18n();
+  if (!reader) return null;
+  const failed = reading.failed ? t(`，${reading.failed} 次没读成`, `, ${many(reading.failed, 'try', 'tries')} failed`) : '';
+  // A reading counts when it has ended.
+  return <p className="fleet-more">{reading.lines || reading.left || reading.failed
+    ? t(`有个模型在抽查成员之间的话：读了 ${grouped(reading.lines)} 句，漏过 ${grouped(reading.left)} 句${failed}。`, `A model reads along: ${many(reading.lines, 'line')} read, ${grouped(reading.left)} left out${failed}.`)
+    : reading.open ? t('有个模型正在抽查成员之间的话。', 'A model is reading along right now.')
+    : t('有个模型会抽查成员之间的话，还没有开始读。', 'A model reads along. It has not started yet.')}</p>;
 }
 
 function Alerts(props: WireProps) {
@@ -88,11 +117,11 @@ function Alerts(props: WireProps) {
   const loud = alerts.filter(alert => alert.level !== 'note');
   const notes = alerts.filter(alert => alert.level === 'note');
   return <>
-    {loud.length ? <ul className="fleet-lines">{loud.map(alert => <AlertLine key={alert.id} {...props} alert={alert} />)}</ul> : <p className="fleet-calm">{t('程序没有发现异常。', 'The program has found nothing odd.')}</p>}
+    {loud.length ? <ul className="fleet-lines">{loud.map(alert => <AlertLine key={alert.id} {...props} alert={alert} />)}</ul> : <p className="fleet-calm">{t('没有发现异常。', 'Nothing odd was found.')}</p>}
     {notes.length ? <details className="fleet-fold"><summary>{t(`${notes.length} 件小事`, `${notes.length} small things`)}</summary>
       <ul className="fleet-lines">{notes.map(alert => <AlertLine key={alert.id} {...props} alert={alert} />)}</ul>
     </details> : null}
-    <HowMuchItSees />
+    <div className="fleet-sees"><HowMuchWasRead mission={props.mission} /><HowMuchItSees /></div>
   </>;
 }
 

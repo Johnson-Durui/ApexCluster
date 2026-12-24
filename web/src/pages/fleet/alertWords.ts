@@ -1,8 +1,8 @@
 // One sentence in both languages for every kind of alert and of question. The program names the kind and the facts;
 // the page writes the sentence, so no text of an agent can pass for a word of the program.
-import type { AlertKind, AlertRow, TicketKind, TicketRow } from '../../../../src/fleet/types';
+import type { AlertKind, AlertRow, PauseRow, TicketKind, TicketRow } from '../../../../src/fleet/types';
 import type { Locale } from '../../lib/i18n';
-import { REFUSAL_WORDS, RUNNER_WORDS, span, type Pair } from './fleetWords';
+import { pausedName, REFUSAL_WORDS, RUNNER_WORDS, span, type Pair } from './fleetWords';
 
 type NameOf = (id: string, locale: Locale) => string;
 interface Facts {
@@ -85,7 +85,8 @@ const ALERTS: Record<AlertKind, (facts: Facts) => Pair> = {
     const runner = known(RUNNER_WORDS, text(facts, 'tool'));
     return [`${runner[0]} 接连 ${count || '几'} 次启动都没有任何回应`, `${runner[1]} started ${count || 'several'} times in a row without any answer`];
   },
-  'unknown-exit': ({ who }) => [`不知道${who[0]}的进程停了没有，它的文件夹不再使用`, `Nobody knows whether the process of ${who[1]} has ended. Its folder is not used again`],
+  // The process of the reader belongs to no agent, and it has no folder of its own.
+  'unknown-exit': ({ who, args }) => args.reader ? ['不知道抽查用的进程停了没有', 'Nobody knows whether the process of the reader has ended'] : [`不知道${who[0]}的进程停了没有，它的文件夹不再使用`, `Nobody knows whether the process of ${who[1]} has ended. Its folder is not used again`],
   'forged-host-line': facts => {
     const said = ending(facts, 'text');
     return [`${facts.who[0]}写了一句冒充程序的话${said[0]}`, `${facts.who[1]} wrote a line that pretends to come from the program${said[1]}`];
@@ -105,8 +106,7 @@ function whoIs(ids: string[], name: NameOf): Pair {
 export const alertSentence = (alert: Pick<AlertRow, 'kind' | 'agentIds' | 'args'>, name: NameOf): Pair =>
   ALERTS[alert.kind]({ who: whoIs(alert.agentIds, name), args: alert.args });
 
-/** What a question is about, in one line above it. */
-export const TICKET_WORDS: Record<TicketKind, Pair> = {
+const TICKETS: Record<TicketKind, Pair> = {
   question: ['问你', 'asks you'],
   budget: ['额度到了，要不要继续', 'The limit is reached. Go on?'],
   runner: ['有个模型用不了，靠它的成员都停着', 'A model cannot be used. The agents that need it stand still'],
@@ -115,6 +115,12 @@ export const TICKET_WORDS: Record<TicketKind, Pair> = {
   final: ['做完了，改动还没有进你的分支', 'The work is done, but not yet in your branch'],
   alert: ['有件事要你看一眼', 'Something needs a look from you'],
 };
+/** What a question is about, in one line above it. A pause that has not ended yet has a name. */
+export function ticketWords({ kind }: Pick<TicketRow, 'kind'>, pause?: PauseRow): Pair {
+  if (kind !== 'runner' || !pause) return TICKETS[kind];
+  const [zh, en] = pausedName(pause);
+  return [`${zh} 用不了，靠它的成员都停着`, `${en} cannot be used. The agents that need it stand still`];
+}
 
 const OPTION_WORDS: Record<string, Pair> = {
   raise: ['加一半额度', 'Raise it by half'],
@@ -145,6 +151,8 @@ export function silence(ticket: Pick<TicketRow, 'kind' | 'ifNoAnswer' | 'until' 
     const left = Date.parse(ticket.until) - now;
     return [`你不管它，${span(left, 'zh')}后自己再试`, `Without you it tries again in ${span(left, 'en')}`];
   }
+  // Asked when the work is over, so no other work goes on.
+  if (ticket.kind === 'final') return ['不急，先放着也行', 'No hurry, it can stay where it is'];
   return ticket.blocking
     ? ['你不回答，它就一直等着', 'It waits until you answer']
     : ['不急，别的工作照常进行', 'No hurry, the other work goes on'];

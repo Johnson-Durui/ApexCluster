@@ -9,10 +9,11 @@
  *   <dir>/events/events-<first number>.jsonl   at most 2,000 events each; the name says where the file begins
  *   <dir>/snapshot-<number>.json               the state after that event, the last two. It only saves time; the events decide
  */
-import { mkdirSync, readFileSync, readdirSync, rmSync, statSync, truncateSync } from 'node:fs';
-import { open, type FileHandle } from 'node:fs/promises';
+import { mkdirSync, readFileSync, readdirSync, statSync, truncateSync } from 'node:fs';
+import { open, rename, rm, type FileHandle } from 'node:fs/promises';
 import path from 'node:path';
-import { completeLines, cutBrokenTail, notice, setAside, writeFileAtomicSync } from '../core/files.js';
+import { setTimeout as delay } from 'node:timers/promises';
+import { completeLines, cutBrokenTail, notice, setAside } from '../core/files.js';
 import type { EngineClock, MissionLog } from './contracts.js';
 import { applyEvent, emptyMission } from './state.js';
 import type { FleetEvent, FleetEventInput, MissionState } from './types.js';
@@ -124,7 +125,7 @@ export class FleetLog implements MissionLog {
 
   private async finish(): Promise<void> {
     await this.writing; // append refuses from now on, so nothing can follow
-    if (!this.failure && this.snapshotSeq < this.durableSeq) this.saveSnapshot(this.durableSeq, JSON.stringify(this.state));
+    if (!this.failure && this.snapshotSeq < this.durableSeq) await this.saveSnapshot(this.durableSeq, JSON.stringify(this.state));
     await this.handle?.close();
     this.handle = undefined;
     this.closed = true;
@@ -173,11 +174,11 @@ export class FleetLog implements MissionLog {
     await this.write(lines);
     this.tail.push(...lines);
     this.durableSeq = last;
+    if (state) await this.saveSnapshot(last, state);
     const waiting = this.waiters;
     this.waiters = waiting.filter(waiter => waiter.seq > last);
     for (const waiter of waiting) if (waiter.seq <= last) waiter.resolve();
     this.wake();
-    if (state) this.saveSnapshot(last, state);
   }
 
   private async write(lines: string[]): Promise<void> {
@@ -278,11 +279,21 @@ export class FleetLog implements MissionLog {
     return undefined;
   }
 
-  private saveSnapshot(seq: number, state: string): void {
+  /** Not with the usual writeFileAtomicSync: with two thousand agents this is 3 MB, and nothing else would run while a busy disk takes them. */
+  private async saveSnapshot(seq: number, state: string): Promise<void> {
     this.snapshotSeq = seq; // also when it fails: the next try comes after as many events again
+    const file = path.join(this.dir, `snapshot-${padded(seq)}.json`);
     try {
-      writeFileAtomicSync(path.join(this.dir, `snapshot-${padded(seq)}.json`), `{"version":${SNAPSHOT_VERSION},"seq":${seq},"state":${state}}\n`);
-      for (const name of this.snapshots().slice(0, -2)) rmSync(path.join(this.dir, name), { force: true });
+      const handle = await open(`${file}.tmp`, 'w');
+      try {
+        await handle.writeFile(`{"version":${SNAPSHOT_VERSION},"seq":${seq},"state":${state}}\n`);
+        await handle.sync();
+      } finally {
+        await handle.close();
+      }
+      // A virus scanner may hold a new file for a moment.
+      await rename(`${file}.tmp`, file).catch(async () => { await delay(200); await rename(`${file}.tmp`, file); });
+      for (const name of this.snapshots().slice(0, -2)) await rm(path.join(this.dir, name), { force: true });
     } catch (error) {
       notice(`任务 ${this.id} 的快照没有写好，下次启动会慢一些：${messageOf(error)}`);
     }

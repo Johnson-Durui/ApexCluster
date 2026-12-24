@@ -1,7 +1,7 @@
 // The fleet in the online demo: one mission that was written in advance (src/pages/fleet/fixture.ts) and goes on while
 // somebody looks. It is marked as a written example everywhere. The visitor can answer, close alerts, set rules and
 // write to an agent; those become events like all others. Everything else needs the real program.
-import { HARD_LIMITS, OVER, type FleetEvent, type FleetEventInput, type Limits, type MissionState } from '../../../src/fleet/types';
+import { DEFAULT_LIMITS, HARD_LIMITS, OVER, type FleetEvent, type FleetEventInput, type MissionState } from '../../../src/fleet/types';
 import { applyEvent, emptyMission, summarize } from '../../../src/fleet/state';
 import { agentDetail, makeMission } from '../../src/pages/fleet/fixture';
 import type { FleetSetup, RunnerInfo } from '../../src/lib/fleet-api';
@@ -81,7 +81,6 @@ const models = (family: string, ...ids: string[]) => ids.map(id => ({ id, family
 const RUNNERS: RunnerInfo[] = [
   { kind: 'api', ok: true, paidBy: 'api-key', concurrency: 32, models: [...models('anthropic', 'claude-opus-5-5'), ...models('openai', 'gpt-6.2-sol'), ...models('google', 'gemini-4-carbon')] },
 ];
-const LIMITS: Limits = { agents: 200, depth: 3, children: 12, running: 8, steps: 24, tokens: 20_000_000, usd: null, minutes: 480, messages: 40, returns: 3 };
 
 function setup(req: MockRequest): Response {
   const seat = (family: string, model: string) => ({ runner: 'api' as const, model, effort: 'medium', family });
@@ -92,7 +91,7 @@ function setup(req: MockRequest): Response {
     workspaces: getDemoWorkspaces().map(({ id, name, path }) => ({ id, label: name, path })),
     checks: folder ? DEMO_CHECKS : [],
     git: folder ? true : null,
-    limits: LIMITS,
+    limits: DEFAULT_LIMITS,
     hard: HARD_LIMITS,
   } satisfies FleetSetup);
 }

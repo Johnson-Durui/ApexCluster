@@ -52,7 +52,14 @@ const streamQuery = z.object({ mission: line(100), since }).strict();
 /** Answers to a ticket that let nothing go on. They must also be possible when the folder is gone. */
 const ENDING_ANSWERS: readonly string[] = ['stop', 'drop', 'leave', 'ok'];
 
-type Answer = { status?: number; json: unknown } | { type: string; content: string | Buffer; name?: string };
+/**
+ * A receipt quotes what commands of the project printed. It may be looked at here, but as a stranger: the browser gives it no
+ * share in the address of the workbench and no way to call anything. Its own two buttons, print and save as picture, still work.
+ */
+const STRANGER = "sandbox allow-scripts allow-modals allow-downloads; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:";
+
+/** name: the browser saves it under that name. shown: it opens the page instead. */
+type Answer = { status?: number; json: unknown } | { type: string; content: string | Buffer; name?: string; shown?: boolean };
 interface Call { ids: string[]; query: unknown; body: unknown }
 /** What an order needs: see Act in service.ts. `about` is the id in the path that names what the order is about. */
 interface Order<T> {
@@ -102,7 +109,7 @@ function routes(fleet: FleetService): Route[] {
   on('GET', '/missions/:id/blobs/:id', async ({ ids: [id, ref] }) => ({ type: 'text/plain; charset=utf-8', content: await fleet.blob(id!, ref!) }));
   on('GET', '/missions/:id/receipts/:id', async ({ ids: [id, receiptId] }) => {
     const { html, name } = await fleet.receipt(id!, receiptId!);
-    return { type: 'text/html; charset=utf-8', content: html, name };
+    return { type: 'text/html; charset=utf-8', content: html, name, shown: true };
   });
   on('GET', '/missions/:id/report', async ({ ids: [id] }) => {
     const { markdown, name } = await fleet.report(id!);
@@ -181,8 +188,8 @@ function send(res: ServerResponse, answer: Answer): void {
     res.end(JSON.stringify(answer.json));
     return;
   }
-  const download = answer.name ? { 'Content-Disposition': `attachment; filename*=UTF-8''${encodeRfc5987(answer.name)}` } : {};
-  res.writeHead(200, { ...common, 'Content-Type': answer.type, ...download });
+  const file = answer.name ? { 'Content-Disposition': `${answer.shown ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeRfc5987(answer.name)}` } : {};
+  res.writeHead(200, { ...common, 'Content-Type': answer.type, ...file, ...answer.shown ? { 'Content-Security-Policy': STRANGER } : {} });
   res.end(answer.content);
 }
 

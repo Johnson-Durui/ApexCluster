@@ -1,21 +1,26 @@
-// What stands behind the dialog for a new mission: the three sizes, who pays, what it may cost, and what is sent.
+// What stands behind the dialog for a new mission: the four sizes, who pays, what it may cost, and what is sent.
 import type { FleetSetup, Limits, MissionOrder, Profile, RunnerInfo, Seat } from '../../lib/fleet-api';
 import type { Locale } from '../../lib/i18n';
 import { titleOf } from '../../lib/labels';
 import type { Pair } from './fleetWords';
 
-export type SizeId = 'small' | 'medium' | 'large';
-export const SIZE_WORDS: Record<SizeId, Pair> = { small: ['小', 'Small'], medium: ['中', 'Medium'], large: ['大', 'Large'] };
+export type SizeId = 'small' | 'medium' | 'large' | 'huge';
+export const SIZE_WORDS: Record<SizeId, Pair> = { small: ['小', 'Small'], medium: ['中', 'Medium'], large: ['大', 'Large'], huge: ['特大', 'Huge'] };
 
-const SMALLER: Record<Exclude<SizeId, 'large'>, Partial<Limits>> = {
+/** Everything else, and always the limit in money, is what the server gives. */
+const OWN: Record<Exclude<SizeId, 'large'>, Partial<Limits>> = {
   small: { agents: 12, depth: 1, running: 4, tokens: 600_000, minutes: 60 },
   medium: { agents: 60, depth: 2, running: 8, tokens: 2_500_000, minutes: 120 },
+  huge: { agents: 1_000, depth: 4, children: 12, running: 16, tokens: 25_000_000, minutes: 480 },
 };
-/** The large size is what the server gives by itself; the others never go beyond it. */
-export function sizeLimits(size: SizeId, base: Limits): Limits {
+/** The large size is what the server gives by itself. The smaller ones never go beyond it, the huge one never beyond the hard limits. */
+export function sizeLimits(size: SizeId, base: Limits, hard: Limits): Limits {
   if (size === 'large') return base;
   const limits = { ...base };
-  for (const key of ['agents', 'depth', 'running', 'tokens', 'minutes'] as const) limits[key] = Math.min(base[key], SMALLER[size][key] ?? base[key]);
+  for (const key of ['agents', 'depth', 'children', 'running', 'tokens', 'minutes'] as const) {
+    const own = OWN[size][key] ?? base[key];
+    limits[key] = size === 'huge' ? Math.min(hard[key], Math.max(base[key], own)) : Math.min(base[key], own);
+  }
   return limits;
 }
 
@@ -50,7 +55,7 @@ export function atOnce(limits: Limits, profile: Profile, runners: RunnerInfo[]):
 }
 
 export type Payer = RunnerInfo['paidBy'];
-export const payers = (profile: Profile, runners: RunnerInfo[]): Set<Payer> => new Set(ROLES.flatMap(role => runnerOf(runners, profile[role])?.paidBy ?? []));
+export const payers = (profile: Profile, runners: RunnerInfo[]): Payer[] => [...new Set(ROLES.flatMap(role => runnerOf(runners, profile[role])?.paidBy ?? []))];
 
 /** An assumption: one token in five is written by the model, the others are read. The page calls the result a rough guess. */
 const WRITTEN = 0.2;
@@ -79,12 +84,16 @@ export function seatFrom(key: string, runners: RunnerInfo[]): Seat | null {
 /** Two vendors at hand: only then can somebody else look at a change. */
 export const canReview = (runners: RunnerInfo[]): boolean => new Set(runners.filter(runner => runner.ok).flatMap(runner => runner.models.map(model => model.family))).size > 1;
 
+/** The reader sits on the seat of the checkers. */
+export const canRead = (profile: Profile, runners: RunnerInfo[]): boolean => runnerOf(runners, profile.checker)?.ok === true;
+
 export interface Plan {
   request: string;
   workspaceId: string | null;
   checks: string[];
   review: boolean;
   web: boolean;
+  reader: boolean;
   profile: Profile;
   limits: Limits;
 }
@@ -98,6 +107,7 @@ export function orderOf(plan: Plan, setup: Pick<FleetSetup, 'git'>, locale: Loca
     checks: writes ? plan.checks : [],
     review: writes && plan.review ? 'other-family' : 'none',
     web: plan.web,
+    reader: plan.reader,
     profile: plan.profile,
     limits: plan.limits,
     confirmCost: true,

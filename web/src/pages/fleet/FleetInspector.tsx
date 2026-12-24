@@ -1,13 +1,14 @@
 // One agent: where it stands, what it was asked, what the program measured, what it says itself, whom it talks to.
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { ended, subtree } from '../../../../src/fleet/state';
+import { useEffect, useState, type ReactNode } from 'react';
+import { ended, pauseKey, pauseOf, subtree } from '../../../../src/fleet/state';
 import { Icon, Status } from '../../components/ui';
 import { fleetApi, type AgentDetail, type AgentRow, type MissionState } from '../../lib/fleet-api';
 import { useI18n } from '../../lib/i18n';
 import { Facts, GateProblems, OwnWords } from './AgentFacts';
 import { AgentLink } from './AgentLink';
+import { Clamped } from './Clamped';
 import { chainOf, markOf, stateWord } from './fleetModel';
-import { clock, many, MARK_STATUS, MESSAGE_WORDS, openTickets, REFUSAL_WORDS, ROLE_WORDS, seatName, seconds, short, since, whyWords } from './fleetWords';
+import { ago, clock, many, MARK_STATUS, MESSAGE_WORDS, openTickets, pausedName, REFUSAL_WORDS, ROLE_WORDS, seatName, seconds, short, since, span, whyWords } from './fleetWords';
 import { AskFirst } from './MissionControls';
 import { isOver } from './pulse';
 import { SayBox } from './SayBox';
@@ -30,24 +31,8 @@ function useDetail(mission: MissionState, row: AgentRow): AgentDetail | null {
   return detail;
 }
 
-/** Long words: a few lines of them until somebody wants more. */
-function Clamped({ text, lines }: { text: string; lines: number }) {
-  const { t } = useI18n();
-  const [open, setOpen] = useState(false);
-  const [cut, setCut] = useState(false);
-  const ref = useRef<HTMLParagraphElement>(null);
-  useLayoutEffect(() => {
-    const element = ref.current;
-    if (element && !open) setCut(element.scrollHeight > element.clientHeight + 1);
-  }, [text, open]);
-  return <>
-    <p ref={ref} className="fleet-clamp" style={open ? undefined : { WebkitLineClamp: lines }} data-open={open || undefined}>{text}</p>
-    {cut ? <button type="button" className="btn-reset fleet-act" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? t('收起', 'Less') : t('全部', 'All of it')}</button> : null}
-  </>;
-}
-
-/** A brief is Markdown whose first heading is the title that stands above it. Here it is read as text. */
-const withoutMarks = (brief: string): string => brief.replace(/^\s*# .*\n+/, '').replace(/^#{1,6} +(.*)\n*/gm, '$1\n').replace(/\*\*(.+?)\*\*/g, '$1');
+/** A brief is Markdown whose first heading is the title that stands above it. Here it is read as text, and the folder "." has a name. */
+const withoutMarks = (brief: string, whole: string): string => brief.replace(/^\s*# .*\n+/, '').replace(/^- \.$/gm, `- ${whole}`).replace(/^#{1,6} +(.*)\n*/gm, '$1\n').replace(/\*\*(.+?)\*\*/g, '$1');
 
 function Section({ title, count, children }: { title: string; count?: number; children: ReactNode }) {
   return <section className="fleet-section"><h3>{title}{count ? <small>{count}</small> : null}</h3>{children}</section>;
@@ -67,7 +52,7 @@ function Head({ mission, row, asking, now, onPick }: AgentProps) {
     <h2 tabIndex={-1}>{row.parentId === null ? null : <span className="mono">{row.place}</span>}{row.title}</h2>
     <p className="fleet-insp-state">
       <Status kind={MARK_STATUS[markOf(row, asking)]}>{stateWord(row, asking, t)}</Status>
-      <span>{ended(row) ? t(`${since(moment, now, locale)}前`, `${since(moment, now, locale)} ago`) : since(moment, now, locale)}</span>
+      <span>{(ended(row) ? ago : since)(moment, now, locale)}</span>
       {row.why ? <span className="fleet-why">{t(...whyWords(row.why))}</span> : null}
     </p>
     <p className="fleet-insp-meta">
@@ -75,7 +60,22 @@ function Head({ mission, row, asking, now, onPick }: AgentProps) {
       {row.grant.write ? <span>{t('可以改', 'may change')} <span className="mono">{paths}</span></span> : <span>{t('只读', 'read only')}</span>}
       {row.grant.web ? <span>{t('可以上网', 'may use the web')}</span> : null}
     </p>
+    {ended(row) || isOver(mission) ? null : <Paused mission={mission} row={row} now={now} />}
   </header>;
+}
+
+/** Its model cannot be used at the moment: until when, and a way to try at once. */
+function Paused({ mission, row, now }: Pick<AgentProps, 'mission' | 'row' | 'now'>) {
+  const { t, locale } = useI18n();
+  const { busy, act } = useAct();
+  const pause = pauseOf(mission, row.seat);
+  if (!pause) return null;
+  const [zh, en] = pausedName(pause);
+  const left = pause.until === null ? null : span(Date.parse(pause.until) - now, locale);
+  return <p className="fleet-insp-meta">
+    <Status kind="block">{left === null ? t(`${zh} 用不了`, `${en} cannot be used`) : t(`${zh} 用不了，${left}后自己再试`, `${en} cannot be used. Next try in ${left}`)}</Status>
+    <button type="button" className="btn-reset fleet-act" disabled={busy} onClick={() => void act(() => fleetApi.resumeRunner(mission.id, pauseKey(pause)))}>{t('现在就试', 'Try now')}</button>
+  </p>;
 }
 
 function StopButton({ mission, row }: { mission: MissionState; row: AgentRow }) {
@@ -111,6 +111,7 @@ function Agent(props: AgentProps) {
   const { t, locale } = useI18n();
   const { busy, act } = useAct();
   const detail = useDetail(mission, row);
+  const whole = t('整个项目', 'the whole project');
   const tickets = openTickets(mission).filter(ticket => ticket.agentId === row.id);
   const mail: Mail = detail
     ? [...detail.messages].reverse()
@@ -123,7 +124,7 @@ function Agent(props: AgentProps) {
       {tickets.map((ticket, index) => <TicketCard key={ticket.id} mission={mission} ticket={ticket} now={now} main={index === 0} onPick={onPick} />)}
       <Section title={t('你的原话', 'Your words')}><Clamped text={mission.request.text} lines={2} /></Section>
       {row.parentId === null ? null : <Section title={t('它的任务', 'Its task')}>
-        <Clamped text={detail ? withoutMarks(detail.brief) : row.goal} lines={5} />
+        <Clamped text={detail ? withoutMarks(detail.brief, whole) : row.goal} lines={5} />
         {row.added.length ? <div className="fleet-added"><h4>{t('上级自己加的，你没有要过', 'Added on the way down, not by you')}</h4><ul>{row.added.map((item, index) => <li key={index}>{item}</li>)}</ul></div> : null}
       </Section>}
       <Facts mission={mission} row={row} />

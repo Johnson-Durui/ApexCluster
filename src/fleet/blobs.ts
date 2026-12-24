@@ -1,14 +1,12 @@
 /** Long texts of a mission (prompts, briefs, reports), named by their content: <dir>/<first two letters>/<sha256>. */
-import { createHash, randomUUID } from 'node:crypto';
-import { mkdir, open, readFile, rename, rm, stat } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { mkdir, open, readFile, rm } from 'node:fs/promises';
 import path from 'node:path';
-import { setTimeout as pause } from 'node:timers/promises';
 import { HttpError, notFound } from '../orchestrator/errors.js';
 import type { Blobs } from './contracts.js';
 
 const REF = /^[0-9a-f]{64}$/;
 const hashOf = (bytes: Buffer): string => createHash('sha256').update(bytes).digest('hex');
-const sizeOf = (file: string): Promise<number | undefined> => stat(file).then(found => found.size, () => undefined);
 
 export function openBlobs(dir: string): Blobs {
   const fileOf = (ref: string) => path.join(dir, ref.slice(0, 2), ref);
@@ -38,35 +36,24 @@ export function openBlobs(dir: string): Blobs {
   };
 }
 
-/** The bytes are on the disk before the name exists. Not the helper of core/files.ts: that one holds up every other agent while it flushes. */
+/**
+ * Written under its own name at once, not beside it and then renamed: on Windows a rename can take 15 ms, and every step
+ * brings several texts. Nothing is lost by it. The name is the hash, so a text that was cut off is recognised by whoever
+ * reads it, no event names it yet, and the next one who brings it writes it again.
+ */
 async function store(file: string, bytes: Buffer): Promise<void> {
-  if (await sizeOf(file) === bytes.length) return;
+  if ((await readFile(file).catch(() => null))?.equals(bytes)) return;
   await mkdir(path.dirname(file), { recursive: true });
-  const temp = `${file}.${randomUUID().slice(0, 8)}.tmp`;
   try {
-    const handle = await open(temp, 'wx');
+    const handle = await open(file, 'w');
     try {
       await handle.writeFile(bytes);
       await handle.sync();
     } finally {
       await handle.close();
     }
-    await settle(temp, file);
   } catch (error) {
-    await rm(temp, { force: true }).catch(() => undefined);
+    await rm(file, { force: true }).catch(() => undefined);
     throw error;
-  }
-}
-
-/** On Windows a virus scanner or an indexer may hold a new file for a moment. */
-async function settle(temp: string, file: string): Promise<void> {
-  for (let attempt = 1; ; attempt++) {
-    try {
-      await rename(temp, file);
-      return;
-    } catch (error) {
-      if (attempt > 10 || !['EPERM', 'EBUSY', 'EACCES'].includes((error as NodeJS.ErrnoException).code ?? '')) throw error;
-      await pause(30 * attempt);
-    }
   }
 }

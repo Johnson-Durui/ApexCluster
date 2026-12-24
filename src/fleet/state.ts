@@ -10,7 +10,7 @@
 import { RUNNER_FAILURES } from './contracts.js';
 import {
   ENDED, KEEP, type AgentRow, type AlertRow, type CandidateRow, type FleetEvent, type FleetEventData, type FleetEventType, type Limits,
-  type MessageRow, type MissionState, type MissionSummary, type PauseRow, type Seat,
+  type MessageRow, type MissionState, type MissionSummary, type PauseRow, type ReadingRow, type Seat,
 } from './types.js';
 
 /** `minutes` counts these. */
@@ -339,18 +339,20 @@ const handlers: Handlers = {
     closeStep(state, agent, ok);
     agent.updatedAt = at;
   },
+  /** One without lines asks no model: it only says that these lines are left out for good. */
   'reading.started'(state, { id, to, lines, left: omitted }) {
     const { reading } = state;
     state.next.reading += 1;
-    state.reading = { ...reading, open: { id, to }, times: reading.times + 1, lines: reading.lines + lines, left: reading.left + omitted };
+    state.reading = { ...reading, open: { id, to, lines, left: omitted }, times: reading.times + (lines ? 1 : 0) };
   },
   /** Nobody in the mission ordered it, so it comes out of what the lead still has: the limit of the mission holds for it too. */
   'reading.ended'(state, data) {
     const { reading } = state;
     const { tokens, usd } = charge(state, data);
     const ok = data.status === 'ok';
+    const { to, lines, left: omitted } = (ok && reading.open) || { to: reading.to, lines: 0, left: 0 };
     state.reading = {
-      ...reading, open: null, to: ok ? reading.open?.to ?? reading.to : reading.to, failed: reading.failed + (ok ? 0 : 1),
+      ...reading, open: null, to, lines: reading.lines + lines, left: reading.left + omitted, failed: reading.failed + (ok ? 0 : 1),
       found: reading.found + data.found, refused: reading.refused + data.refused, tokens: reading.tokens + tokens, usd: money(reading.usd + usd),
     };
     draw(state, state.order[0] ?? null, { tokens, usd, agents: 0 });

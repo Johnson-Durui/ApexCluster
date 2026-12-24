@@ -26,11 +26,14 @@ export interface MissionLog {
 }
 
 export interface StepRequest {
-  missionId: string; agentId: string; stepId: string;
+  missionId: string;
+  /** 'reader' for a reading, which belongs to no agent. */
+  agentId: string;
+  stepId: string;
   role: AgentRole; language: Language;
   seat: Seat;
   system: string; prompt: string;
-  /** Always the schema of output.ts. */
+  /** Of output.ts, or for a reading of reader-output.ts. */
   schema: JsonSchema;
   /** none: no files. read / write: native tools of a CLI, or the host tools below for the API. */
   access: 'none' | 'read' | 'write';
@@ -87,7 +90,7 @@ export interface FleetWorkspace {
   refresh(agentId: string): Promise<{ state: 'same' | 'clean' | 'conflict'; files: string[] }>;
   drop(agentId: string): Promise<void>;
   /** One at a time, in the order of the calls; `priority` goes first. Never rejects. */
-  land(candidate: Pick<CandidateRow, 'id' | 'agentId' | 'title' | 'commit'> & { paths: string[]; priority?: boolean }, onTesting: () => void): Promise<Landing>;
+  land(candidate: Pick<CandidateRow, 'id' | 'agentId' | 'title' | 'commit'> & { author?: string; paths: string[]; priority?: boolean }, onTesting: () => void): Promise<Landing>;
   /** Puts back what a landed commit changed, through the same checks. */
   takeBack(candidateId: string, commit: string): Promise<Landing>;
   /** Lands a held candidate although its receipt has open questions. Only a person can ask for this. */

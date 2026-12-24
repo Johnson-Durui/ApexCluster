@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import childProcess, { spawnSync } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
 import path from 'node:path';
 import { describe, test } from 'node:test';
 import { FleetGit, impossibleNames } from '../src/fleet/git.js';
@@ -28,6 +29,29 @@ test('the gate lets in as many as it has room for, in order, and what has priori
   await assert.rejects(gate.run(async () => { throw new Error('broken'); }), /broken/);
   assert.equal(await gate.run(async () => 'still open'), 'still open');
   assert.throws(() => new Gate(0), RangeError);
+});
+
+test('programs that are wanted at the same moment do not start in the same turn of the event loop', async t => {
+  const { folder } = repository({ 'a.txt': 'a\n' });
+  const git = await FleetGit.open(folder);
+  const start = childProcess.spawn;
+  let turn = 0;
+  let ticking = setImmediate(function tick() { turn += 1; ticking = setImmediate(tick); });
+  const starts: number[] = [];
+  t.mock.method(childProcess, 'spawn', (...args: Parameters<typeof start>) => {
+    starts.push(turn);
+    return start(...args);
+  });
+  syncBuiltinESMExports();
+  try {
+    await Promise.all(Array.from({ length: 6 }, () => git.value(['rev-parse', 'HEAD'])));
+  } finally {
+    clearImmediate(ticking);
+    t.mock.restoreAll();
+    syncBuiltinESMExports();
+  }
+  assert.equal(starts.length, 6);
+  assert.equal(new Set(starts).size, 6, `started in the turns ${starts.join(', ')}`);
 });
 
 describe('fleet git', { concurrency: true }, () => {

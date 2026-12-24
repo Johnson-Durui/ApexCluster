@@ -2,6 +2,16 @@
 
 What changed for people who use ApexCluster. Versions follow semantic versioning.
 
+## [Unreleased]
+
+### New
+
+- **The fleet**: one mission for many agents on several levels, 200 by default and 2,000 at most. A lead divides the work and hands it down, and a page shows who does what and which questions wait for you. Every agent reads your request as you wrote it. A change joins the others only after the checks you chose have passed on a clean copy, with a receipt. If two vendors are connected, a model of the other one can look at each change first. Your own branch is not touched before you say so. It needs git 2.40 or newer. No mission has been done with real models yet.
+- **Alerts of the fleet**: rules that an agent made up, work that is called done without proof, agents that wait for each other in a circle. If you like, a model reads a part of what the agents write to each other. The page says how much was left out, and how much the program misses.
+- `npm run demo:fleet` shows a whole mission: 37 agents, 11 changes that land, one question for you. It takes one to two minutes and needs no key. The answers are prepared; the files, git, the tests and the receipts are real.
+- `npm run fleet:scale` measures how many agents your computer carries, without a model. `npm run fleet:live` tries the installed Claude Code and Codex. It uses your allowance, so without its flag it only says what it would do.
+- Settings of the fleet are in `config/fleet.config.json`, which is optional. A mistake in it switches off the fleet and nothing else. [All fields](docs/CONFIGURATION.md#the-fleet).
+
 ## [3.0.0] - 2026-12-23
 
 ApexCluster now does one thing first: whoever wrote the code, the checks run again in a clean place, and what happened is printed as a receipt.

@@ -4,6 +4,7 @@
  */
 import { notice as tellServer } from '../core/files.js';
 import type { AlertInput, MissionLog, Monitors } from './contracts.js';
+import { Talk } from './reading.js';
 import type { AgentStatus, AlertRow, FleetEvent, FleetEventInput, MissionState, Notice, WaitFor } from './types.js';
 
 /** What a step of an agent left in the events and not in the state. */
@@ -26,6 +27,8 @@ export class Ledger {
   private readonly traces = new Map<string, Trace>();
   /** The person asked everybody to wrap up. A pause in between does not take that back. */
   finishing = false;
+  /** What the owner has said, and what waits for the reader. Without a reader nothing waits. */
+  talk = new Talk();
 
   constructor(readonly log: MissionLog, private readonly monitors: Monitors) {}
 
@@ -54,6 +57,7 @@ export class Ledger {
   /** Reads the events again after a restart. */
   recall(): void {
     this.traces.clear();
+    this.talk = new Talk();
     for (let since = 0, more = true; more;) {
       const page = this.log.page(since);
       for (const event of page.items) this.remember(event);
@@ -63,6 +67,7 @@ export class Ledger {
   }
 
   private remember(event: FleetEvent): void {
+    if (this.state.reader || event.by === 'owner') this.talk.hear(event);
     if (event.type === 'alert.raised') this.alerts.set(event.data.key, event.data.id);
     if (event.type === 'mission.status' && ['running', 'finishing'].includes(event.data.status)) this.finishing = event.data.status === 'finishing';
     if (event.type === 'agent.notice' && event.data.notice.kind === 'gate') this.traces.set(event.data.id, { ...this.trace(event.data.id), gated: true });

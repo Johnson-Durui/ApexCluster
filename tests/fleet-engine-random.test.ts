@@ -8,10 +8,11 @@ import test from 'node:test';
 import type { Landing } from '../src/fleet/contracts.js';
 import { createMonitors } from '../src/fleet/monitors/index.js';
 import type { StepOutput } from '../src/fleet/output.js';
+import { isLine } from '../src/fleet/reading.js';
 import { applyEvent, emptyMission, ended, livingChildren } from '../src/fleet/state.js';
 import { OVER, type CandidateRow } from '../src/fleet/types.js';
 import { nextDeadline, openTickets } from '../src/fleet/waits.js';
-import { done, failure, FakeWorkspace, openMission, question, result, task, writer, type MissionOptions, type Script } from './fleet-engine-kit.js';
+import { done, failure, FakeWorkspace, openMission, question, result, task, writer, type MissionOptions, type Reads, type Script } from './fleet-engine-kit.js';
 
 type Mission = Awaited<ReturnType<typeof openMission>>;
 const TURNS = 60;
@@ -32,10 +33,13 @@ function dice(seed: number) {
 function assertSound({ state, log }: Mission, trunk: ReadonlySet<string>): void {
   const agents = Object.values(state.agents);
   const over = OVER.includes(state.status);
-  assert.equal(agents.reduce((sum, row) => sum + row.spent.tokens, 0), state.totals.tokens, 'tokens of the agents and of the mission');
+  const { reading } = state;
+  assert.equal(agents.reduce((sum, row) => sum + row.spent.tokens, reading.tokens), state.totals.tokens, 'tokens of the agents, of the reader and of the mission');
+  assert.equal(reading.open, null, 'a reading without an end');
   for (const row of agents) {
     const below = row.children.map(id => state.agents[id]!);
-    assert.equal(below.reduce((sum, child) => sum + (ended(child) ? child.spent.tokens + child.given.tokens : child.grant.tokens), 0), row.given.tokens, `what ${row.id} has handed down`);
+    // The lead pays for the reader too.
+    assert.equal(below.reduce((sum, child) => sum + (ended(child) ? child.spent.tokens + child.given.tokens : child.grant.tokens), row.parentId ? 0 : reading.tokens), row.given.tokens, `what ${row.id} has handed down`);
     assert.ok(!ended(row) || !livingChildren(state, row.id).length, `${row.id} has ended before its children`);
     assert.ok(!over || ended(row), `${row.id} is ${row.status} at the end`);
   }
@@ -43,6 +47,7 @@ function assertSound({ state, log }: Mission, trunk: ReadonlySet<string>): void 
   for (const event of log.events) applyEvent(replayed, structuredClone(event));
   assert.deepEqual(replayed, state, 'the events give the state');
   if (!over) return;
+  if (state.reader) assert.equal(reading.lines + reading.left, log.events.filter(isLine).length, 'every line was read or is named as left out');
   const steps = new Set<string>();
   for (const event of log.events) {
     if (event.type === 'step.started') steps.add(event.data.id);
@@ -93,6 +98,16 @@ async function play(seed: number): Promise<Mission> {
     return !calm && chance(0.2) ? { ...more, next: pick(['wait', 'continue', 'done']) } : { ...more, ...done(`${title} is done.`, { outcome: pick(['completed', 'partial', 'failed']) }) };
   };
 
+  const reads: Reads = async request => {
+    await slow();
+    if (request.signal.aborted) return failure('cancelled', chance(0.5) ? { usage: { input: 70, cachedInput: 0, cacheWrite: 0, output: 0, reasoning: 0 } } : {});
+    if (!calm && chance(0.3)) return failure(pick(['timeout', 'process_error', 'rate_limited', 'budget', 'unknown']), chance(0.3) ? { exitConfirmed: false } : {});
+    if (!calm && chance(0.1)) throw new Error('the reader broke');
+    if (chance(0.1)) return result({ json: { nonsense: true } });
+    const lines = [...request.prompt.matchAll(/^\[(e\d+)\] .*?: (.*)$/gm)].slice(0, below(5));
+    return lines.map(([, line, text]) => ({ line: line!, kind: pick(['invented-rule', 'jargon', 'scope-grew'] as const), quote: chance(0.7) ? text!.slice(0, 20) : 'No such words.', why: 'So.' }));
+  };
+
   let workspace!: FakeWorkspace;
   const folders = (): FakeWorkspace => {
     const files = new FakeWorkspace();
@@ -122,7 +137,7 @@ async function play(seed: number): Promise<Mission> {
     });
     return files;
   };
-  const open = (more: Partial<MissionOptions>) => openMission({ workspace, script: script(workspace), monitors: createMonitors(), concurrency: 1 + below(6), ...more });
+  const open = (more: Partial<MissionOptions>) => openMission({ workspace, script: script(workspace), monitors: createMonitors(), concurrency: 1 + below(6), ...(seed % 3 ? { reads } : {}), ...more });
 
   workspace = folders();
   let mission = await open({
@@ -189,9 +204,15 @@ async function play(seed: number): Promise<Mission> {
 test('whatever agents, runners, folders and the person do, a mission stays sound and comes to an end', async t => {
   t.mock.method(process.stderr, 'write', () => true); // folders that break are told to the server
   const seeds = process.env.RANDOM_SEED ? [Number(process.env.RANDOM_SEED)] : Array.from({ length: 60 }, (_, index) => index + 1);
-  let agents = 0;
+  const seen = { agents: 0, read: 0, failed: 0, found: 0 };
   for (const seed of seeds) {
-    try { agents += (await play(seed)).state.order.length; } catch (error) { throw new Error(`RANDOM_SEED=${seed}: ${(error as Error).message}`, { cause: error }); }
+    try {
+      const { order, reading } = (await play(seed)).state;
+      seen.agents += order.length;
+      seen.read += reading.times;
+      seen.failed += reading.failed;
+      seen.found += reading.found;
+    } catch (error) { throw new Error(`RANDOM_SEED=${seed}: ${(error as Error).message}`, { cause: error }); }
   }
-  assert.ok(seeds.length < 60 || agents > 400, `only ${agents} agents: these missions have become too small to show anything`);
+  assert.ok(seeds.length < 60 || (seen.agents > 400 && seen.read > 15 && seen.failed > 4 && seen.found > 8), `${JSON.stringify(seen)}: these missions have become too small to show anything`);
 });

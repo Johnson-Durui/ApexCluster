@@ -51,6 +51,20 @@ describe('the invented mission', () => {
     expect(state.agents[state.refusals[0]!.agentId]!.refusals).toBe(1);
   });
 
+  it('has a model that reads along, and one line that it names', () => {
+    const events = makeMission({ agents: 86, seed: 7, language: 'zh', progress: 1 });
+    const state = play(events);
+    expect(state.reader).toEqual(state.profile.checker);
+    expect(state.reading).toMatchObject({ open: null, failed: 0, found: 1 });
+    expect(state.reading.times).toBeGreaterThan(2);
+    expect(state.reading.left).toBeGreaterThan(0);
+    const named = Object.values(state.alerts).filter(alert => alert.by === 'reader');
+    expect(named).toHaveLength(1);
+    // The quote stands word for word in the line that it names, as the server demands.
+    const line = events[named[0]!.cause[0]! - 1]!;
+    expect(line).toMatchObject({ type: 'message.sent', data: { plain: named[0]!.quote, from: named[0]!.agentIds[0] } });
+  });
+
   it('comes to an end when it is played to the end', () => {
     const state = play(makeMission({ agents: 60, seed: 1, language: 'zh', progress: 1 }));
     expect(state.status).toBe('finished');
@@ -64,5 +78,7 @@ describe('the invented mission', () => {
     expect(detail.brief).toContain(detail.row.goal);
     expect(detail.steps).toHaveLength(detail.row.steps);
     expect(agentDetail(state, events, 'nobody')).toBeNull();
+    // A manager may change everything, and the text says so in words.
+    expect(agentDetail(state, events, state.order[1]!)!.brief).toMatch(/May change: the whole project$/);
   });
 });

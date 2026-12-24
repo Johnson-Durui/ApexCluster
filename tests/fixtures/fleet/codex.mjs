@@ -3,7 +3,9 @@
 import { writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { codexOptions } from './options.mjs';
 
+codexOptions(process.argv.slice(2));
 const chunks = [];
 for await (const chunk of process.stdin) chunks.push(chunk);
 const prompt = Buffer.concat(chunks).toString('utf8');
@@ -22,4 +24,4 @@ item({ type: 'command_execution', command: 'npm test', exit_code: 1, status: 'fa
 item({ type: 'file_change', status: 'completed', changes: [{ path: path.join(process.cwd(), 'src', 'b.ts'), kind: 'update' }, { path: 'old.ts', kind: 'delete' }] });
 item({ type: 'web_search', query: 'node 24' });
 item({ type: 'agent_message', text: scene === 'words' ? 'I am done.' : '{"ok":true}' });
-emit({ type: 'turn.completed', usage: { input_tokens: 2000, cached_input_tokens: 500, output_tokens: 300, reasoning_output_tokens: 100 } });
+emit({ type: 'turn.completed', usage: { input_tokens: 2000, cached_input_tokens: 500, cache_write_input_tokens: 400, output_tokens: 300, reasoning_output_tokens: 100 } });

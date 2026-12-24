@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { HARD_LIMITS, type Limits, type Profile, type Seat } from '../../../../src/fleet/types';
 import type { RunnerInfo } from '../../lib/fleet-api';
-import { atOnce, canReview, LIMIT_KEYS, orderOf, payers, roughCost, seatFrom, seatKey, sizeLimits, wrongLimits, type Plan } from './missionPlan';
+import { atOnce, canRead, canReview, LIMIT_KEYS, orderOf, payers, roughCost, seatFrom, seatKey, sizeLimits, wrongLimits, type Plan } from './missionPlan';
 
 const LARGE: Limits = { agents: 200, depth: 3, children: 12, running: 8, steps: 24, tokens: 20_000_000, usd: null, minutes: 480, messages: 40, returns: 3 };
 const RUNNERS: RunnerInfo[] = [
@@ -14,14 +14,22 @@ const bySubscription = everybody(seatFrom('claude-code|big', RUNNERS)!);
 
 describe('sizes', () => {
   it('grow from small to the numbers of the server and stay inside them', () => {
-    const [small, medium, large] = (['small', 'medium', 'large'] as const).map(size => sizeLimits(size, LARGE));
+    const [small, medium, large] = (['small', 'medium', 'large'] as const).map(size => sizeLimits(size, LARGE, HARD_LIMITS));
     for (const key of ['agents', 'depth', 'tokens'] as const) {
       expect(small![key]).toBeLessThan(medium![key]);
       expect(medium![key]).toBeLessThan(large![key]);
     }
     expect(large).toBe(LARGE);
-    expect(sizeLimits('medium', { ...LARGE, agents: 20 }).agents).toBe(20);
+    expect(sizeLimits('medium', { ...LARGE, agents: 20 }, HARD_LIMITS).agents).toBe(20);
     expect(wrongLimits(small!, HARD_LIMITS)).toEqual([]);
+  });
+
+  it('go beyond the server\'s own numbers only when the person takes the huge one, and never beyond the hard limits or its money', () => {
+    const given = { ...LARGE, usd: 40, children: 8, tokens: 5_000_000, minutes: 240 };
+    expect(sizeLimits('huge', given, HARD_LIMITS)).toEqual({ ...given, agents: 1_000, depth: 4, children: 12, running: 16, tokens: 25_000_000, minutes: 480 });
+    expect(sizeLimits('huge', given, { ...HARD_LIMITS, agents: 500, running: 8 })).toMatchObject({ agents: 500, running: 8 });
+    // A server that gives more by itself does not get a "huge" that is smaller than its "large".
+    expect(sizeLimits('huge', { ...given, agents: 1_500 }, HARD_LIMITS).agents).toBe(1_500);
   });
 
   it('names the numbers that the server would refuse', () => {
@@ -39,7 +47,8 @@ describe('sizes', () => {
 
 describe('who pays', () => {
   it('is known for every seat', () => {
-    expect([...payers({ ...byKey, worker: bySubscription.worker }, RUNNERS)].sort()).toEqual(['api-key', 'subscription']);
+    expect(payers({ ...byKey, worker: bySubscription.worker }, RUNNERS)).toEqual(['api-key', 'subscription']);
+    expect(payers(byKey, RUNNERS)).toEqual(['api-key']);
   });
 
   it('gives a rough guess only when the price is known', () => {
@@ -47,6 +56,12 @@ describe('who pays', () => {
     expect(roughCost({ ...LARGE, usd: 20 }, byKey, RUNNERS)).toBe(20);
     expect(roughCost(LARGE, bySubscription, RUNNERS)).toBeNull();
     expect(roughCost(LARGE, { ...byKey, worker: seatFrom('api|free', RUNNERS)! }, RUNNERS)).toBeNull();
+  });
+
+  it('offers to read what the agents write only when the model of the checkers can be used', () => {
+    expect(canRead(byKey, RUNNERS)).toBe(true);
+    expect(canRead({ ...byKey, checker: bySubscription.checker }, [RUNNERS[0]!, { ...RUNNERS[1]!, ok: false }])).toBe(false);
+    expect(canRead({ ...byKey, checker: bySubscription.checker }, [RUNNERS[0]!])).toBe(false);
   });
 
   it('offers a review only when a second vendor is there', () => {
@@ -59,10 +74,10 @@ describe('who pays', () => {
 });
 
 describe('the order', () => {
-  const plan: Plan = { request: '给会议室预约工具加上手机页面\n要能离线用', workspaceId: 'w1', checks: ['npm test'], review: true, web: false, profile: byKey, limits: LARGE };
+  const plan: Plan = { request: '给会议室预约工具加上手机页面\n要能离线用', workspaceId: 'w1', checks: ['npm test'], review: true, web: false, reader: true, profile: byKey, limits: LARGE };
 
   it('asks for checks and a review only where files can change', () => {
-    expect(orderOf(plan, { git: true }, 'zh', 'id-1')).toMatchObject({ workspaceId: 'w1', checks: ['npm test'], review: 'other-family', language: 'zh', confirmCost: true, clientRequestId: 'id-1', request: plan.request });
+    expect(orderOf(plan, { git: true }, 'zh', 'id-1')).toMatchObject({ workspaceId: 'w1', checks: ['npm test'], review: 'other-family', reader: true, language: 'zh', confirmCost: true, clientRequestId: 'id-1', request: plan.request });
     expect(orderOf(plan, { git: false }, 'en', 'id-1')).toMatchObject({ checks: [], review: 'none' });
     expect(orderOf({ ...plan, workspaceId: null }, { git: null }, 'en', 'id-1')).toMatchObject({ workspaceId: null, checks: [], review: 'none' });
   });

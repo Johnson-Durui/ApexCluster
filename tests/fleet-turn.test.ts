@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { quietStep, type StepOutput } from '../src/fleet/output.js';
+import { ownersWords } from '../src/fleet/reading.js';
 import { applyStep, cut, leavesSomething } from '../src/fleet/turn.js';
 import { OWNER_MS } from '../src/fleet/waits.js';
 import { done, openMission, question, task, type MissionOptions } from './fleet-engine-kit.js';
@@ -11,6 +12,7 @@ async function crew(options: Partial<MissionOptions> = {}) {
   const { log, blobs, clock, state } = mission;
   const act = async (agentId: string, said: Partial<StepOutput>) => applyStep({
     state, agentId, blobs, now: clock.now(), output: quietStep(said), write: event => { log.append(event); },
+    ownersWords: () => ownersWords({ state, owner: state.messages.filter(row => row.from === 'owner'), blobs }),
   });
   await act('a1', { delegate: [task('Crew', { role: 'manager' })] });
   await act('a2', { delegate: [task('Below')] });

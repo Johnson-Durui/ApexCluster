@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { AlertKind, AlertRow, TicketRow } from '../../../../src/fleet/types';
-import { alertSentence, optionWords, silence, TICKET_WORDS } from './alertWords';
+import { alertSentence, optionWords, silence, ticketWords } from './alertWords';
 
 /** What the monitors send with each kind. */
 const ARGS: Record<AlertKind, AlertRow['args']> = {
@@ -34,10 +34,23 @@ describe('questions', () => {
   const ticket: TicketRow = { id: 't1', at: '2026-12-25T08:00:00Z', kind: 'question', agentId: 'a1', question: '?', options: ['stop', '继续'], ifNoAnswer: null, until: null, blocking: true, about: null, answer: null, answeredBy: null };
   const now = Date.parse('2026-12-25T08:10:00Z');
 
+  it('does not blame an agent for the process of the reader', () => {
+    const [zh, en] = alertSentence({ kind: 'unknown-exit', agentIds: [], args: { tool: 'codex', reader: 1 } }, name);
+    expect([zh, en].join()).not.toMatch(/成员|agent/i);
+  });
+
   it('turns the code words of the program into words, and leaves the words of an agent alone', () => {
     expect(optionWords({ kind: 'budget' }, 'raise')).toEqual(['加一半额度', 'Raise it by half']);
     expect(optionWords(ticket, 'stop')).toEqual(['stop', 'stop']);
-    expect(Object.values(TICKET_WORDS).flat().every(Boolean)).toBe(true);
+  });
+
+  it('names what is paused, as long as it is', () => {
+    const pause = { runner: 'api' as const, family: 'openai', model: null, until: null, reason: 'quota' };
+    expect(ticketWords({ kind: 'runner' }, pause)).toEqual(['GPT 用不了，靠它的成员都停着', 'GPT cannot be used. The agents that need it stand still']);
+    expect(ticketWords({ kind: 'runner' }, { ...pause, model: 'gpt-6.2-sol' })[0]).toMatch(/^gpt-6\.2-sol 用不了/);
+    expect(ticketWords({ kind: 'runner' }, { ...pause, runner: 'codex', family: null })[0]).toMatch(/^Codex 用不了/);
+    expect(ticketWords({ kind: 'runner' })[0]).toMatch(/^有个模型用不了/);
+    expect(ticketWords({ kind: 'doubt' }, pause)[0]).not.toContain('GPT');
   });
 
   it('says what happens without an answer', () => {
@@ -45,6 +58,7 @@ describe('questions', () => {
     expect(silence({ ...ticket, blocking: false }, now)[1]).toBe('No hurry, the other work goes on');
     expect(silence({ ...ticket, ifNoAnswer: '30 天', until: '2026-12-25T08:30:00Z' }, now)).toEqual(['你不回答，20 分钟后就按「30 天」办', 'Without an answer, in 20 min: “30 天”']);
     expect(silence({ ...ticket, kind: 'final', ifNoAnswer: 'leave' }, now)[0]).toBe('你不回答，就按「先放着」办');
+    expect(silence({ ...ticket, kind: 'final', blocking: false }, now)[1]).toBe('No hurry, it can stay where it is');
     expect(silence({ ...ticket, kind: 'runner', blocking: false, until: '2026-12-25T08:30:00Z' }, now)[0]).toBe('你不管它，20 分钟后自己再试');
     expect(silence({ ...ticket, kind: 'runner', blocking: false }, now)[0]).toBe('你处理好之前，用它的成员都停着');
   });

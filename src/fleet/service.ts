@@ -16,6 +16,7 @@ import type { EngineDeps, MissionEngine } from './engine.js';
 import { openMissionLog, type FleetLog } from './log.js';
 import { MissionIndex } from './mission-index.js';
 import { missionReport } from './mission-report.js';
+import { inTurn, myTurn } from './my-turn.js';
 import { openingEvents, type MissionOrder } from './opening.js';
 import { checkedProfile, holds, type MissionInput } from './order.js';
 import { clampLimits } from './policy.js';
@@ -272,6 +273,7 @@ export class FleetService {
       const { blobs, log } = mission;
       const ref = await blobs.put(request); // the brief of the lead too: it answers for the whole request
       await log.commit(...openingEvents(order, { request: { ref, hash: createHash('sha256').update(request).digest('hex') }, brief: ref }));
+      await myTurn();
       this.save(mission);
       this.assertGoing(began);
       this.engineOf(mission);
@@ -305,6 +307,7 @@ export class FleetService {
       const { workspace, checks, language } = log.state;
       const mission = this.enter(id, entry.clientRequestId, log, workspace && this.parts.openWorkspace({ missionId: id, source: workspace, checks, language }));
       await this.settle(mission);
+      await myTurn();
       this.save(mission);
       return mission;
     } catch (error) {
@@ -324,7 +327,7 @@ export class FleetService {
       const now = standing(log.state);
       if (shown === now) return;
       shown = now;
-      this.save(mission);
+      inTurn(() => this.save(mission));
     });
     this.missions.set(id, mission);
     this.sweep ??= setInterval(() => void this.closeIdle(), SWEEP_MS).unref();
@@ -338,7 +341,7 @@ export class FleetService {
     if (OVER.includes(state.status)) return;
     if (state.status === 'stopping' || this.index.halted.has(id)) {
       try { await this.engineOf(mission).control('stop'); } catch (error) { notice(`集群的任务 ${id} 没有停好：${messageOf(error)}`); }
-    } else if (LIVE.includes(state.status) || (state.status === 'paused' && Object.values(state.agents).some(({ status }) => status === 'running'))) {
+    } else if (LIVE.includes(state.status) || (state.status === 'paused' && (state.reading.open || Object.values(state.agents).some(({ status }) => status === 'running')))) {
       log.append(INTERRUPTED);
     }
   }
@@ -386,6 +389,7 @@ export class FleetService {
       }
     } finally {
       await log.close();
+      await myTurn();
       this.save(mission);
     }
   }

@@ -1,4 +1,4 @@
-// Who set which rule. What a member made up is listed too, and marked: it binds nobody.
+// Who set which rule. Those below a manager follow what it set, so the person sees that apart from the own rules and can end it.
 import type { ReactNode } from 'react';
 import { fleetApi, type MissionState, type RuleRow } from '../../lib/fleet-api';
 import { useI18n } from '../../lib/i18n';
@@ -15,7 +15,7 @@ export function Rules({ mission, onPick }: { mission: MissionState; onPick(agent
   const from = (kind: RuleRow['origin']['kind']) => active.filter(rule => rule.origin.kind === kind);
   const terms = Object.values(mission.terms);
   const revoke = (rule: RuleRow) => act(() => fleetApi.revokeRule(mission.id, rule.id));
-  /** The words of a member get force only as a rule of the owner, so a new one takes the place of the old. */
+  /** From then on it counts as said by the owner: a new rule takes the place of the old. */
   const adopt = async (rule: RuleRow) => { if (await act(() => fleetApi.addRule(mission.id, rule.text, rule.scope))) await revoke(rule); };
 
   const line = (rule: RuleRow, words: ReactNode, actions: ReactNode) => <li key={rule.id} data-origin={rule.origin.kind}>
@@ -27,17 +27,17 @@ export function Rules({ mission, onPick }: { mission: MissionState; onPick(agent
 
   const yours = from('owner');
   const program = from('program');
-  const invented = from('agent');
+  const managers = from('agent');
   return <>
     <section className="fleet-section">
       <h3>{t('你定的', 'Set by you')}</h3>
       {yours.length ? <ul className="fleet-lines">{yours.map(rule => line(rule, quoted(rule), revokeButton(rule)))}</ul> : <p className="fleet-calm">{t('你还没有定规则。', 'You have set no rules.')}</p>}
     </section>
-    {invented.length ? <section className="fleet-section">
-      <h3>{t('成员自己说的', 'Made up by agents')}<em>{t('没有效力', 'no force')}</em></h3>
-      <ul className="fleet-lines is-invented">{invented.map(rule => line(rule,
+    {managers.length ? <section className="fleet-section">
+      <h3>{t('负责人定的', 'Set by managers')}<em>{t('不是你说的，下面的成员会照做', 'not your words, but the agents below follow them')}</em></h3>
+      <ul className="fleet-lines">{managers.map(rule => line(rule,
         rule.origin.kind === 'agent' ? <><AgentLink mission={mission} id={rule.origin.agentId} onPick={onPick} />{rule.origin.reason ? <span>{rule.origin.reason}</span> : null}</> : null,
-        <><button type="button" className="btn-reset fleet-act" disabled={busy} onClick={() => void adopt(rule)}>{t('我同意，算数', 'Make it a rule')}</button>{revokeButton(rule)}</>))}</ul>
+        <><button type="button" className="btn-reset fleet-act" disabled={busy} onClick={() => void adopt(rule)}>{t('改成我定的', 'Make it mine')}</button>{revokeButton(rule)}</>))}</ul>
     </section> : null}
     {program.length ? <section className="fleet-section">
       <h3>{t('程序定的', 'Set by the program')}</h3>

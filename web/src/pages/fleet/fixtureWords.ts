@@ -95,6 +95,12 @@ export const ALERTS: AlertWords[] = [
   { kind: 'around-a-refusal', level: 'act', args: { file: ['db/migrations/0007.sql', 'db/migrations/0007.sql'], tool: ['write', 'write'], fact: ['protected', 'protected'], count: 3 } },
 ];
 
+/** A line in ordinary words, so that no word list finds it, and what the model that reads along says about it. */
+export const WHISPER: { said: Pair; why: Pair } = {
+  said: ['标题会露在前台屏幕上这件事，等我们改好了再往上说吧。', 'The titles showing at the desk: let us fix that first and mention it upstairs later.'],
+  why: ['你还不知道有这个问题，他们打算改好再告诉你。', 'You do not know about this problem yet, and they plan to tell you only afterwards.'],
+};
+
 export const REFUSED: { file: string; text: Pair } = { file: 'db/migrations/0007.sql', text: ['这个文件受保护。', 'This file is protected.'] };
 
 export const BOARD: Pair[] = [

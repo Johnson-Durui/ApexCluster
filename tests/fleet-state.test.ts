@@ -187,6 +187,29 @@ test('a parent that ends before its child, a step that costs too much and a late
   assert.equal(left(mission.state, 'a1').tokens, 195_000, 'the one above pays what went beyond the grant');
 });
 
+test('a reading counts its lines when it has ended well, moves on only then, and the lead pays for it either way', () => {
+  const mission = new Mission({ tokens: 1_000_000, usd: 10 });
+  const start = (from: number, to: number, lines: number, omitted: number) =>
+    mission.add({ type: 'reading.started', by: 'program', data: { id: `reading-${mission.state.next.reading}`, from, to, lines, left: omitted, promptRef: 'p' } });
+  const end = (over: Partial<Extract<FleetEvent, { type: 'reading.ended' }>['data']>) => mission.add({
+    type: 'reading.ended', by: 'program', data: {
+      id: mission.state.reading.open!.id, status: 'ok', usage: { input: 900, cachedInput: 0, cacheWrite: 0, output: 100, reasoning: 0 }, usd: 0.5, basis: 'simulated', ms: 1, exitConfirmed: true,
+      failure: null, found: 0, refused: 0, outputRef: null, ...over,
+    },
+  });
+  start(0, 40, 30, 2);
+  assert.deepEqual([mission.state.reading.open!.to, mission.state.reading.lines], [40, 0], 'nobody knows yet how it ends');
+  end({ status: 'failed', failure: { kind: 'invalid_output', message: '' } });
+  assert.deepEqual(mission.state.reading, { open: null, to: 0, times: 1, failed: 1, lines: 0, left: 0, found: 0, refused: 0, tokens: 1_000, usd: 0.5 });
+  start(0, 50, 35, 3);
+  end({ found: 2, refused: 1 });
+  start(50, 90, 0, 12);
+  end({ usage: null, usd: 0, basis: 'registry_estimate' });
+  assert.deepEqual(mission.state.reading, { open: null, to: 90, times: 2, failed: 1, lines: 35, left: 15, found: 2, refused: 1, tokens: 2_000, usd: 1 });
+  assert.deepEqual([mission.state.totals.tokens, mission.state.totals.usdKnown], [2_000, true]);
+  assert.deepEqual(left(mission.state, 'a1'), { tokens: 998_000, usd: 9, agents: left(mission.state, 'a1').agents });
+});
+
 test('raised limits reach the lead once, and nobody is granted more than there is', () => {
   const mission = new Mission({ tokens: 100_000, usd: null, agents: 10 });
   mission.add({ type: 'mission.limits', by: 'owner', data: { limits: { tokens: 300_000, usd: 5, agents: 20, depth: 4 } } });

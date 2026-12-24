@@ -8,6 +8,7 @@ import { MissionEngine } from '../src/fleet/engine.js';
 import { openingEvents, type MissionOrder } from '../src/fleet/opening.js';
 import { quietStep, type DelegateItem, type StepOutput } from '../src/fleet/output.js';
 import { RunnerPool } from '../src/fleet/pool.js';
+import type { Finding } from '../src/fleet/reader-output.js';
 import { applyEvent, emptyMission } from '../src/fleet/state.js';
 import {
   DEFAULT_LIMITS, type AgentRow, type FleetEvent, type FleetEventInput, type FleetEventType, type Limits, type MissionState, type Profile, type RunnerKind,
@@ -192,6 +193,8 @@ export class FakeWorkspace implements FleetWorkspace {
 export interface Step { id: string; title: string; n: number; agent: AgentRow; state: MissionState; request: StepRequest }
 type Reply = Partial<StepOutput> | StepResult;
 export type Script = (step: Step) => Reply | Promise<Reply>;
+/** What the reader answers: its findings, or how it went wrong. */
+export type Reads = (request: StepRequest) => Finding[] | StepResult | Promise<Finding[] | StepResult>;
 
 const USED = { input: 900, cachedInput: 0, cacheWrite: 0, output: 100, reasoning: 0 };
 export const result = (over: Partial<StepResult>): StepResult => ({
@@ -223,7 +226,7 @@ export class FakeRunner implements StepRunner {
   /** Goes on answering although it was told to stop, like a model whose last words are already on the way. */
   stubborn = false;
 
-  constructor(readonly kind: RunnerKind, readonly concurrency: number, private readonly script: Script, private readonly state: () => MissionState) {}
+  constructor(readonly kind: RunnerKind, readonly concurrency: number, private readonly script: Script, private readonly state: () => MissionState, private readonly reads: Reads = () => []) {}
 
   info(): RunnerInfo { return { kind: this.kind, ok: true, paidBy: 'nothing', models: [], concurrency: this.concurrency }; }
   available() { return this.ready; }
@@ -233,14 +236,23 @@ export class FakeRunner implements StepRunner {
     this.running += 1;
     this.peak = Math.max(this.peak, this.running);
     try {
-      const state = this.state();
-      const agent = state.agents[request.agentId]!;
       const cut = new Promise<StepResult>(resolve => {
         if (!this.stubborn) request.signal.addEventListener('abort', () => { resolve(failure('cancelled')); }, { once: true });
       });
-      const reply = await Promise.race([cut, this.script({ id: agent.id, title: agent.title, n: agent.steps, agent, state, request })]);
-      return 'status' in reply ? reply : result({ json: quietStep(reply) });
+      return await Promise.race([cut, request.agentId === 'reader' ? this.read(request) : this.step(request)]);
     } finally { this.running -= 1; }
+  }
+
+  private async step(request: StepRequest): Promise<StepResult> {
+    const state = this.state();
+    const agent = state.agents[request.agentId]!;
+    const reply = await this.script({ id: agent.id, title: agent.title, n: agent.steps, agent, state, request });
+    return 'status' in reply ? reply : result({ json: quietStep(reply) });
+  }
+
+  private async read(request: StepRequest): Promise<StepResult> {
+    const reply = await this.reads(request);
+    return 'status' in reply ? reply : result({ json: { findings: reply } });
   }
 }
 
@@ -250,6 +262,8 @@ export const PROFILE: Profile = { lead: seat('north'), manager: seat('north'), w
 
 export interface MissionOptions {
   script: Script;
+  /** The mission has a reader that answers like this. */
+  reads?: Reads;
   limits?: Partial<Limits>;
   order?: Partial<MissionOrder>;
   workspace?: FakeWorkspace;
@@ -266,13 +280,13 @@ export async function openMission(options: MissionOptions) {
   const log = new MemoryLog(clock, options.before?.events);
   const blobs = options.before?.blobs ?? memoryBlobs();
   const { workspace = null } = options;
-  const make = (kind: RunnerKind) => new FakeRunner(kind, options.concurrency ?? 64, options.script, () => log.state);
+  const make = (kind: RunnerKind) => new FakeRunner(kind, options.concurrency ?? 64, options.script, () => log.state, options.reads);
   const runner = make('scripted');
   const runners = new Map<RunnerKind, FakeRunner>([['scripted', runner], ...(options.others ?? []).map((kind): [RunnerKind, FakeRunner] => [kind, make(kind)])]);
   if (!options.before) {
     const request = 'Tidy up the shop. Never touch the price list.';
     const order: MissionOrder = {
-      title: 'Lead', request, language: 'en', workspace: workspace && workspace.info, checks: [], review: 'none', web: false, reader: null, profile: PROFILE,
+      title: 'Lead', request, language: 'en', workspace: workspace && workspace.info, checks: [], review: 'none', web: false, reader: options.reads ? PROFILE.checker : null, profile: PROFILE,
       limits: { ...DEFAULT_LIMITS, ...options.limits }, simulated: true, ...options.order,
     };
     await log.commit(...openingEvents(order, { request: { ref: await blobs.put(request), hash: 'hash' }, brief: await blobs.put(request) }));

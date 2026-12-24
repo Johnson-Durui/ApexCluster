@@ -64,7 +64,7 @@ test('a mission is ordered once, listed, and read in pages', async t => {
   await refusal(400, request(`/fleet/missions/${id}/events?limit=501`));
 });
 
-test('texts and receipts come as files that a browser does not run', async t => {
+test('texts come as plain text, and a receipt opens as a page that may call nothing', async t => {
   const { begin, request, refusal } = await withFakes(t);
   const { state } = await begin({ workspaceId: PROJECT.id });
   const text = await request(`/fleet/missions/${state.id}/blobs/${state.request.ref}`);
@@ -75,7 +75,12 @@ test('texts and receipts come as files that a browser does not run', async t => 
 
   const receipt = await request(`/fleet/missions/${state.id}/receipts/c1-receipt`);
   assert.equal(await receipt.text(), RECEIPT.html.toString());
-  assert.equal(receipt.headers.get('content-disposition'), `attachment; filename*=UTF-8''${encodeURIComponent(RECEIPT.name)}`);
+  assert.equal(receipt.headers.get('content-disposition'), `inline; filename*=UTF-8''${encodeURIComponent(RECEIPT.name)}`);
+  // It quotes the output of the project's commands, so it must not share the address of the workbench.
+  const policy = receipt.headers.get('content-security-policy')!.split('; ');
+  assert.ok(policy.includes('sandbox allow-scripts allow-modals allow-downloads'), policy.join('; '));
+  assert.ok(policy.includes("default-src 'none'"), policy.join('; '));
+  assert.ok(!policy.some(part => /allow-same-origin|connect-src|form-action/.test(part)), policy.join('; '));
   await refusal(404, request(`/fleet/missions/${state.id}/receipts/c2-receipt`));
 });
 

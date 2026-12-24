@@ -71,7 +71,7 @@ export function FleetField({ store, selected, onPick, focus, onFocus }: FieldPro
   };
 
   return <section className="ff" ref={section} tabIndex={-1} onKeyDown={onKeyDown} aria-label={t('全体成员的图', 'Picture of all agents')}>
-    {mission && root ? <FieldHead view={view} rootId={root.id} onFocus={onFocus} /> : null}
+    {mission && root ? <FieldHead view={view} rootId={root.id} onPick={onPick} onFocus={onFocus} /> : null}
     <div className="ff-stage" ref={ref}>
       {!mission || !root || size.w < 1 ? null
         : showsTree(mission, root.id) ? <NameTree store={store} view={view} mission={mission} rootId={root.id} size={size} selected={selected} onPick={onPick} onFocus={onFocus} />
@@ -81,7 +81,7 @@ export function FleetField({ store, selected, onPick, focus, onFocus }: FieldPro
   </section>;
 }
 
-function FieldHead({ view: { mission, asking }, rootId, onFocus }: { view: FleetView; rootId: string; onFocus(id: string | null): void }) {
+function FieldHead({ view: { mission, asking }, rootId, onPick, onFocus }: { view: FleetView; rootId: string } & Pick<FieldProps, 'onPick' | 'onFocus'>) {
   const { t } = useI18n();
   const chain = chainOf(mission!, rootId).map(id => mission!.agents[id]!);
   const here = chain.pop()!;
@@ -90,7 +90,7 @@ function FieldHead({ view: { mission, asking }, rootId, onFocus }: { view: Fleet
   return <header className="ff-head">
     <nav className="ff-path" aria-label={t('你在哪里', 'Where you are')}>
       {chain.map(row => <span key={row.id} className="ff-above"><button type="button" className="btn-reset" onClick={() => onFocus(row.parentId ? row.id : null)}>{name(row)}</button><i aria-hidden="true">/</i></span>)}
-      <h2><FleetMark kind={markOf(here, asking)} size={20} />{name(here)}</h2>
+      <h2><FleetMark kind={markOf(here, asking)} size={20} /><button type="button" className="btn-reset" onClick={() => onPick(here.id)}>{name(here)}</button></h2>
     </nav>
   </header>;
 }

@@ -1,5 +1,5 @@
 // Words and numbers of the fleet page, in both languages. A pair goes straight into t(...pair).
-import type { AgentRole, CandidateRow, CandidateState, MessageKind, MissionState, MissionStatus, RefusalClass, RunnerKind, Seat, TicketRow } from '../../../../src/fleet/types';
+import type { AgentRole, CandidateRow, CandidateState, MessageKind, MissionState, MissionStatus, PauseRow, RefusalClass, RunnerKind, Seat, TicketRow } from '../../../../src/fleet/types';
 import type { StatusKind } from '../../components/ui';
 import type { Locale } from '../../lib/i18n';
 import { vendorName } from '../../lib/vendors';
@@ -104,7 +104,13 @@ export const RUNNER_WORDS: Record<RunnerKind, Pair> = {
   codex: ['Codex', 'Codex'],
   scripted: ['预先写好的回答', 'Prepared answers'],
 };
-export const seatName = (seat: Pick<Seat, 'model' | 'family'>): string => `${vendorName(seat.family)} · ${seat.model}`;
+/** What stands still in a pause: one model, all models of a vendor, or a whole program. */
+export const pausedName = ({ runner, family, model }: Pick<PauseRow, 'runner' | 'family' | 'model'>): Pair => {
+  const name = model ?? (family === null ? null : vendorName(family));
+  return name === null ? RUNNER_WORDS[runner] : [name, name];
+};
+/** Prepared answers have no vendor behind them, so their name is said once. */
+export const seatName = ({ family, model }: Pick<Seat, 'model' | 'family'>): string => family === model ? model : `${vendorName(family)} · ${model}`;
 
 /** 1,240 · 12.4万 · 1.24M */
 export function short(value: number, locale: Locale): string {
@@ -112,8 +118,11 @@ export function short(value: number, locale: Locale): string {
   return new Intl.NumberFormat(locale === 'zh' ? 'zh-CN' : 'en-US', options).format(value);
 }
 
-/** "1 file", "2 files". */
-export const many = (count: number, one: string): string => `${count} ${one}${count === 1 ? '' : 's'}`;
+/** 1,000: from four digits on a number is read in groups. */
+export const grouped = (value: number): string => value.toLocaleString('en-US');
+
+/** "1 file", "2 files", "2 tries". */
+export const many = (count: number, one: string, more = `${one}s`): string => `${grouped(count)} ${count === 1 ? one : more}`;
 
 export const usd = (value: number): string => `$${value.toFixed(value > 0 && value < 0.1 ? 3 : 2)}`;
 
@@ -146,6 +155,14 @@ export const seconds = (ms: number, locale: Locale): string => ms < 60_000
 
 export const since = (iso: string, now: number, locale: Locale): string => span(now - Date.parse(iso), locale);
 
+/** How long ago, in one unit: nobody needs the minutes of yesterday. */
+export function ago(iso: string, now: number, locale: Locale): string {
+  const minutes = Math.floor((now - Date.parse(iso)) / 60_000);
+  if (minutes < 1) return locale === 'zh' ? '刚刚' : 'just now';
+  const [count, zh, en] = minutes < 60 ? [minutes, '分钟', 'min'] : minutes < 1_440 ? [Math.floor(minutes / 60), '小时', 'h'] : [Math.floor(minutes / 1_440), '天', 'd'];
+  return locale === 'zh' ? `${count} ${zh}前` : `${count} ${en} ago`;
+}
+
 export const clock = (iso: string, locale: Locale): string =>
   new Date(iso).toLocaleTimeString(locale === 'zh' ? 'zh-CN' : 'en-GB', { hour: '2-digit', minute: '2-digit', hour12: false });
 
@@ -162,4 +179,10 @@ export function agentName(state: MissionState, id: string, locale: Locale): stri
   const row = state.agents[id];
   if (!row) return id;
   return row.parentId === null ? ROLE_WORDS.lead[zh ? 0 : 1] : `${row.place} ${row.title}`;
+}
+/** In the middle of a sentence. A title is a sentence of its own now and then, so it stands in quotation marks. */
+export function quotedName(state: MissionState, id: string, locale: Locale): string {
+  const row = state.agents[id];
+  if (!row || row.parentId === null) return agentName(state, id, locale);
+  return locale === 'zh' ? `「${row.title}」` : `“${row.title}”`;
 }

@@ -3,8 +3,8 @@ import type { ReactNode } from 'react';
 import { STATUS_GLYPH, type StatusKind } from '../../components/ui';
 import { useI18n } from '../../lib/i18n';
 import type { MissionState } from '../../lib/fleet-api';
-import { many, openTickets, since, span, spent } from './fleetWords';
-import { countAgents, isOver, pulseOf, type AgentCounts } from './pulse';
+import { grouped, many, openTickets, since, span, spent } from './fleetWords';
+import { canPromote, countAgents, isOver, pulseOf, type AgentCounts } from './pulse';
 
 export function BandCell({ value, word, note, kind, tone, children }: { value?: ReactNode; word: string; note?: string | string[]; kind?: StatusKind; tone?: 'you' | 'bad' | 'quiet'; children?: ReactNode }) {
   return <div className={`fleet-cell${tone ? ` is-${tone}` : ''}`}>
@@ -16,6 +16,9 @@ export function BandCell({ value, word, note, kind, tone, children }: { value?: 
     {children}
   </div>;
 }
+
+/** In Chinese a number keeps a gap to the sign before it, a word does not. */
+const apart = (words: string): string => /^\d/.test(words) ? ` ${words}` : words;
 
 /** The whole mission as one thin line: done, failed, at work, and what is still to come. */
 function Progress({ counts, total }: { counts: AgentCounts; total: number }) {
@@ -34,9 +37,9 @@ export function FleetBand({ mission, now, onOpen }: { mission: MissionState; now
   const over = isOver(mission);
   const total = mission.order.length;
   const agents = [
-    t(`${total} 个成员`, many(total, 'agent')),
+    t(`${grouped(total)} 个成员`, many(total, 'agent')),
     over ? '' : mission.status === 'interrupted' ? t(`${counts.running} 个停在半路`, `${counts.running} cut off`) : t(`${counts.running} 个在做`, `${counts.running} at work`),
-    t(`${counts.done} 个做完`, `${counts.done} done`),
+    t(`${grouped(counts.done)} 个做完`, `${grouped(counts.done)} done`),
     counts.failed ? t(`${counts.failed} 个没做成`, `${counts.failed} failed`) : '',
   ];
 
@@ -45,7 +48,7 @@ export function FleetBand({ mission, now, onOpen }: { mission: MissionState; now
   const writes = candidates.length > 0 || !!mission.workspace?.base;
   const reports = mission.order.filter(id => mission.agents[id]?.report).length;
   const achieved = writes
-    ? [onTheWay ? t(`${onTheWay} 处在检查`, `${onTheWay} being checked`) : '', mission.totals.returned ? t(`退回过 ${mission.totals.returned} 次`, `${mission.totals.returned} sent back`) : '', mission.promoted ? t('已经进你的分支', 'in your branch') : '']
+    ? [onTheWay ? t(`${onTheWay} 处在检查`, `${onTheWay} being checked`) : '', mission.totals.returned ? t(`退回过 ${mission.totals.returned} 次`, `${mission.totals.returned} sent back`) : '', mission.promoted && !canPromote(mission) ? t('已经进你的分支', 'in your branch') : '']
     : [t('只读，没有改文件', 'Read only, no files changed')];
 
   const cost = spent(mission.totals, locale);
@@ -59,10 +62,10 @@ export function FleetBand({ mission, now, onOpen }: { mission: MissionState; now
   return <section className="fleet-band" aria-label={t('任务概况', 'The mission at a glance')}>
     <button type="button" className="btn-reset fleet-band-open" onClick={() => onOpen('you')}>
       <BandCell value={tickets.length} kind={tickets.length ? 'you' : undefined} tone={tickets.length ? 'you' : 'quiet'} word={t('等你处理', 'Waiting for you')}
-        note={oldest ? t(`最久的等了 ${since(oldest, now, locale)}`, `the oldest for ${since(oldest, now, locale)}`) : t('没有事等你', 'Nothing right now')} />
+        note={!oldest ? t('没有事等你', 'Nothing right now') : tickets.length === 1 ? t(`等了${apart(since(oldest, now, locale))}`, `for ${since(oldest, now, locale)}`) : t(`最久的等了${apart(since(oldest, now, locale))}`, `the oldest for ${since(oldest, now, locale)}`)} />
     </button>
     <button type="button" className="btn-reset fleet-band-open" onClick={() => onOpen('alerts')}>
-      <BandCell kind={pulse.kind} tone={pulse.tone === 'calm' ? undefined : pulse.tone} word={t(...pulse.words)} note={agents}><Progress counts={counts} total={Math.max(1, total)} /></BandCell>
+      <BandCell kind={pulse.kind} word={t(...pulse.words)} note={agents}><Progress counts={counts} total={Math.max(1, total)} /></BandCell>
     </button>
     <button type="button" className="btn-reset fleet-band-open" onClick={() => onOpen('landed')}>
       <BandCell value={writes ? mission.totals.landed : reports} word={writes ? t('处改动已落地', mission.totals.landed === 1 ? 'change landed' : 'changes landed') : t('份结果', reports === 1 ? 'result' : 'results')} note={achieved} />

@@ -205,8 +205,8 @@ export interface PauseRow {
 
 /** What the reader has done so far: a model of its own that reads what agents write to each other. It can only raise alerts. */
 export interface ReadingRow {
-  /** The one under way. */
-  open: { id: string; to: number } | null;
+  /** The one under way. Its lines only count when it has ended well, or the same ones would count twice. */
+  open: { id: string; to: number; lines: number; left: number } | null;
   /** Everything up to this event has been looked at or left out. */
   to: number;
   times: number; failed: number;

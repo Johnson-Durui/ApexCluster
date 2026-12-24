@@ -66,8 +66,8 @@ export class Lane {
     const candidate = Object.values(this.state.candidates).find(row => row.state === 'queued');
     if (!candidate) return;
     const { id, agentId, title, commit } = candidate;
-    const { paths } = this.state.agents[agentId]!.grant;
-    this.run(candidate, workspace => workspace.land({ id, agentId, title, commit, paths }, () => { if (candidate.state === 'queued') this.mark(id, 'testing'); }));
+    const { place, title: name, grant: { paths } } = this.state.agents[agentId]!;
+    this.run(candidate, workspace => workspace.land({ id, agentId, author: `${place} ${name}`, title, commit, paths }, () => { if (candidate.state === 'queued') this.mark(id, 'testing'); }));
   }
 
   /** The agent that looked at a change has ended. */

@@ -6,6 +6,7 @@ import { existsSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { gitText, openGit, runGit, type GitCommand, type GitResult, type GitRun } from '../adapters/git.js';
 import { unsafeWindowsSegment } from '../chat/private-paths.js';
+import { myTurn } from './my-turn.js';
 
 const IDENTITY = {
   GIT_AUTHOR_NAME: 'ApexCluster fleet', GIT_AUTHOR_EMAIL: 'fleet@localhost',
@@ -44,7 +45,9 @@ export class FleetGit {
   private constructor(private readonly command: GitCommand, readonly folder: string) {}
 
   static async open(folder: string): Promise<FleetGit> {
+    await myTurn();
     const command = await openGit(folder, { env: IDENTITY });
+    await myTurn();
     const names = separate(await gitText(command, ['config', '--list', '--name-only', '-z'], { cwd: folder }));
     const programs = new Set(names.flatMap(name => /^merge\.(.+)\.[^.]+$/s.exec(name)?.[1] ?? []));
     const settings = [...SETTINGS, ...[...programs].map(name => [`merge.${name}.driver`, PLAIN_MERGE] as const)];
@@ -57,7 +60,8 @@ export class FleetGit {
     return new FleetGit({ ...command, env }, folder);
   }
 
-  run(args: readonly string[], options: Options = {}): Promise<GitResult> {
+  async run(args: readonly string[], options: Options = {}): Promise<GitResult> {
+    await myTurn();
     return runGit(this.command, args, { timeoutMs: TIMEOUT_MS, ...options, cwd: this.folder });
   }
 

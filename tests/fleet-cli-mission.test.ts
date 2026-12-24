@@ -12,6 +12,7 @@ import { makeHarness } from './helpers.js';
 const here = path.dirname(fileURLToPath(import.meta.url));
 const player = (as: string) => ({ command: process.execPath, args: [path.join(here, 'fixtures', 'fleet', 'player.mjs'), as] });
 const CHECK = "import { readFileSync, existsSync } from 'node:fs';\nif (existsSync('shelf.txt') && !readFileSync('shelf.txt', 'utf8').trim()) throw new Error('the shelf is empty');\n";
+const stranger = (words: string) => ({ command: process.execPath, args: [path.join(here, 'fixtures', 'fleet', 'stranger.mjs'), words] });
 const byTitle = (state: MissionState, title: string) => Object.values(state.agents).find(row => row.title === title);
 const alive = (pid: number): boolean => { try { process.kill(pid, 0); return true; } catch { return false; } };
 
@@ -51,4 +52,16 @@ test('Claude Code writes, Codex looks at it, the check sends it back once, and a
   await program.fleet.shutdown();
   assert.deepEqual([ours(shop.folder), roomsOf(shop, id)], [{ checkouts: 0, branches: [`flt/${id}/${endless.id}`, `flt/${id}/trunk`] }, []]);
   assert.equal(git(shop.folder, 'show', `flt/${id}/${endless.id}:endless.txt`), String(pid), 'work that never landed is kept on a branch');
+});
+
+test('another version of Claude Code costs one launch, no agent, and tells the person what to do', { timeout: 60_000 }, async t => {
+  const { config } = makeHarness();
+  const adapters = { ...config.adapters, claude: { ...config.adapters.claude, command: stranger("error: unknown option '--restricted'") }, codex: { ...config.adapters.codex, command: player('codex') } };
+  const program = await launch(t, place({ 'check.mjs': CHECK }), { models: path.join(here, '..', 'config'), workbench: { ...config, adapters } });
+  const id = await begin(program, { title: 'Lead', request: 'Build a shelf.', confirmCost: true });
+  const { totals, agents, pauses, tickets, status } = await program.site.until(id, 'the runner is paused', state => Object.keys(state.pauses).length);
+  assert.deepEqual(Object.values(pauses).map(({ runner, until }) => [runner, until]), [['claude-code', null]]);
+  const [ticket] = Object.values(tickets);
+  assert.match(ticket!.question, /does not know an option that the fleet uses.*unknown option '--restricted'/);
+  assert.deepEqual([status, agents.a1!.status, agents.a1!.misses, totals.steps, totals.tokens, totals.usdKnown], ['running', 'ready', 0, 1, 0, true]);
 });

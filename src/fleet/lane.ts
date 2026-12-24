@@ -45,6 +45,8 @@ export interface LaneSetup {
 /** One change on its way: the work of an agent, or the way back of something that has landed. */
 interface Work {
   id: string; agentId: string; paths: string[];
+  /** Who it was, for somebody who reads the receipt. An id says nothing there. */
+  author?: string;
   title(git: FleetGit): Promise<string>;
   /** The line of the commit message by which it is found again when the program ended right after the landing. */
   origin: string;
@@ -93,7 +95,7 @@ export class Lane {
 
   takeBack(candidateId: string, commit: string): Promise<Landing> {
     return this.queue.run(() => this.bring({
-      id: candidateId + BACK, agentId: 'owner', paths: ['.'],
+      id: candidateId + BACK, agentId: 'owner', author: this.say('用户', 'the owner'), paths: ['.'],
       title: async git => `Take back: ${await git.value(['log', '-1', '--format=%s', commit])}`,
       origin: `Fleet-Reverts: ${commit}`,
       merge: async (git, tip) => {
@@ -211,7 +213,7 @@ export class Lane {
   private async test(git: FleetGit, work: Work, tip: string, tree: string, onTesting: () => void): Promise<Paper> {
     const { receipts, checks, language, heavy } = this.setup;
     const drawer = this.drawer(work.id);
-    const order: ReceiptOrder = { checks: [...checks], base: tip, by: work.agentId, lang: language, timeoutMinutes: CHECK_MINUTES, ...await this.packages(git, tree) };
+    const order: ReceiptOrder = { checks: [...checks], base: tip, by: work.author ?? work.agentId, lang: language, timeoutMinutes: CHECK_MINUTES, ...await this.packages(git, tree) };
     const nothing: Paper = { receiptId: null, record: null, problem: null };
     const turn = heavy.run(async () => {
       if (this.closing) return nothing;

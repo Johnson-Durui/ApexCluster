@@ -14,7 +14,7 @@ import { FleetInspector } from './FleetInspector';
 import { FleetList } from './FleetList';
 import { connectMission, createFleetStore, useFleet, type FleetView } from './fleetStore';
 import { FleetWire, type WireTab } from './FleetWire';
-import { MISSION_WORDS, openTickets, short, spent } from './fleetWords';
+import { grouped, MISSION_WORDS, openTickets, short, spent } from './fleetWords';
 import { MissionControls } from './MissionControls';
 import { missionHref, MissionList } from './MissionList';
 import { NewMission } from './NewMission';
@@ -57,7 +57,7 @@ function ShellWords({ mission, connection, narrow }: { mission: MissionState; co
     <TopBarActions><MissionControls mission={mission} /></TopBarActions>
     <StatusConnection><span className={`sb-reach is-${reach}`}><i aria-hidden="true">{words.glyph}</i>{t(words.word, words.wordEn)}</span></StatusConnection>
     <StatusCells>
-      <StatusCell>{t(`${atWork(mission.status, counts.running)} 个在做 · 做完 ${counts.done}/${mission.order.length}`, `${atWork(mission.status, counts.running)} at work · ${counts.done} of ${mission.order.length} done`)}</StatusCell>
+      <StatusCell>{t(`${atWork(mission.status, counts.running)} 个在做 · 做完 ${grouped(counts.done)}/${grouped(mission.order.length)}`, `${atWork(mission.status, counts.running)} at work · ${grouped(counts.done)} of ${grouped(mission.order.length)} done`)}</StatusCell>
       {waiting ? <StatusCell tone="gate">{t(`${waiting} 件等你`, `${waiting} waiting for you`)}</StatusCell> : null}
     </StatusCells>
     <StatusUsage>
@@ -133,7 +133,7 @@ function MissionView({ id, agent }: { id: string; agent: string | null }) {
     {alone ? null : <FleetBand mission={mission} now={now} onOpen={openTab} />}
     {oneColumn && !alone ? <div className="fleet-switch seg-control" role="group" aria-label={t('看什么', 'What to look at')}>
       <button type="button" aria-pressed={pane === 'words'} onClick={() => setPane('words')}>{t('进展', 'Progress')}</button>
-      <button type="button" aria-pressed={pane === 'agents'} onClick={() => setPane('agents')}>{t(`成员 ${mission.order.length}`, `Agents ${mission.order.length}`)}</button>
+      <button type="button" aria-pressed={pane === 'agents'} onClick={() => setPane('agents')}>{t(`成员 ${grouped(mission.order.length)}`, `Agents ${grouped(mission.order.length)}`)}</button>
     </div> : null}
     <div ref={main} className="fleet-main">
       {showWords ? <aside className="fleet-words" onKeyDown={onKeyDown} aria-label={selected ? t('这个成员', 'This agent') : t('这个任务', 'This mission')}>

@@ -42,6 +42,8 @@ npm run demo:offline
 npm run prepublish:scan
 ```
 
+For a change to the fleet, also watch a whole mission with `npm run demo:fleet`, and measure with `npm run fleet:scale -- --agents 1000` when it touches the engine, the log or the stream. Neither needs a key, a model or Docker.
+
 `demo:offline` requires the local `dmw-sandbox:local` image and a running Docker engine. It makes zero model API calls.
 
 The native Windows MXC execution tests require a directly executable Codex CLI with MXC support. Windows tests for proof and ticket validation also run without Codex. Both sets use local fixtures and require no model credentials.

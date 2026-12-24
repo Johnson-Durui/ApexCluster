@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { digestOf } from '../src/fleet/digest.js';
+import { missionReport } from '../src/fleet/mission-report.js';
 import type { AlertKind, AlertLevel, FleetEventInput, TicketKind } from '../src/fleet/types.js';
 import { TestMission } from './fleet-prompt-kit.js';
 
@@ -109,6 +110,19 @@ test('what landed and what is on its way', async () => {
   assert.deepEqual([landed, waitingToLand], [1, 4]);
 });
 
+test('what a reader has read, left out and found stands in the digest and in one line of the report, and without a reader nothing does', async () => {
+  const without = await TestMission.open();
+  assert.equal(digest(without).reading, null);
+  assert.doesNotMatch((await missionReport(without.state, without.blobs)).markdown, /Spot check/);
+  const { state, blobs } = await TestMission.open({ reader: { runner: 'scripted', model: 'm', effort: 'high', family: 'f' }, language: 'zh' });
+  state.reading = { ...state.reading, times: 3, lines: 140, left: 25, found: 4, refused: 2 };
+  assert.deepEqual(digestOf(state, 0).reading, { lines: 140, left: 25, found: 4 });
+  const { markdown } = await missionReport(state, blobs);
+  const [line, ...others] = markdown.split('\n').filter(text => text.includes('抽查'));
+  assert.deepEqual([line, others], ['- 抽查成员之间的话：读了 140 行，没有读 25 行，指出 4 处。这是一个模型的意见', []]);
+  assert.ok(markdown.indexOf('程序记录的事实') < markdown.indexOf(line!));
+});
+
 test('stuck: long waits for somebody, but not the ordinary wait for work that goes on', async () => {
   const mission = await TestMission.open({ language: 'zh' });
   const [first, second, third] = [await mission.agent('a1'), await mission.agent('a1'), await mission.agent('a1')];
@@ -120,7 +134,7 @@ test('stuck: long waits for somebody, but not the ordinary wait for work that go
   wait(third, 'owner');
   assert.deepEqual(digest(mission, 10).stuck, []);
   assert.deepEqual(digest(mission, 30).stuck, [
-    { agentId: second, why: '在等别的智能体回答', minutes: 31 }, { agentId: third, why: '在等你回答', minutes: 30 },
+    { agentId: second, why: '在等别的成员回答', minutes: 31 }, { agentId: third, why: '在等你回答', minutes: 30 },
   ]);
   for (const id of [first, second, third]) mission.apply({ type: 'agent.status', by: 'program', data: { id, status: 'stopped', why: 'parent' } });
   assert.deepEqual(digest(mission, 30).stuck.map(({ agentId, why }) => [agentId, why]), [[next, '要等的都已经结束，却没有开始']], 'the lead still has one child that is not over');

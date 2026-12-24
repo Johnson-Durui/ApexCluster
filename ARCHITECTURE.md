@@ -8,6 +8,7 @@ ApexCluster v2.0 (Multi-Agent Workbench) unites a durable multi-lab chat runtime
 - `src/chat/` owns conversations, turns, tasks, invocations, windows, tickets, event persistence, roster permissions, per-chat frozen custom teams (`FrozenChatTeam`, with `apiRoster` and `cliRoster` kept strictly separate), workspace grants (`workspace.ts`), tools, **auto scene routing** (`scene-router.ts`), **Fabel rapid workflow orchestration** (`fabel-orchestrator.ts`), **small-model dedup & trivial fast-path guard** (`small-model-guard.ts`, `small-model-config.ts`), **one-click bot deployment & direct chat** (`bots/`), **built-in open-source skills** (`extensions/builtin-skills.ts`, `skills/`), and the **v2.0 Workbench Subsystem** (`v2-routes.ts`, `worktree.ts`, `git-diff.ts`, `local-picker.ts`, `ports.ts`, `terminal.ts`, `memory.ts`, `vault.ts`).
 - `services/` hosts hardened optional local loopback services: `document-worker` (`127.0.0.1:18781`, `compose.yaml`) plus `grokbot` (`127.0.0.1:18782`) and `muse` (`127.0.0.1:18783`, `compose.bots.yaml`).
 - `src/pipeline/` owns architecture clustering, gates, requirement/acceptance contracts, implementation plans, cross-review, integration, acceptance, and TRACE.
+- `src/fleet/` carries missions with many agents on several levels; see [The fleet](#the-fleet-srcfleet).
 - `src/exec/` runs commands through a selected backend. Docker is the portable default; WSL bwrap and Windows MXC require local capability proof. `local-unsafe` is explicit and unsuitable for independent acceptance.
 - `src/server/` exposes the loopback-only (`127.0.0.1`) authenticated local API (`x-workbench-token` + Host/Origin checks).
 - `web/` renders the dual-theme (**Obsidian Nocturne Dark** default + **Command Deck Porcelain Light**), bilingual (`zh`/`en`) React 19 Command OS frontend without ever receiving raw API key values.
@@ -63,6 +64,45 @@ This mixed-provider rule is intentional: an implementation author and reviewer c
 4. **One-click loopback bots (`src/chat/bots/`, `services/grokbot/`, `services/muse/`, `compose.bots.yaml`)**: `BotDeployManager` manages isolated `grokbot` (`127.0.0.1:18782`) and `muse` (`127.0.0.1:18783`) HTTP services via structured `argv` (`shell: false`), supporting Docker Compose (`compose.bots.yaml`) with automatic fallback to zero-dependency local Node loopback processes, `/health` readiness probing, bounded in-memory sessions (20 turns, 100 sessions), clean `dispose()` child termination on shutdown, and direct chat via `POST /api/bots/:botId/chat` or `@grokbot` / `@muse` message routing.
 5. **Built-in open-source skills (`src/chat/extensions/builtin-skills.ts`, `src/chat/skills/`)**: Ships 14 `SKILL.md` skills (2 native + 12 curated MIT/Apache-2.0 skills cataloged in `catalog.json` with notices in `ATTRIBUTION.md`). `ExtensionHost` mounts them opt-in via `builtinSkillsDir` (preserving empty-config test invariants), enforces strict frontmatter + `realpathSync` containment, strips host root paths from `/api/skills/catalog`, and lets user-configured skills override built-in IDs.
 
+## The fleet (`src/fleet/`)
+
+The fleet carries one mission with many agents on several levels. It is an engine of its own beside the chats and the pipeline, with its own log, rules and page (`web/src/pages/fleet/`). It shares the model registry, the API drivers, the command-line adapters and the receipt tool with them.
+
+| Part | Files |
+| --- | --- |
+| All missions, restart, "stop everything" | `service.ts`, `mission-index.ts` |
+| One mission: who starts, what an answer changes, when to stop | `engine.ts`, `crew.ts`, `turn.ts`, `schedule.ts`, `waits.ts`, `pauses.ts` |
+| The record and the state it adds up to | `log.ts`, `state.ts`, `ledger.ts`, `blobs.ts` |
+| Rights, budgets, who may write to whom | `policy.ts` |
+| What an agent reads before a step | `prompts.ts`, `prompt-parts.ts`, `prompt-words.ts` |
+| Models: API, Claude Code, Codex, scripted | `runners/` |
+| Files, branches, landing | `workspace.ts`, `landing.ts`, `lane.ts` |
+| Reports against facts | `gate.ts` |
+| Alerts | `monitors/`, `reader.ts` |
+| HTTP and the live stream | `http.ts`, `sse.ts` |
+
+**One log per mission.** Everything that happens is an event in the mission's folder, and the state is what the events add up to. `state.ts` does the adding and needs no Node, so the page follows the stream with the same code. Events are on the disk before anything that cannot be taken back. Prompts, briefs, answers and reports are kept beside the log under the hash of their content.
+
+**One line for changes.** Several steps run at the same time, but everything that changes a mission happens one after the other, so no two answers can take the same money, files or place. A step is one call of a runner. Between two steps an agent holds nothing: whoever waits has no process and uses no tokens. That is why a mission can have far more agents than are at work at once. How many work is limited three times: by the mission (`running`), by the places of each runner over all missions, and by `heavy` for installs and test runs.
+
+**Rights.** The program decides, not the prompt. The lead and managers never change files; workers and checkers never delegate. A child gets a part of what its parent has left, in tokens, agents, levels and paths, and the parent keeps a fifth. Two agents that write the same files work one after the other or not at all. Every step shows the owner's request as it was written. A message from an agent is information; a rule names who set it and why, and holds only for those below that agent. A question to another agent waits 15 minutes at most. One to the owner waits until it is answered, or 30 minutes if the agent said what it would do without an answer.
+
+**The landing lane.** Every mission has a trunk branch, `flt/<mission>/trunk`, and each writer has a worktree and a branch. Only `lane.ts` moves the trunk, one change at a time: merge without a checkout, compare the changed files with the paths the author was given, look for conflict marks, write the result out, run the checks on a clean copy of exactly that tree, commit, and move the branch from the commit that was tested to the new one. A failed check goes back to the author with its output. A receipt with open questions waits for the owner. If the mission has no checks, a change lands without a receipt. If another vendor is connected and the owner wants it, a checker of that vendor reads each change first. `promote` brings the trunk into the owner's branch, on the owner's word only, and only as a fast-forward.
+
+**End and restart.** A mission that was running when the program ended is shown as interrupted and goes on only when a person says so. Steps that were cut off count with unknown cost, and their agents are told. The trunk is compared with the log first, because each commit on it names its mission, task and receipt. If nobody can say whether a program has ended, its agent counts as failed, its folder is not used again and an alert says so.
+
+**Monitors and the reader.** The monitors are plain code. They read every event, raise alerts and change nothing. What they count (files, steps, receipts, circles of waiting) is reliable; what they read from sentences is not. The self-test behind the page finds 39 of 80 planted problems, all of them made up by us in English and Chinese. The reader is optional: a model that reads a part of what the agents write to each other, for at most 3 % of the token limit. A finding of the reader becomes an alert only if its quote stands word for word in the line, and the page says how many lines were left out.
+
+**Where the rules come from.** Two public reports by METR from December 2026 describe how a request can change its meaning on the way through several agents ([control](https://metr.org/blog/2026-12-22-anthropic-control-assessment/)), and how rules that agents made up spread and reports named checks that had not been done ([alignment](https://metr.org/blog/2026-12-22-anthropic-alignment-assessment/)); that is why everybody here reads the owner's own words, a message is no order, and facts stand beside the reports.
+
+**What is not guaranteed.**
+
+- No mission has been done with real models yet. The engine was measured with prepared answers: 2,000 agents in 45 seconds, 7.6 ms of processor time per step, on one Windows computer (`npm run fleet:scale`).
+- The limits hold for new steps. Steps that are under way end normally, so a mission can go somewhat over its tokens or its money.
+- Claude Code and Codex cannot be held to the paths of an agent while they work. The lane turns away what lies outside them. What each runner can read is in [SECURITY.md](SECURITY.md).
+- The checks are only as good as the commands the owner chose.
+- The lane checks one change at a time, whatever the number of writers.
+
 ## Context and recovery
 
 Each invocation is a fresh model window. The runtime estimates request size before sending, records actual usage, emits one soft-threshold notice, and switches windows before the configured hard threshold. A handoff packet is assembled mechanically from persisted source references, plans, dispositions, files, and receipts. Unknown or incomplete delivery stops recovery rather than guessing.
@@ -80,4 +120,4 @@ Events are append-oriented and materialized into chat state. Recovery resumes on
 
 ## Data and outputs
 
-Chat state defaults to `data/chat/`, and shared cross-lab Markdown memory (`SOUL.md` / `MEMORY.md`) defaults to `data/chat/memory/<scope>/`. Isolated Git worktrees are created cleanly under `<repoParent>/.apex-worktrees/<repoName>/<slug>`. Project artifacts are written beneath the granted project, including architecture documents, `CONTRACT.json`, implementation state under `.agent/`, and TRACE. Local data, work records, capability proofs, and environment files are excluded from the publishing tree.
+Chat state defaults to `data/chat/`, the records of the fleet to `data/chat/fleet/`, and shared cross-lab Markdown memory (`SOUL.md` / `MEMORY.md`) defaults to `data/chat/memory/<scope>/`. Isolated Git worktrees are created cleanly under `<repoParent>/.apex-worktrees/<repoName>/<slug>`. Project artifacts are written beneath the granted project, including architecture documents, `CONTRACT.json`, implementation state under `.agent/`, and TRACE. Local data, work records, capability proofs, and environment files are excluded from the publishing tree.

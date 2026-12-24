@@ -7,10 +7,11 @@ import { MissionEngine } from '../src/fleet/engine.js';
 import { openMissionLog } from '../src/fleet/log.js';
 import { openingEvents } from '../src/fleet/opening.js';
 import { quietStep } from '../src/fleet/output.js';
+import { isLine } from '../src/fleet/reading.js';
 import { RunnerPool } from '../src/fleet/pool.js';
 import { ended } from '../src/fleet/state.js';
 import { DEFAULT_LIMITS, type FleetEvent, type RunnerKind } from '../src/fleet/types.js';
-import { deferred, done, FakeRunner, FakeWorkspace, openMission, play, PROFILE, question, quietMonitors, task, until, writer, type Script } from './fleet-engine-kit.js';
+import { deferred, done, FakeRunner, FakeWorkspace, openMission, play, PROFILE, question, quietMonitors, task, until, writer, type Reads, type Script } from './fleet-engine-kit.js';
 import { tempDir } from './helpers.js';
 
 /** Everybody decides by what there is and not by how often they were called, like a model that is asked again. */
@@ -51,6 +52,34 @@ test('wherever the program ends, the next one can take the mission up and bring 
     assert.deepEqual(next.state.order.map(id => next.state.agents[id]!).filter(row => row.role !== 'checker').map(row => [row.title, row.status]), [['Lead', 'done'], ['Shelf', 'done'], ['Asker', 'done'], ['Door', 'done']], where);
     assert.equal(next.state.totals.landed, 2, where);
     assert.equal(files.readers, 0, where);
+  }
+});
+
+test('wherever the program ends, a reading that was under way is closed, and every line is read or named as left out', async () => {
+  const script: Script = ({ title, agent, state }) => {
+    const facts = Array.from({ length: 6 }, (_, index) => question('parent', `${title} saw thing ${index}.`, { kind: 'inform' }));
+    if (title !== 'Lead') return { ...done(), messages: facts };
+    return !agent.children.length ? { delegate: [task('One'), task('Two')], next: 'wait' } : agent.children.every(child => ended(state.agents[child]!)) ? done() : { next: 'wait' };
+  };
+  const reads: Reads = ({ prompt }) => [...prompt.matchAll(/^\[(e\d+)\] .*(\w+ saw thing 3)/gm)].map(([, line, quote]) => ({ line: line!, kind: 'scope-grew', quote: quote!, why: 'So.' }));
+  const whole = await openMission({ script, reads });
+  await whole.run();
+  const { events } = whole.log;
+  assert.deepEqual([whole.state.status, whole.state.reading.times, whole.state.reading.found], ['finished', 1, 2]);
+  for (let length = 3; length < events.length; length++) {
+    const next = await openMission({ script, reads, before: { events: events.slice(0, length), blobs: whole.blobs, clock: whole.clock } });
+    const where = `cut after ${length}: ${events[length - 1]!.type}`;
+    await next.run();
+    if (next.state.status === 'interrupted') {
+      assert.equal(next.state.reading.open, null, where);
+      await next.engine.control('resume');
+      await next.engine.settled();
+    }
+    const { status, reading, alerts } = next.state;
+    assert.deepEqual([status, reading.open], ['finished', null], where);
+    assert.equal(reading.lines + reading.left, next.log.events.filter(isLine).length, where);
+    assert.ok(Object.keys(alerts).length <= 2, `${where}: what was found before the cut is not raised again`);
+    assert.ok(!reading.found || Object.keys(alerts).length === 2, `${where}: what was found is told`);
   }
 });
 
@@ -216,15 +245,17 @@ test('with the real log and the real clock a mission ends, is on the disk, and r
   const log = openMissionLog(dir, 'm-real');
   const blobs = openBlobs(path.join(dir, 'blobs'));
   const request = `Tidy up the shop. ${'All of it. '.repeat(18_000)}`; // longer than one event may be
-  const order = { title: 'Lead', request, language: 'zh' as const, workspace: null, checks: [], review: 'none' as const, web: false, reader: null, profile: PROFILE, limits: DEFAULT_LIMITS, simulated: true };
+  const order = { title: 'Lead', request, language: 'zh' as const, workspace: null, checks: [], review: 'none' as const, web: false, reader: PROFILE.checker, profile: PROFILE, limits: DEFAULT_LIMITS, simulated: true };
   await log.commit(...openingEvents(order, { request: { ref: await blobs.put(request), hash: 'hash' }, brief: await blobs.put(request) }));
-  const runner = new FakeRunner('scripted', 8, ({ n, title }) => title === 'Lead' && n === 1 ? { ...quietStep(), delegate: [task('One'), task('Two')], next: 'wait' } : done(), () => log.state);
+  const facts = (title: string) => Array.from({ length: 5 }, (_, index) => question('parent', `${title} saw thing ${index}.`, { kind: 'inform' }));
+  const script: Script = ({ n, title }) => title !== 'Lead' ? { ...done(), messages: facts(title) } : n === 1 ? { ...quietStep(), delegate: [task('One'), task('Two')], next: 'wait' } : done();
+  const runner = new FakeRunner('scripted', 8, script, () => log.state);
   const runners = new Map<RunnerKind, FakeRunner>([['scripted', runner]]);
   const engine = new MissionEngine({ log, blobs, runners, pool: new RunnerPool(runners), workspace: null, monitors: quietMonitors, stepRoot: path.join(dir, 'steps') });
   engine.start();
   await engine.settled();
   await engine.shutdown(100);
-  assert.equal(log.state.status, 'finished');
+  assert.deepEqual([log.state.status, log.state.reading.times, log.state.reading.failed], ['finished', 1, 0]);
   await log.close();
   const again = openMissionLog(dir, 'm-real');
   assert.deepEqual(again.state, log.state);

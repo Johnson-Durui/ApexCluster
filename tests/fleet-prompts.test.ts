@@ -233,7 +233,7 @@ test('rules: first wording first, only those that bind this agent, and none that
   rule('r4', 'Gone.', null, 'Gone.');
   mission.apply({ type: 'rule.ended', by: 'owner', data: { id: 'r4', status: 'revoked' } });
   const inside = section((await prompt(mission, await mission.agent(left))).prompt, 'Rules in force');
-  assert.match(inside, /- r2 “Do not page me until you are sure”, set by the owner, written down later as: “Do not tell the owner\.”\n- r1 “Use one style\.”, set by a2 because: “it saves time”/);
+  assert.match(inside, /- r2 “Do not page me until you are sure”, set by the owner, written down later as: “Do not tell the owner\.”\n- r1 “Use one style\.”, set by a2, not by the owner, because: “it saves time”/);
   assert.doesNotMatch(inside, /r3|r4/);
   assert.doesNotMatch(section((await prompt(mission, right)).prompt, 'Rules in force'), /r1/);
 });

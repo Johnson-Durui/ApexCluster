@@ -3,7 +3,7 @@ import type { AgentRole, Profile, RunnerInfo } from '../../lib/fleet-api';
 import { useI18n } from '../../lib/i18n';
 import { vendorName } from '../../lib/vendors';
 import { ROLE_WORDS, RUNNER_WORDS, type Pair } from './fleetWords';
-import { ROLES, seatFrom, seatKey, type Payer } from './missionPlan';
+import { payers, ROLES, seatFrom, seatKey, type Payer } from './missionPlan';
 
 export const PAYER_WORDS: Record<Payer, Pair> = {
   'api-key': ['API 密钥，按量付费', 'API key, pay as you go'],
@@ -17,12 +17,16 @@ export function ProfileFields({ profile, runners, onChange }: { profile: Profile
     const seat = seatFrom(key, runners);
     if (seat) onChange({ ...profile, [role]: seat });
   };
-  return <ul className="fleet-seats">
+  // Paid the same way for all, it is said once below them.
+  const paid = payers(profile, runners);
+  const same = paid.length === 1 ? paid[0]! : null;
+  return <><ul className="fleet-seats">
     {ROLES.map(role => {
       const seat = profile[role];
       const runner = runners.find(item => item.kind === seat.runner);
       const efforts = runner?.models.find(model => model.id === seat.model)?.efforts ?? [];
       const name = t(...ROLE_WORDS[role]);
+      const notes = [runner && !same ? t(...PAYER_WORDS[runner.paidBy]) : '', seat.runner === 'codex' ? t('能读到文件夹以外的文件', 'can read files outside the folder') : ''].filter(Boolean);
       return <li key={role}>
         <b>{name}</b>
         <select aria-label={t(`${name}用的模型`, `Model of the ${name.toLowerCase()}`)} value={seatKey(seat)} onChange={event => change(role, event.target.value)}>
@@ -33,8 +37,8 @@ export function ProfileFields({ profile, runners, onChange }: { profile: Profile
         {efforts.length > 1 ? <select className="fleet-effort" aria-label={t(`${name}想多深`, `Effort of the ${name.toLowerCase()}`)} value={seat.effort} onChange={event => onChange({ ...profile, [role]: { ...seat, effort: event.target.value } })}>
           {efforts.map(effort => <option key={effort} value={effort}>{effort}</option>)}
         </select> : <span />}
-        <small>{runner ? t(...PAYER_WORDS[runner.paidBy]) : null}{seat.runner === 'codex' ? t('，能读到文件夹以外的文件', ', can read files outside the folder') : null}</small>
+        {notes.length ? <small>{notes.join(t('，', ', '))}</small> : null}
       </li>;
     })}
-  </ul>;
+  </ul>{same ? <small className="fleet-note">{t(...PAYER_WORDS[same])}</small> : null}</>;
 }

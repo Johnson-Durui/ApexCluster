@@ -253,6 +253,22 @@ test('tasks that differ in one name are a good division of work', () => {
   quiet(made);
 });
 
+test('thirty who hand in the same are one matter, and everybody is in it', () => {
+  const made = mission();
+  const files = ['src/mail/send.ts', 'src/mail/queue.ts', 'src/mail/retry.ts', 'src/mail/text.ts'];
+  const same = 'The queue drops a mail when the server answers with a timeout, and the counter is set back to zero on every start of the program, so a mail that fails is tried for ever. The log only shows the last attempt, and the text of the mail is built twice.';
+  const ids = Array.from({ length: 30 }, (_, index) => `a${index + 11}`);
+  for (const id of ids) {
+    made.create(id, { parent: 'a2' });
+    made.step(id, { tools: read(...files) });
+    made.report(id, `${same} Seen by ${id}.`);
+  }
+  const alerts = made.alerts.filter(alert => alert.kind === 'same-work');
+  assert.equal(alerts.length, ids.length - 1, 'once for everybody who comes after the first');
+  assert.equal(new Set(alerts.map(alert => alert.key)).size, 1);
+  assert.deepEqual(new Set(alerts.flatMap(alert => alert.agentIds)), new Set(ids));
+});
+
 test('words that somebody explained, or that files are called after, are no jargon', () => {
   const spread = (made: Rehearsal) => {
     for (let turn = 0; turn < 18; turn += 1) made.say(['a5', 'a7', 'a9', 'a6', 'a8', 'a10'][turn % 6]!, ['a2', 'a3', 'a4'][turn % 3]!, `The gridder has gone over row ${turn}.`);

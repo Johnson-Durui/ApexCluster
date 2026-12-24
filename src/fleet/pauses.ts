@@ -21,7 +21,7 @@ const NAMES: Record<RunnerKind, string> = { 'claude-code': 'Claude Code', codex:
 type Reason = StepFailure | 'dead-launches';
 const REASONS: Partial<Record<Reason, [string, string]>> = {
   rate_limited: ['用量到了上限', 'its limit is reached'], auth_failed: ['没有登录，或者登录已经失效', 'nobody is logged in, or the login has expired'],
-  not_installed: ['没有装好', 'it is not installed'], model_unavailable: ['选的模型现在用不了', 'the chosen model cannot be used now'],
+  not_installed: ['没有装好，或者版本不合适', 'it is not installed, or its version does not fit'], model_unavailable: ['选的模型现在用不了', 'the chosen model cannot be used now'],
   'dead-launches': ['连着几次启动都什么也没有做', 'it started several times in a row and did nothing'],
 };
 /** Time does not heal these; a person has to do something. */

@@ -33,6 +33,10 @@
     "predemo": "node scripts/prepare.mjs",
     "demo": "tsx scripts/demo.ts",
     "demo:offline": "tsx scripts/demo-offline.ts",
+    "predemo:fleet": "node scripts/prepare.mjs",
+    "demo:fleet": "tsx scripts/demo-fleet.ts",
+    "fleet:scale": "tsx scripts/fleet-scale.ts",
+    "fleet:live": "tsx scripts/fleet-live.ts",
     "smoke:live": "tsx scripts/smoke-live.ts",
     "prepublish:scan": "tsx scripts/prepublish-scan.ts"
   },

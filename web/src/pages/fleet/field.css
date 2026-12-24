@@ -4,7 +4,7 @@
 .ff-path{display:flex;align-items:center;flex-wrap:wrap;min-width:0;font-size:var(--fs-section);color:var(--muted)}
 .ff-path h2{display:inline-flex;align-items:center;gap:9px;margin:0;font-size:var(--fs-h1);font-weight:650;letter-spacing:-.01em;color:var(--ink)}
 .ff-path h2 .fleet-mark{margin-left:-1px}
-.ff-above button:hover{color:var(--ink);text-decoration:underline;text-underline-offset:3px}
+.ff-path button:hover{color:var(--ink);text-decoration:underline;text-underline-offset:3px}
 .ff-above i{margin:0 9px;font-style:normal;color:var(--ghost)}
 .ff-key{padding:9px 20px 10px;border-top:1px solid var(--line)}
 .ff-legend{display:flex;flex-wrap:wrap;gap:4px 22px;margin:0;padding:0;list-style:none;font-size:var(--fs-ui);color:var(--ink-2)}
@@ -23,6 +23,8 @@
 .ff-names button{pointer-events:auto}
 .ff-branch{display:flex;align-items:baseline;justify-content:space-between;gap:12px;height:36px;padding:7px 0 0 26px;line-height:22px}
 .ff-branch :is(button,span){overflow:hidden;font-size:17px;font-weight:650;letter-spacing:-.005em;text-overflow:ellipsis;white-space:nowrap}
+/* a long name loses its end, not its beginning */
+.ff-branch button{display:block;min-width:0;text-align:left}
 .ff-branch b{font-family:var(--num);font-size:17px;font-weight:400;font-variant-numeric:lining-nums;color:var(--muted)}
 .ff-crew{display:block;height:20px;overflow:hidden;color:var(--ink-2);font-size:var(--fs-ui);font-weight:600;line-height:22px;text-overflow:ellipsis;white-space:nowrap}
 .ff-names button:hover{color:var(--ink);text-decoration:underline;text-underline-offset:3px}
@@ -60,21 +62,27 @@
 .ff-tag.is-over.is-picked{border-color:transparent}
 
 /* a crew by name */
-.ff-node{position:absolute;display:inline-grid;grid-template-columns:auto auto minmax(0,1fr);align-items:baseline;align-content:center;column-gap:10px;min-width:0;padding-right:10px;overflow:hidden;background:var(--surface);text-align:left;white-space:nowrap}
-.ff-node.is-head{grid-template-columns:minmax(0,1fr) auto}
-.ff-node.is-far>*{opacity:.45}
-.ff-node b{overflow:hidden;font-size:14px;font-weight:500;line-height:20px;text-overflow:ellipsis}
+/* The name comes first. What it does and says stands beside it when there is room for all of it, or for a few words: otherwise it
+   falls below the edge, a line that is as far down as the highest node. */
+.ff-node{position:absolute;display:flex;flex-wrap:wrap;align-items:baseline;align-content:flex-start;justify-content:flex-start;row-gap:46px;padding:1px 0 0;overflow:hidden;text-align:left;white-space:nowrap}
+/* their ground keeps the line to the crew from striking them through */
+.ff-node>*{padding-right:10px;background:var(--surface)}
+.ff-node b{max-width:100%;overflow:hidden;font-size:14px;font-weight:500;line-height:20px;text-overflow:ellipsis}
 .ff-node:is(.is-head,.leads) b{font-weight:650}
 .ff-node .ff-state{color:var(--muted);font-size:var(--fs-dense)}
-.ff-node .ff-said{overflow:hidden;color:var(--muted);font-size:var(--fs-ui);text-overflow:ellipsis}
+.ff-node .ff-said{flex:1 1 9em;overflow:hidden;color:var(--muted);font-size:var(--fs-ui);text-overflow:ellipsis}
+.ff-node.is-far>*{color:color-mix(in srgb,var(--ink) 45%,var(--surface))}
+.ff-tree.is-large .ff-node{padding-top:0}
 .ff-tree.is-large b{font-size:16px;line-height:24px}
 .ff-tree.is-large .ff-said{font-size:14px}
+.ff-tree.is-tall .ff-node{padding-top:11px}
+.ff-tree.is-tall .ff-node:has(.ff-said){row-gap:0;padding-top:1px}
 .ff-tree.is-tall b{font-size:18px;line-height:24px}
-.ff-tree.is-tall .ff-said{grid-column:1/-1;font-size:14px;line-height:20px}
+.ff-tree.is-tall .ff-said{flex-basis:100%;font-size:14px;line-height:20px}
 .ff-alone{max-width:36em;margin:0;padding:28px 20px;color:var(--ink-2);font-size:20px;line-height:1.6}
 .ff-node:hover b{text-decoration:underline;text-underline-offset:3px}
 /* The mark says the state already, and the name needs the room more. */
-@container (max-width:640px){.ff-node :is(.ff-state,.ff-said){display:none}.ff-node,.ff-node.is-head{grid-template-columns:minmax(0,1fr)}}
+@container (max-width:640px){.ff-node :is(.ff-state,.ff-said){display:none}}
 
 /* the list */
 .ff-search{width:min(320px,100%)}

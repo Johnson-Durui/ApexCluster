@@ -36,7 +36,7 @@ const squares = (from: number, to: number, reads: Cell['reads']): Cell[] =>
 /** From the best to the smallest that can still be told apart. */
 const CELLS: readonly Cell[] = [
   ...[[232, 36], [208, 32], [184, 30], [164, 28], [148, 26], [132, 24], [118, 22]].map(([w, h]): Cell => ({ w: w!, h: h!, reads: 'names' })),
-  ...squares(38, 14, 'crews'), ...squares(19, 10, 'marks'),
+  ...squares(30, 14, 'crews'), ...squares(19, 10, 'marks'),
 ];
 /** What has to scroll anyway does not have to be tiny. */
 const SCROLLING: Cell = { w: 13, h: 13, reads: 'marks' };
@@ -182,7 +182,7 @@ export function nameRooms({ branches, crews }: FieldLayout): Map<string, number>
 }
 
 export interface Spot extends Box { cx: number; cy: number; r: number }
-const markSize = (cell: Cell): number => cell.reads === 'names' ? 6 : Math.min(9, cell.h * 0.38);
+const markSize = (cell: Cell): number => cell.reads === 'names' ? 6 : Math.min(7, cell.h * 0.38);
 
 /** Members stand in their crew, its manager in the title line above them, or first in line where there is no title. */
 export function spotsOf(layout: FieldLayout): Map<string, Spot> {

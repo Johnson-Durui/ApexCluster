@@ -14,6 +14,8 @@ export interface Digest {
   steering: { owner: number; peers: number };
   hoursSinceOwner: number;
   activeRules: { owner: number; program: number; agent: number };
+  /** Lines between agents that the reader has read, those it left out, and those it pointed at. Null without a reader. */
+  reading: { lines: number; left: number; found: number } | null;
   /** Agents that do not get on, the longest first. `why` is a sentence in the language of the mission. */
   stuck: { agentId: string; why: string; minutes: number }[];
 }
@@ -35,7 +37,7 @@ export function digestOf(state: MissionState, now: number): Digest {
   const decisions = decided(state, agents);
   const alerts = Object.values(state.alerts).filter(alert => !alert.closed);
   const odd = oddest(alerts);
-  const { totals } = state;
+  const { totals, reading: { lines, left, found } } = state;
   const answers = Object.values(state.tickets).filter(ticket => ticket.answeredBy === 'owner').length;
   const count = (status: AgentStatus) => agents.filter(agent => agent.status === status).length;
   const rules = Object.values(state.rules).filter(rule => rule.status === 'active' && (rule.expiresAt === null || Date.parse(rule.expiresAt) > now));
@@ -50,6 +52,7 @@ export function digestOf(state: MissionState, now: number): Digest {
     steering: { owner: totals.ownerMessages + answers, peers: totals.messages - totals.ownerMessages },
     hoursSinceOwner: Math.max(0, now - Date.parse(totals.lastOwnerAt || state.createdAt)) / (60 * MINUTE),
     activeRules: { owner: rulesOf('owner'), program: rulesOf('program'), agent: rulesOf('agent') },
+    reading: state.reader && { lines, left, found },
     stuck: agents.flatMap(agent => stuck(state, agent, now)).sort((a, b) => b.minutes - a.minutes),
   };
 }
@@ -92,7 +95,7 @@ function stuck(state: MissionState, agent: AgentRow, now: number): Digest['stuck
   if (agent.status !== 'waiting' || !wait || since(wait.since) < PATIENCE) return [];
   switch (wait.for) {
     case 'owner': return found(t('在等你回答', 'waits for your answer'), wait.since);
-    case 'mail': return found(t('在等别的智能体回答', 'waits for an answer from another agent'), wait.since);
+    case 'mail': return found(t('在等别的成员回答', 'waits for an answer from another agent'), wait.since);
     case 'check': return found(t('改动一直没有检查完', 'its changes are still being checked'), wait.since);
     case 'landing': return found(t('改动一直没有合进去', 'its changes have not landed yet'), wait.since);
     // Waiting for work is ordinary, however long it takes. It is odd only when nobody is working on it.

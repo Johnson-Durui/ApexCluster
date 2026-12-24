@@ -214,6 +214,19 @@ describe('the files of a mission', { concurrency: 5 }, () => {
     assert.deepEqual(branches(), ['flt/m-1/a2', 'flt/m-1/trunk']);
   });
 
+  test('the end of a mission and the end of an agent may clear away the same branch', async () => {
+    const { folder, home } = repository({ 'a.txt': 'a\n' });
+    const files = mission(folder, home);
+    await files.prepare();
+    const agents = ['a1', 'a2', 'a3', 'a4'];
+    await Promise.all(agents.map(id => files.slot(id)));
+    await Promise.all(agents.map(id => files.drop(id)));
+    for (const id of agents) git(folder, 'branch', `flt/m-1/${id}`, 'flt/m-1/trunk');
+    await Promise.all([...agents, ...agents].map(id => files.drop(id)));
+    assert.equal(git(folder, 'for-each-ref', '--format=%(refname:short)', 'refs/heads/flt'), 'flt/m-1/trunk');
+    await files.dispose(true);
+  });
+
   test('a branch whose folder was already gone when the program ended is cleared away at the end', async () => {
     const { folder, home, base } = repository({ 'a.txt': 'a\n' });
     const files = mission(folder, home);

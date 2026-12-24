@@ -38,6 +38,8 @@ describe('calls of the fleet page', () => {
     expect(sent()).toMatchObject({ url: '/api/fleet/missions/m1/messages', body: { to: 'a7', text: 'Please hurry' } });
     await fleetApi.addRule('m1', 'No new packages', null);
     expect(sent()).toMatchObject({ url: '/api/fleet/missions/m1/rules', body: { text: 'No new packages', scope: null } });
+    await fleetApi.resumeRunner('m1', 'api|openai');
+    expect(sent()).toEqual({ url: '/api/fleet/missions/m1/runners/resume', method: 'POST', body: { key: 'api|openai' } });
     await fleetApi.takeBack('m1', 'c3');
     expect(sent()).toMatchObject({ url: '/api/fleet/missions/m1/candidates/c3/take-back', method: 'POST' });
   });

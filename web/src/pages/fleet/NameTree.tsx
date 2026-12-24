@@ -21,6 +21,8 @@ export function NameTree({ store, view: { asking, flagged }, mission, rootId, si
   const spots = useMemo(() => new Map(layout.nodes.map(node => [node.id, node])), [layout]);
   const relations = selected && spots.has(selected) ? relationsOf(mission, selected) : null;
   const near = new Set(relations ? [...relations.chain, ...relations.children, ...relations.partners] : []);
+  // Between an agent and the one above it there is a line already, and a second one would run through its name.
+  const strangers = relations?.partners.filter(id => !relations.chain.includes(id) && !relations.children.includes(id)) ?? [];
   const height = Math.max(layout.height + 2 * MARGIN, size.h);
   const lineHeight = { small: 22, large: 25, tall: 46 }[layout.type];
   const line = (id: string) => relations?.chain.includes(id) ? 'is-chain' : relations?.children.includes(id) ? 'is-below' : 'is-way';
@@ -49,7 +51,7 @@ export function NameTree({ store, view: { asking, flagged }, mission, rootId, si
         <MarkShape kind={markOf(mission.agents[node.id]!, asking)} x={node.cx} y={node.cy} r={node.r} />
         {node.id === selected ? <circle className="ff-chosen" cx={node.cx} cy={node.cy} r={node.r + 5} /> : null}
       </g>)}
-      {relations?.partners.map(id => spots.has(id) ? <path key={id} className="is-mail" d={mailCurve(spots.get(selected!)!, spots.get(id)!)} /> : null)}
+      {strangers.map(id => spots.has(id) ? <path key={id} className="is-mail" d={mailCurve(spots.get(selected!)!, spots.get(id)!)} /> : null)}
     </svg>
     {relations ? null : <MailTraces store={store} spots={spots} width={size.w} height={height} />}
   </div>;

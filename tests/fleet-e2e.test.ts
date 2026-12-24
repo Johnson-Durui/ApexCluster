@@ -125,6 +125,8 @@ describe('with everything real except the models', { concurrency: true }, () => 
     // The person answers a question and takes a change back while the others work.
     const asking = await site.until(id, 'the guide asks', state => openTicket(state, 'question'));
     assert.deepEqual([byTitle(asking, 'Guide')!.status, byTitle(asking, 'Guide')!.wait?.for], ['waiting', 'owner']);
+    // Guide goes on at once, and what it looks at next is the message of the other one.
+    await site.until(id, 'the names have written to the guide', state => state.messages.some(row => row.from === byTitle(state, 'Names')?.id));
     assert.equal((await site.post(`/missions/${id}/tickets/${openTicket(asking, 'question')!.id}`, { answer: 'Euro' })).status, 200);
     const listed = await site.until(id, 'the list has landed and somebody builds on it', state => byTitle(state, 'List')?.status === 'done' && byTitle(state, 'Theme')?.status === 'running');
     const list = Object.values(listed.candidates).find(row => row.title === 'List')!;

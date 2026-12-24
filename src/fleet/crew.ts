@@ -11,6 +11,7 @@ import { DEAD_LAUNCHES, Pauses } from './pauses.js';
 import type { RunnerPool } from './pool.js';
 import { CLI } from './prompt-parts.js';
 import { buildPrompt } from './prompts.js';
+import { ownersWords } from './reading.js';
 import { say } from './say.js';
 import { LAST_WORDS, purse, Turns } from './schedule.js';
 import { ended, left, livingChildren, pauseOf, subtree } from './state.js';
@@ -40,11 +41,13 @@ export interface CrewHost {
   exclusive<T>(work: () => Promise<T> | T): Promise<T | undefined>;
   background(work: () => Promise<void>, broken: (error: unknown) => void): void;
   halt(error: unknown): void;
+  /** The reader is at work. */
+  readonly reading: boolean;
   /** The lead has failed or is to be stopped, and with it everybody else. */
   leadEnding(): void;
   /** The lead has no money for another step. The person decides what becomes of the mission. */
   leadIsBroke(): void;
-  leadEnded(status: 'done' | 'failed' | 'stopped', why: string | null): void;
+  leadEnded(): void;
 }
 
 interface Stop { status: 'failed' | 'stopped'; why: string; ended: Promise<void>; resolve(): void }
@@ -184,7 +187,10 @@ export class Crew {
         tools: digestsOf(result, launch.tools), progress: wrote || (output !== null && !stopping && leavesSomething(state, id, output)),
       },
     });
-    const turn: Omit<Turn, 'output'> = { state, agentId: id, blobs, now: this.host.now(), write: (event, body) => { ledger.write({ ...event, cause: seq }, body); } };
+    const turn: Omit<Turn, 'output'> = {
+      state, agentId: id, blobs, now: this.host.now(), ownersWords: () => ownersWords({ state, owner: ledger.talk.owner, blobs }),
+      write: (event, body) => { ledger.write({ ...event, cause: seq }, body); },
+    };
     for (const refused of launch.tools.refused().slice(0, MOST_REFUSED)) recordRefusal(state, id, refused, turn.write);
     if (!isRunnersFault(failure?.kind ?? 'unknown') && !aborted) this.pauses.count(seat, wasDead(result), failure?.message ?? '');
 
@@ -331,8 +337,8 @@ export class Crew {
   async finishStops(): Promise<void> {
     for (const [root, stop] of this.stops) {
       const ids = subtree(this.state, root);
-      // The end of the mission also waits for the checks that are running.
-      if (ids.some(id => this.running.has(id)) || (root === LEAD && this.lane?.busy)) continue;
+      // The end of the mission also waits for the checks that are running, and for the reader.
+      if (ids.some(id => this.running.has(id)) || (root === LEAD && (this.lane?.busy || this.host.reading))) continue;
       for (const id of ids.reverse()) {
         if (id === root) await this.end(id, stop.status, stop.why, true);
         else await this.end(id, 'stopped', 'parent', false);
@@ -364,7 +370,7 @@ export class Crew {
       if (tellParent && !agent.checks && why !== 'parent' && why !== 'finish') ledger.notice(parent.id, 'child', this.bad(agent, why!));
       for (const { plain } of unheard) ledger.notice(parent.id, 'owner', say(state.language, `用户写给 ${id} 的话，它已经结束，没有读到：${plain}`, `The owner wrote this to ${id}, which had ended and did not read it: ${plain}`));
     }
-    if (id === LEAD) host.leadEnded(status, why);
+    if (id === LEAD) host.leadEnded();
     host.wake();
   }
 

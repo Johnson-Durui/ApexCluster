@@ -3,12 +3,14 @@
 import { writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { claudeOptions } from './options.mjs';
 
 const argv = process.argv.slice(2);
+claudeOptions(argv);
 const chunks = [];
 for await (const chunk of process.stdin) chunks.push(chunk);
 const prompt = Buffer.concat(chunks).toString('utf8');
-const keys = Object.keys(process.env).filter(name => /API_KEY$|AUTH_TOKEN$/i.test(name));
+const keys = Object.keys(process.env).filter(name => /API_KEY$|AUTH_TOKEN$|EFFORT_LEVEL$/i.test(name));
 writeFileSync(path.join(os.tmpdir(), 'seen.json'), JSON.stringify({ argv, prompt, cwd: process.cwd(), keys }));
 
 const scene = prompt.split(/\s/)[0];

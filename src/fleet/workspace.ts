@@ -294,7 +294,10 @@ class Workspace implements FleetWorkspace {
     const commit = await git.commitOf(ref);
     if (!commit) return;
     const landed = await git.value(['log', '-1', '--format=%H', '--fixed-strings', `--grep=Fleet-Candidate: ${commit}`, `${this.info.base}..${this.trunkRef}`]);
-    if (landed || !(await git.ownChange(this.trunkRef, commit)).files.length) await git.run(['update-ref', '-d', ref, commit]);
+    if (!landed && (await git.ownChange(this.trunkRef, commit)).files.length) return;
+    const gone = await git.run(['update-ref', '-d', ref, commit], { ok: [0, 1, 128] });
+    // The end of the mission and the end of the agent may both be at it.
+    if (gone.code && await git.commitOf(ref)) throw new Error(gone.stderr.trim());
   }
 
   private writable(): Ready {

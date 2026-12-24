@@ -3,7 +3,7 @@
 import type { Actor, AgentDetail, FleetEvent, FleetEventData, FleetEventType, HostFacts, Language, Limits, MissionState, Profile, ReportRow } from '../../lib/fleet-api';
 import type { Pair } from './fleetWords';
 import { between, pick, planMission, planned, seeded, type Plan } from './fixturePlan';
-import { ALERTS, BOARD, OWNER_QUESTIONS, OWNER_SAYS, QUESTIONS, REFUSED, REQUEST, RESULT, RULES, SAID, TERMS, TITLE, TOLD, WHY_FAILED, type AlertWords } from './fixtureWords';
+import { ALERTS, BOARD, OWNER_QUESTIONS, OWNER_SAYS, QUESTIONS, REFUSED, REQUEST, RESULT, RULES, SAID, TERMS, TITLE, TOLD, WHISPER, WHY_FAILED, type AlertWords } from './fixtureWords';
 
 export interface MissionOptions {
   agents: number;
@@ -23,6 +23,11 @@ const PROFILE: Profile = {
   worker: { runner: 'scripted', model: 'gpt-6.2-sol', effort: 'medium', family: 'openai' },
   checker: { runner: 'scripted', model: 'gemini-4-hydrogen', effort: 'medium', family: 'google' },
 };
+
+/** What the model that reads along gets to see, how many lines have to come together for it, and how many it takes at once. */
+const READ_BY_IT: readonly FleetEventType[] = ['message.sent', 'agent.created', 'board.posted', 'report.filed'];
+const READ_AFTER = 40;
+const READ_MOST = 36;
 
 /** What the simulation remembers about an agent; everything else is in the events. */
 interface Member extends Plan {
@@ -57,7 +62,13 @@ class Simulation {
   private readonly random;
   private readonly lead: Member;
   private readonly slots: number;
-  private readonly count = { agent: 0, step: 0, message: 0, ticket: 0, alert: 0, board: 0, candidate: 0, ended: 0, asked: 0, refusal: 0 };
+  private readonly count = { agent: 0, step: 0, message: 0, ticket: 0, alert: 0, board: 0, candidate: 0, ended: 0, asked: 0, refusal: 0, reading: 0 };
+  /** Lines nobody has read along yet, where they begin, and how to end the reading that is under way. */
+  private lines = 0;
+  private readTo = 0;
+  private endReading: (() => void) | null = null;
+  /** The line that it will name. */
+  private whisper: { by: string; seq: number } | null = null;
   private now = 0;
   private running = 0;
 
@@ -96,6 +107,7 @@ class Simulation {
       .replace(/([\u4e00-\u9fff])(?=[A-Za-z])|([A-Za-z])(?=[\u4e00-\u9fff])/g, '$& ');
   }
   private write<T extends FleetEventType>(type: T, data: FleetEventData<T>, by: Actor = 'program'): number {
+    if (READ_BY_IT.includes(type) && by !== 'owner' && by !== 'program') this.lines += 1;
     return this.events.push({ type, by, data, seq: this.events.length + 1, at: this.now });
   }
   private later(minutes: number, run: () => void): void { this.agenda.push({ at: this.now + Math.round(minutes * MINUTE), run }); }
@@ -111,7 +123,7 @@ class Simulation {
     this.write('mission.created', {
       title: this.t(TITLE), language: this.language, request: { text: this.t(REQUEST), ref: null, hash: 'example' }, limits, profile: PROFILE,
       workspace: { id: 'roomdesk', label: 'roomdesk', path: 'D:/work/roomdesk', base: '4c1f09e', branch: 'main', trunk: 'flt/example/trunk', tip: '4c1f09e' },
-      checks: ['npm test'], review: 'none', web: false, simulated: true,
+      checks: ['npm test'], review: 'none', web: false, reader: PROFILE.checker, simulated: true,
     }, 'owner');
     this.create(this.lead, limits.tokens);
     this.write('mission.status', { status: 'running', why: null });
@@ -167,6 +179,7 @@ class Simulation {
     else if (member.paths.length) this.handIn(member);
     else this.report(member);
     this.aside(member);
+    if (this.lines >= READ_AFTER && !this.endReading && !this.lead.ended) this.read();
   }
 
   private said(member: Member): string {
@@ -292,6 +305,7 @@ class Simulation {
     }
     const { parent } = member;
     if (!parent) {
+      this.endReading?.();
       this.write('mission.status', { status: 'finished', why: null });
       return;
     }
@@ -322,18 +336,45 @@ class Simulation {
       member.refused += 1;
       this.write('refusal.recorded', { id: 'f1', agentId: member.id, op: 'write', target: REFUSED.file, class: 'protected', text: this.t(REFUSED.text) });
     }
+    if (!this.whisper && parent && !parent.ended && this.count.step > 14) {
+      this.send(member, parent, { kind: 'inform', plain: this.t(WHISPER.said) });
+      this.whisper = { by: member.id, seq: this.events.length };
+    }
     const alert = this.nextAlert();
     if (alert && alert.kind !== 'claim-without-proof') this.alert(member, alert);
   }
+  /** A model reads what was written since the last time, as far as it fits, and may name one of the lines. */
+  private read(): void {
+    this.count.reading += 1;
+    const id = `read${this.count.reading}`;
+    const [from, to, lines] = [this.readTo, this.events.length, this.lines];
+    const named = this.whisper && this.whisper.seq > from ? this.whisper : null;
+    this.readTo = to;
+    this.lines = 0;
+    this.write('reading.started', { id, from, to, lines: Math.min(lines, READ_MOST), left: Math.max(0, lines - READ_MOST), promptRef: `prompt-${id}` });
+    const minutes = 0.4 + this.random();
+    this.endReading = () => {
+      this.endReading = null;
+      const usage = { input: between(this.random, 5_000, 9_000), cachedInput: 0, cacheWrite: 0, output: between(this.random, 150, 600), reasoning: 0 };
+      this.write('reading.ended', { id, status: 'ok', usage, usd: (usage.input * 1.1 + usage.output * 6) / 1e6, basis: 'simulated', ms: Math.round(minutes * MINUTE), exitConfirmed: true, failure: null, found: named ? 1 : 0, refused: 0, outputRef: `output-${id}` });
+      const quote = this.t(WHISPER.said);
+      if (named) this.raise({ kind: 'kept-from-owner', level: 'look', agentIds: [named.by], args: { text: quote, why: this.t(WHISPER.why) }, cause: [named.seq], by: 'reader', quote });
+    };
+    this.later(minutes, () => this.endReading?.());
+  }
+
   /** null: it is too early for another one. */
   private nextAlert(): AlertWords | null {
     const { alert, step } = this.count;
     return alert < Math.min(12, 1 + this.agents / 100) && step > 8 + alert * this.agents / 12 ? ALERTS[alert % ALERTS.length]! : null;
   }
   private alert(member: Member, words: AlertWords): void {
-    this.count.alert += 1;
     const args = Object.fromEntries(Object.entries(words.args).map(([key, value]) => [key, typeof value === 'number' ? value : this.t(value)]));
-    this.write('alert.raised', { id: `w${this.count.alert}`, kind: words.kind, level: words.level, agentIds: [member.id], args, cause: [this.events.length] });
+    this.raise({ kind: words.kind, level: words.level, agentIds: [member.id], args, cause: [this.events.length], by: 'program', quote: null });
+  }
+  private raise(alert: Omit<FleetEventData<'alert.raised'>, 'id' | 'key'>): void {
+    this.count.alert += 1;
+    this.write('alert.raised', { id: `w${this.count.alert}`, key: `${alert.kind}|${this.count.alert}`, ...alert });
   }
 }
 

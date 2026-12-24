@@ -57,7 +57,7 @@ async function wordsOf(report: ReportRow, facts: string, blobs: Blobs, t: Say): 
 }
 
 function recordOf(state: MissionState, t: Say): string {
-  const { totals, promoted } = state;
+  const { totals, promoted, reader, reading } = state;
   const agents = Object.values(state.agents);
   const count = (status: string) => agents.filter(agent => agent.status === status).length;
   const changes = (is: string) => Object.values(state.candidates).filter(candidate => candidate.state === is).length;
@@ -73,6 +73,8 @@ function recordOf(state: MissionState, t: Say): string {
     t(`程序拒绝过的操作：${totals.refusals}`, `Refused by the program: ${totals.refusals}`),
     t(`改动：落地 ${totals.landed}，落地后撤回 ${back}，退回修改 ${totals.returned} 次，等人决定 ${held}`, `Changes: ${totals.landed} landed, ${back} taken back after that, sent back ${totals.returned} times, ${held} waiting for a person`),
   ];
+  if (reader) lines.push(t(`抽查成员之间的话：读了 ${reading.lines} 行，没有读 ${reading.left} 行，指出 ${reading.found} 处。这是一个模型的意见`,
+    `Spot check of what the agents wrote to each other: ${reading.lines} lines read, ${reading.left} not read, ${reading.found} pointed at. This is the opinion of a model`));
   if (promoted) lines.push(t(`已经放进你的分支：${promoted.commit.slice(0, 12)}`, `Taken into your branch: ${promoted.commit.slice(0, 12)}`));
   const { base = null, trunk = null, tip = null } = state.workspace ?? {};
   if (tip !== (promoted?.commit ?? base)) lines.push(t(`${trunk} 上还有没放进你的分支的内容`, `${trunk} holds something that is not in your branch yet`));

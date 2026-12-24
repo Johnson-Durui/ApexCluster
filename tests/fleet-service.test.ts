@@ -141,6 +141,19 @@ test('after a restart what ran is interrupted, and goes on only when a person sa
   assert.deepEqual(next.files, ['prepare', 'dispose false', 'receipts'], 'the checkouts of an unfinished mission stay');
 });
 
+test('a mission that was paused counts as interrupted after a crash when a reading was still open', async () => {
+  const kit = fleetKit();
+  const { id } = await start(kit);
+  const { log } = kit.engines[0]!.deps;
+  await kit.service.act(id, { run: engine => engine.control('pause') });
+  await kit.again().service.recover();
+  const standing = async () => (await kit.again().service.snapshot(id)).state.status;
+  assert.equal(await standing(), 'paused');
+  await log.commit({ type: 'reading.started', by: 'program', data: { id: 'reading-1', from: 0, to: log.lastSeq, lines: 9, left: 0, promptRef: '' } });
+  assert.equal(await standing(), 'interrupted');
+  await kit.service.shutdown();
+});
+
 test('the list knows after a crash what was open and what had been answered, before any log is read', async () => {
   const kit = fleetKit();
   const { id } = await start(kit);

@@ -124,11 +124,13 @@ describe('the lane into the trunk', { concurrency: 6 }, () => {
     assert.deepEqual([bad.state, bad.why, bad.verdict, bad.commit], ['returned', 'checks', 'failed', null], bad.detail);
     assert.match(bad.detail, /The end of the output[\s\S]*looking at bad/);
     assert.deepEqual(landed, []);
-    const good = await real.land(change({ 'a.txt': 'good\n' }), nothing);
+    const good = await real.land(change({ 'a.txt': 'good\n' }, { author: '1.2 Prices' }), nothing);
     assert.deepEqual([good.state, good.verdict], ['landed', 'passed'], good.detail);
     assert.equal(tip(), good.commit);
     assert.equal(file('a.txt'), 'good');
-    assert.match(receiptPage(desk, 'm', good.receiptId!)!.html.toString(), /project/);
+    const page = receiptPage(desk, 'm', good.receiptId!)!.html.toString();
+    assert.match(page, /project/);
+    assert.match(page, /1\.2 Prices/, 'the receipt names the author, not its id');
   });
 
   test('open questions hold a change until a person accepts it, also after a restart', async () => {

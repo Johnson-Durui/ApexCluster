@@ -19,7 +19,7 @@ ApexCluster runs on your computer, for you. It guards against web pages, against
 - **A repository does not choose programs.** When the workbench or `receipt` runs Git, the hooks, file watcher, filters, diff, signature and transport programs from the repository's own settings are not started, and a `git` inside the repository is not taken for Git. Your own global settings and Git LFS stay in force. This needs Git 2.31 or newer; an older one is refused.
 - **Private files stay closed.** `.env` files, `.git`, common key files and the sign-in folders of common tools are shown neither in the workbench, its diff view included, nor to the workbench's file tools for models, however the name is written. The list is in `src/chat/private-paths.ts`.
 - **Workspaces** need a local selection grant, and paths are confined to them.
-- **Commands of a model** use structured arguments and a configured execution backend. Docker is the default; normal commands run without network and with scoped mounts. Execution images are local immutable IDs. The runtime does not pull or substitute an image.
+- **Commands of a model** in the chats and the step-by-step process use structured arguments and a configured execution backend. Docker is the default; normal commands run without network and with scoped mounts. Execution images are local immutable IDs. The runtime does not pull or substitute an image.
 - **Models** are explicit: provider, model ID, effort, and family. There is no silent fallback.
 - **Acceptance evidence** binds exact snapshots and receipts. A model's assertion is not proof of command success.
 - **One workbench per data folder.** A second one on the same computer stops and names the address of the first.
@@ -34,6 +34,24 @@ ApexCluster runs on your computer, for you. It guards against web pages, against
 - **A bot bridge asks nobody for a login.** It refuses web pages, listens on `127.0.0.1`, and refuses any other address unless `BOT_ALLOW_REMOTE=1` is set.
 - **A data folder shared with a container or another computer** is not noticed by the check for a second workbench.
 
+## The fleet
+
+What an agent can reach depends on the program its model runs in. Rights that hold for all of them: only a worker that was given paths may change files, and it does so in a worktree of its own; every change outside its paths is turned away before it lands.
+
+| | Reads | Writes | Commands | Web |
+| --- | --- | --- | --- | --- |
+| **API key** | the project folder, without `.env`, keys, sign-in folders, `.git` and `node_modules` | only its own paths | none | none |
+| **Claude Code**, with your login | the project folder; names of secrets are closed by rules handed to the program | anywhere in its worktree | none | only if you allow it for the mission |
+| **Codex**, with your login | **everything its sandbox lets it read, also outside the project, secrets included** | its worktree | a shell in Codex's own sandbox, network off | only if you allow it for the mission |
+
+- The limits of Claude Code and Codex are options that the fleet passes to them. They were held against the help texts of versions 2.1.292 and 0.167; no real run has confirmed them yet. `npm run fleet:live` tries most of them and uses your allowance.
+- On Windows without support for Codex's newer sandbox, a weaker one is used, which keeps commands off the network only through their environment.
+- **Checks run with your rights.** The commands you chose for a mission, and install scripts, run code that agents have written, in a clean copy but not in a sandbox, and can read what you can read. This happens before you have seen the change.
+- **Agents read what others wrote.** A file in the project, a web page or another agent can try to mislead an agent. Texts of others are marked as quotations and carry no authority, and rights are checked by the program, but a model can still be fooled.
+- **The records hold everything.** Prompts, answers, reports, messages and the output of checks are kept unencrypted in `<dataRoot>/fleet/`, with whatever an agent copied out of your files. [How to throw a mission away](docs/CONFIGURATION.md#records-and-how-to-throw-a-mission-away).
+- **Alerts miss much.** They are help for reading, not a guard.
+- A receipt that is opened from the fleet page is shown as a foreign page: it can run its own script and cannot reach the workbench.
+
 ## Operator responsibilities
 
 - Keep `.env`, `data/`, `work/`, capability proofs, and product workspaces private.
@@ -42,6 +60,7 @@ ApexCluster runs on your computer, for you. It guards against web pages, against
 - Rebuild and re-pin images after dependency or base-image security updates.
 - Set `BOT_ALLOW_REMOTE=1` only behind something that asks for a login: every request to a bot is paid with your key. The container images set it, because a container has to listen on all of its own addresses; Compose publishes their ports on `127.0.0.1` only.
 - Ask for a receipt only in a repository whose code you would run yourself.
+- Give the fleet only a project whose checks you would run yourself, and no Codex where it must not read the rest of your files.
 - Treat `local-unsafe` as host command execution; do not use it for untrusted requirements or independent acceptance.
 - Review generated changes and TRACE before delivery.
 

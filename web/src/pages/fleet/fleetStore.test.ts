@@ -32,6 +32,18 @@ describe('the store', () => {
     expect(store.get().seq).toBe(events.length);
   });
 
+  it('does not touch the lead of an old view when the reader is paid', () => {
+    const at = events.findIndex(event => event.type === 'reading.ended');
+    const store = createFleetStore();
+    store.load(snapshot(at));
+    const before = store.get().mission!;
+    freeze(before);
+    store.apply([events[at]!]);
+    const lead = before.order[0]!;
+    expect(store.get().mission!.agents[lead]!.given.tokens).toBeGreaterThan(before.agents[lead]!.given.tokens);
+    expect(store.get().mission).toEqual(after(at + 1));
+  });
+
   it('names every agent whose record changed, and keeps the others as they are', () => {
     const store = createFleetStore();
     store.load(snapshot(800));
@@ -68,7 +80,7 @@ describe('the store', () => {
     const heard: FleetChange[] = [];
     store.subscribe(change => heard.push(change));
     store.apply([
-      say(1, { type: 'alert.raised', data: { id: 'x1', kind: 'jargon', level: 'act', agentIds: ['a7'], args: {}, cause: [] } }),
+      say(1, { type: 'alert.raised', data: { id: 'x1', kind: 'jargon', level: 'act', agentIds: ['a7'], args: {}, cause: [], key: 'x1', by: 'program', quote: null } }),
       say(2, { type: 'ticket.opened', data: { id: 'x2', kind: 'question', agentId: 'a8', question: '', options: [], ifNoAnswer: null, until: null, blocking: false, about: null } }),
     ]);
     expect(store.get().flagged.get('a7')).toBe('act');

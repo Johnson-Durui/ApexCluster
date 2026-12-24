@@ -140,6 +140,31 @@ describe('a small mission', () => {
     expect(page.now.selected).toBeNull();
   });
 
+  it('opens the lead by its name above the picture', () => {
+    const store = exampleStore(24);
+    page = show(FleetField, store);
+    page.click(page.find('h2 button')!);
+    expect(page.now.selected).toBe(leadOf(missionOf(store))!.id);
+  });
+
+  it('draws a line to those it talks to, but not over the line to the agent above it', () => {
+    const store = exampleStore(24);
+    const mission = missionOf(store);
+    const lead = leadOf(mission)!;
+    const [head, other] = lead.children;
+    const child = mission.agents[head!]!.children[0]!;
+    const mail = { ...mission.messages[0]!, from: child };
+    const only = (to: string) => {
+      const view = { ...store.get(), mission: { ...mission, messages: [{ ...mail, to }] } };
+      return { ...store, get: () => view };
+    };
+    page = show(FleetField, only(head!), { selected: child });
+    expect(page.all('.ff-links .is-mail')).toHaveLength(0);
+    page.close();
+    page = show(FleetField, only(other!), { selected: child });
+    expect(page.all('.ff-links .is-mail')).toHaveLength(1);
+  });
+
   it('has a word for a lead that has not handed anything down', () => {
     const store = exampleStore(1);
     page = show(FleetField, store);

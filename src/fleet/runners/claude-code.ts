@@ -3,7 +3,8 @@
  * inside `cwd`: --restricted sees to that. It cannot be held to the paths of a grant. For a writer the program does that
  * afterwards: after every step the checkpoint lists what changed, and the landing lane turns away what lies outside.
  *
- * Flags and events: https://code.claude.com/docs/en/cli-reference and /agent-sdk/typescript (December 2026).
+ * Flags and events: https://code.claude.com/docs/en/cli-reference and /agent-sdk/typescript, held against the help text of
+ * 2.1.292 (December 2026).
  */
 import { writeFileSync } from 'node:fs';
 import path from 'node:path';
@@ -22,18 +23,22 @@ import { answered, failed, UNSENT } from './common.js';
 
 const FILE_TOOLS = { none: [], read: ['Read', 'Glob', 'Grep'], write: ['Read', 'Glob', 'Grep', 'Edit', 'Write'] } as const;
 const WEB_TOOLS = ['WebSearch', 'WebFetch'];
-/** What private-paths.ts keeps from the host tools, as rules of Claude Code. A Read rule also blocks Edit and Write. */
+/** What private-paths.ts keeps from the host tools. */
 const SECRET = [
   '.env', '.env.*', '.git', '.ssh', '.aws', '.azure', '.claude', '.codex', '.docker', '.gnupg', '.kube', '.terraform.d', '.npmrc', '.pypirc', '.netrc',
   '.git-credentials', 'credentials.json', 'secrets.json', 'auth.json', 'id_rsa', 'id_dsa', 'id_ecdsa', 'id_ed25519', '*.pem', '*.key', '*.p12', '*.pfx',
   '**/.config/gcloud', '**/.config/gh',
 ];
-const SETTINGS = {
-  // A flagged request ends as a refusal. It must not go on with another model than the seat names.
-  switchModelsOnFlag: false,
-  // In a checkout for agents node_modules is a link to packages that others use too.
-  permissions: { deny: [...SECRET.map(name => `Read(${name})`), 'Edit(node_modules)'] },
-};
+/**
+ * As rules of Claude Code; one for Read also blocks Edit and Write. They go on the command line: a file with settings that
+ * a version does not accept is ignored without a word. In a checkout for agents node_modules is a link to packages that
+ * others use too.
+ */
+const CLOSED = [...SECRET.map(name => `Read(${name})`), 'Edit(node_modules)'];
+/** A flagged request ends as a refusal. It must not go on with another model than the seat names. */
+const SETTINGS = { switchModelsOnFlag: false };
+/** This one would win over --effort. */
+const HIDDEN = [...DEFAULT_CLAUDE_OPTIONS.scrubEnvKeys, 'CLAUDE_CODE_EFFORT_LEVEL'];
 
 export class ClaudeCodeRunner implements StepRunner {
   readonly kind = 'claude-code' as const;
@@ -59,12 +64,14 @@ export class ClaudeCodeRunner implements StepRunner {
     const run = await runCli(
       command, [...claudeArgs(request, files), ...(native ? ['--json-schema', schema] : [])],
       native ? request.prompt : `${request.prompt}\n\n${say(language, '只用符合这个 schema 的 JSON 回答：', 'Answer only with JSON for this schema:')}\n${schema}`,
-      request, DEFAULT_CLAUDE_OPTIONS.scrubEnvKeys, line => stream.read(line),
+      request, HIDDEN, line => stream.read(line),
     );
     const { end } = stream;
     const base: StepResult = { ...UNSENT, text: stream.text, ...this.bill(stream, seat), exitConfirmed: exitKnown(run), tools: stream.tools() };
     const early = stoppedEarly(run, base, request);
     if (early) return early;
+    const misfit = this.cli.misfit(run, language);
+    if (misfit) return misfit;
     if (run.exitCode !== 0 || end?.subtype !== 'success' || end.is_error) {
       const failure = end?.api_error_status === 429
         ? { kind: 'rate_limited' as const, message: base.text.slice(0, 300) || 'HTTP 429' }
@@ -96,7 +103,7 @@ export function claudeArgs(request: Pick<StepRequest, 'seat' | 'access' | 'web'>
     // --safe-mode keeps the login and leaves out hooks, plugins and memory; --bare would leave out the login too.
     '--safe-mode', '--restricted', '--strict-mcp-config', '--no-session-persistence',
     '--tools', tools, ...(tools ? ['--allowedTools', tools] : []),
-    '--disallowedTools', ['Bash', 'PowerShell', 'REPL', 'NotebookEdit', ...(request.web ? [] : WEB_TOOLS), 'mcp__*'].join(','),
+    '--disallowedTools', ['Bash', 'PowerShell', 'REPL', 'NotebookEdit', ...(request.web ? [] : WEB_TOOLS), 'mcp__*', ...(request.access === 'none' ? [] : CLOSED)].join(','),
     '--permission-mode', 'dontAsk', '--permission-prompts', 'none', '--settings', files.settings,
     // The prompt of Claude Code explains its file tools. A step without files does not need it.
     request.access === 'none' ? '--system-prompt-file' : '--append-system-prompt-file', files.system,

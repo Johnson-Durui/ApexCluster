@@ -3,6 +3,8 @@
 .fleet-view,.fleet-home{display:flex;flex-direction:column;flex:1;min-width:0;min-height:0;background:var(--pane)}
 .fleet-view{--fleet-words:clamp(344px,27vw,460px)}
 .fleet-home{overflow:auto}
+/* a word and its glyph stand on the line of the text around them */
+:is(.fleet-view,.fleet-home) .st{align-items:baseline}
 .fleet-problem{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:12px var(--gutter)}
 
 /* ---------- band ---------- */
@@ -22,7 +24,7 @@
 .fleet-cell.is-you{background:var(--gate-bg)}
 .fleet-cell.is-you :is(.fleet-num,strong){color:var(--gate-ink)}
 .fleet-cell.is-quiet .fleet-num{color:var(--faint)}
-.fleet-cell.is-bad :is(.fleet-num,strong){color:var(--err)}
+.fleet-cell.is-bad .fleet-num{color:var(--err)}
 .fleet-band-open{display:grid;grid-template-columns:minmax(0,1fr);place-content:stretch;place-items:stretch;min-width:0;text-align:left}
 .fleet-band-open:hover .fleet-cell{background:var(--hover)}
 .fleet-band-open:hover .fleet-cell.is-you{background:color-mix(in srgb,var(--gate-bg) 86%,var(--gate))}
@@ -64,14 +66,17 @@
 .fleet-tabs [data-tone=bad]{color:var(--err);font-weight:600}
 
 /* ---------- one decision ---------- */
-.fleet-tickets{display:grid;gap:12px}
+.fleet-tickets{display:grid;grid-template-columns:minmax(0,1fr);gap:12px}
 /* flat, like everything on this page */
 .gate-wrap.fleet-ticket{filter:none}
 .fleet-ticket .decision-in{gap:10px;background:var(--surface)}
 .fleet-ticket header{display:flex;align-items:baseline;justify-content:space-between;gap:10px;color:var(--gate-ink);font-size:var(--fs-dense)}
+.fleet-ticket header .st{min-width:0}
+/* a name is cut, a sentence takes a second line */
+.fleet-ticket header .st:not(:has(.fleet-name)){white-space:normal}
 .fleet-ticket header time{flex:none;color:var(--muted);font-variant-numeric:tabular-nums}
 .fleet-ticket-question{margin:0;font-size:var(--fs-section);line-height:1.6;overflow-wrap:anywhere;white-space:pre-line}
-.fleet-options{display:flex;flex-wrap:wrap;gap:8px}
+.fleet-options{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
 .fleet-options .btn{height:auto;min-height:32px;text-align:left;white-space:normal}
 .fleet-silence{color:var(--muted);font-size:var(--fs-dense);line-height:1.5}
 .fleet-say{display:flex;align-items:flex-end;gap:8px}
@@ -90,16 +95,22 @@
 .fleet-section>h3 em{padding:0 6px;border:1px solid var(--err-line);border-radius:var(--r1);color:var(--err);font-size:var(--fs-meta);font-style:normal}
 .fleet-calm{margin:4px 0;color:var(--muted);font-size:var(--fs-ui)}
 .fleet-more{margin:6px 0 0;color:var(--muted);font-size:var(--fs-dense)}
-.fleet-lines{display:grid;margin:0;padding:0;list-style:none}
-.fleet-lines>li{display:grid;gap:3px;padding:10px 0;border-top:1px solid var(--line)}
+/* minmax: a name that does not break must not push the column beyond the panel */
+.fleet-lines{display:grid;grid-template-columns:minmax(0,1fr);margin:0;padding:0;list-style:none}
+.fleet-lines>li{display:grid;grid-template-columns:minmax(0,1fr);gap:3px;padding:10px 0;border-top:1px solid var(--line)}
 .fleet-lines>li:first-child{padding-top:4px;border-top:0}
 .fleet-lines p{margin:0;font-size:var(--fs-ui);line-height:1.6;overflow-wrap:anywhere}
 .fleet-lines p>.st{margin-right:6px}
 .fleet-lines small{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 10px;min-width:0;color:var(--muted);font-size:var(--fs-dense);line-height:1.5}
 .fleet-lines small time{margin-left:auto;font-variant-numeric:tabular-nums}
+/* the time and what can be done stay together and at the end, also when they need a line of their own */
+.fleet-acts{display:flex;gap:10px;margin-left:auto;white-space:nowrap}
 .fleet-lines [data-owner]{box-shadow:inset 2px 0 0 var(--gate);padding-left:10px}
-.fleet-lines.is-invented p{color:var(--muted)}
-.fleet-name{max-width:100%;overflow:hidden;color:var(--ink-2);font-size:inherit;font-weight:600;text-align:left;text-overflow:ellipsis;white-space:nowrap}
+.fleet-lines blockquote{margin:2px 0;padding-left:12px;border-left:2px solid var(--line-2);font-size:var(--fs-body);line-height:1.65;overflow-wrap:anywhere}
+.fleet-lines .fleet-opinion{color:var(--muted);font-size:var(--fs-dense)}
+.fleet-sees{margin-top:18px;padding-top:12px;border-top:1px solid var(--line)}
+/* a block, because a flex box would cut a long name on both sides and without the dots */
+.fleet-name{display:inline-block;min-width:0;max-width:100%;overflow:hidden;color:var(--ink-2);font-size:inherit;font-weight:600;text-align:left;text-overflow:ellipsis;vertical-align:bottom;white-space:nowrap}
 button.fleet-name:hover,.fleet-act:hover{color:var(--ink);text-decoration:underline;text-underline-offset:2px}
 .fleet-act{justify-self:start;color:var(--ink-2);font-size:var(--fs-dense);text-decoration:underline;text-decoration-color:var(--line-3);text-underline-offset:3px}
 .fleet-fold{margin-top:16px}
@@ -117,7 +128,7 @@ button.fleet-name:hover,.fleet-act:hover{color:var(--ink);text-decoration:underl
 /* ---------- one agent ---------- */
 /* waiting for each other is not waiting for the person, so it is not amber here */
 :is(.fleet-insp-state,.fleet-people) .st.child{color:var(--muted)}
-.fleet-insp-head{display:grid;flex:none;gap:4px;padding:8px 18px 14px;border-bottom:1px solid var(--line)}
+.fleet-insp-head{display:grid;grid-template-columns:minmax(0,1fr);flex:none;gap:4px;padding:8px 18px 14px;border-bottom:1px solid var(--line)}
 .fleet-insp-nav{display:flex;align-items:center;justify-content:space-between;margin-left:-10px}
 .fleet-chain{display:flex;flex-wrap:wrap;gap:0 6px;color:var(--muted);font-size:var(--fs-dense)}
 .fleet-chain>*{font-weight:400;color:var(--muted)}
@@ -150,7 +161,7 @@ button.fleet-name:hover,.fleet-act:hover{color:var(--ink);text-decoration:underl
 .fleet-gate{width:100%;border-collapse:collapse;font-size:var(--fs-dense);line-height:1.55}
 .fleet-gate caption{padding-bottom:4px;color:var(--err);font-weight:600;text-align:left}
 .fleet-gate :is(th,td){width:50%;padding:7px 10px 7px 0;border-top:1px solid var(--line);text-align:left;vertical-align:top;overflow-wrap:anywhere}
-.fleet-gate th{color:var(--muted);font-weight:400}
+.fleet-gate th{background:none;color:var(--muted);font-weight:400}
 .fleet-gate :is(th,td)+:is(th,td){padding-left:10px;border-left:1px solid var(--line)}
 .fleet-people{display:grid;gap:4px;margin:0;padding:0;font-size:var(--fs-ui);list-style:none}
 .fleet-people li{display:flex;align-items:baseline;gap:8px;min-width:0}
@@ -172,16 +183,16 @@ button.fleet-name:hover,.fleet-act:hover{color:var(--ink);text-decoration:underl
 /* ---------- all missions ---------- */
 .fleet-missions{margin:0;padding:0;list-style:none}
 .fleet-missions li{border-bottom:1px solid var(--line)}
-.fleet-mission{display:grid;grid-template-columns:minmax(0,1fr) 110px 210px 110px 110px;align-items:center;gap:24px;min-height:76px;padding:12px var(--gutter);color:var(--ink);text-decoration:none}
-a.fleet-mission:hover{background:var(--hover)}
-a.fleet-mission:focus-visible{outline-offset:-3px}
-.fleet-mission.is-broken{display:block}
+/* what is over stands in the same columns, only smaller */
+:is(.fleet-mission,.fleet-past){display:grid;grid-template-columns:minmax(0,1fr) 110px 210px 110px 84px;align-items:center;gap:24px;padding-inline:var(--gutter);color:var(--ink);text-decoration:none}
+:is(.fleet-mission,.fleet-past):hover{background:var(--hover)}
+:is(.fleet-mission,.fleet-past):focus-visible{outline-offset:-3px}
+:is(.fleet-mission,.fleet-past) time{text-align:right}
+.fleet-mission{min-height:76px;padding-block:12px}
 .fleet-mission-title{display:grid;gap:3px;min-width:0}
 .fleet-mission-title>b{overflow:hidden;font-size:var(--fs-gate);font-weight:600;line-height:1.4;text-overflow:ellipsis;white-space:nowrap}
 .fleet-mission-title small{display:flex;align-items:center;gap:10px}
 .fleet-mission small,.fleet-mission time{color:var(--muted);font-size:var(--fs-dense)}
-.fleet-mission .bad-text{color:var(--err)}
-.fleet-mission time{text-align:right}
 .fleet-mission-you{font-size:var(--fs-ui);font-weight:600}
 .fleet-mission-agents{display:grid;grid-template-columns:auto 1fr;align-items:baseline;gap:5px}
 .fleet-mission :is(.fleet-mission-agents,.fleet-mission-cost) .numeral{font-size:22px;font-weight:400;line-height:1.2}
@@ -189,12 +200,22 @@ a.fleet-mission:focus-visible{outline-offset:-3px}
 .fleet-mission-bar i{display:block;height:100%;background:var(--ok)}
 .fleet-mission-bar~small{grid-column:1/-1}
 .fleet-mission-cost{display:grid}
+.fleet-pasts h2{display:flex;align-items:baseline;gap:8px;margin:0;padding:26px var(--gutter) 8px;border-bottom:1px solid var(--line);color:var(--muted);font-size:var(--fs-dense);font-weight:600}
+.fleet-pasts h2 small{font-size:var(--fs-dense);font-weight:400}
+.fleet-past{min-height:42px;padding-block:6px;color:var(--muted);font-size:var(--fs-dense);font-variant-numeric:tabular-nums}
+.fleet-past-title{display:flex;align-items:center;gap:10px;min-width:0}
+.fleet-past b{overflow:hidden;color:var(--ink);font-size:var(--fs-body);font-weight:500;text-overflow:ellipsis;white-space:nowrap}
+.fleet-past>*{white-space:nowrap}
+.fleet-past.is-broken{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+.fleet-past.is-broken small{white-space:normal}
+.fleet-past .bad-text{color:var(--err)}
 .fleet-empty{display:grid;flex:1;place-items:center;padding:24px}
 .fleet-empty .empty-state{max-width:560px}
 .fleet-empty .empty-state h3{font-size:var(--fs-welcome);font-weight:600;line-height:var(--lh-tight)}
 .fleet-empty .empty-state p{margin:4px 0 14px;font-size:var(--fs-section);line-height:1.7}
 @media (min-width:1600px){
-  .fleet-mission{grid-template-columns:minmax(0,1fr) 120px 280px 130px 120px;gap:36px;min-height:96px}
+  :is(.fleet-mission,.fleet-past){grid-template-columns:minmax(0,1fr) 120px 280px 130px 90px;gap:36px}
+  .fleet-mission{min-height:96px}
   .fleet-mission-title>b{font-size:var(--fs-h1)}
   .fleet-mission :is(.fleet-mission-agents,.fleet-mission-cost) .numeral{font-size:26px}
   .fleet-empty .empty-state{max-width:680px}
@@ -218,7 +239,7 @@ a.fleet-mission:focus-visible{outline-offset:-3px}
 .fleet-new fieldset{display:grid;gap:8px;min-width:0;margin:0;padding:0;border:0}
 .fleet-new legend{margin-bottom:8px;padding:0;color:var(--muted);font-size:var(--fs-dense);font-weight:600}
 .fleet-new select{width:100%;min-width:0}
-.fleet-sizes{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));min-height:92px;border:1px solid var(--line-2);border-radius:var(--r2);overflow:hidden}
+.fleet-sizes{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));min-height:92px;border:1px solid var(--line-2);border-radius:var(--r2);overflow:hidden}
 .fleet-sizes button{display:grid;align-content:center;justify-content:start;justify-items:start;gap:1px;padding:10px 14px;text-align:left}
 .fleet-sizes button+button{border-left:1px solid var(--line-2)}
 .fleet-sizes button:hover{background:var(--hover)}
@@ -232,6 +253,9 @@ a.fleet-mission:focus-visible{outline-offset:-3px}
 .fleet-limits small{color:var(--muted);font-size:var(--fs-meta)}
 .fleet-limits input{min-width:0;font-variant-numeric:tabular-nums}
 .fleet-limits .bad-text{color:var(--err)}
+.fleet-switches .check-label{align-items:start}
+.fleet-switches input{flex:none;margin-top:4px}
+.fleet-switches small{display:block;color:var(--muted);font-size:var(--fs-dense);line-height:1.5}
 .fleet-note{color:var(--muted);font-size:var(--fs-dense);line-height:1.5}
 .fleet-checks{display:grid;gap:4px}
 .fleet-checks>small{color:var(--muted);font-size:var(--fs-dense)}
@@ -270,6 +294,8 @@ a.fleet-mission:focus-visible{outline-offset:-3px}
   .fleet-words{border-right:0}
   .fleet-mission{grid-template-columns:minmax(0,1fr) auto auto;gap:4px 20px}
   .fleet-mission :is(.fleet-mission-cost,time){display:none}
+  .fleet-past{grid-template-columns:minmax(0,1fr) 80px 120px 72px;gap:20px}
+  .fleet-past-cost{display:none}
 }
 @media (max-width:759px){
   .fleet-new-grid{grid-template-columns:minmax(0,1fr);height:auto}
@@ -279,7 +305,7 @@ a.fleet-mission:focus-visible{outline-offset:-3px}
   .fleet-confirm{padding:20px}
   .fleet-confirm-numbers{display:block;padding:8px 0}
   .fleet-confirm-numbers>div,.fleet-confirm-numbers>div+div{display:flex;align-items:baseline;gap:10px;padding:5px 0;border:0}
-  .fleet-confirm-numbers dd{min-width:92px;font-size:30px}
+  .fleet-confirm-numbers dd{min-width:122px;font-size:30px}
   .fleet-confirm-seats li{grid-template-columns:64px minmax(0,1fr)}
   .fleet-confirm-seats small{grid-column:2}
 }
@@ -288,11 +314,19 @@ a.fleet-mission:focus-visible{outline-offset:-3px}
   .fleet-cell{column-gap:10px}
   .fleet-cell-words:first-child strong{font-size:var(--fs-gate)}
   .fleet-cell-words small{font-size:var(--fs-meta)}
-  .fleet-mission{grid-template-columns:minmax(0,1fr) auto;min-height:0;padding:14px 16px}
-  .fleet-mission-title{grid-column:1/-1}
+  .fleet-mission{gap:3px 12px;min-height:0;padding:14px 16px;grid-template-columns:minmax(0,1fr) auto}
+  .fleet-mission-title{display:contents}
+  .fleet-mission :is(.fleet-mission-title>b,.fleet-mission-agents){grid-column:1/-1}
+  .fleet-mission-agents{margin-top:6px}
+  .fleet-pasts h2{padding:22px 16px 8px}
+  .fleet-past{grid-template-columns:auto minmax(0,1fr) auto;gap:2px 12px;padding:10px 16px}
+  .fleet-past-title{grid-column:1/-1}
   .fleet-limits{grid-template-columns:minmax(0,1fr)}
+  .fleet-sizes button{padding:10px}
+  .fleet-sizes .numeral{font-size:21px}
   .fleet-seats li{grid-template-columns:64px minmax(0,1fr);gap:6px 8px}
   .fleet-seats :is(.fleet-effort,span){grid-column:2}
   .fleet-seats small{grid-column:2}
   .fleet-lines small time{margin-left:0}
+  .fleet-acts{margin-left:0}
 }

@@ -2,8 +2,8 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import fs, { appendFileSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
-import { open, type FileHandle } from 'node:fs/promises';
+import { appendFileSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import files, { open, type FileHandle } from 'node:fs/promises';
 import { syncBuiltinESMExports } from 'node:module';
 import path from 'node:path';
 import test, { type TestContext } from 'node:test';
@@ -297,17 +297,19 @@ test('a full disk stops this mission and no other, and nothing that was refused 
 test('a snapshot that cannot be written does not stop the mission', async t => {
   const dir = folder();
   const log = openMissionLog(dir, 'm-1');
-  const real = fs.openSync;
-  const refused = t.mock.method(fs, 'openSync', (...args: Parameters<typeof fs.openSync>) => {
-    if (String(args[0]).includes('snapshot-')) throw Object.assign(new Error('ENOSPC: no space left on device'), { code: 'ENOSPC' });
-    return real(...args);
+  const real = files.open;
+  let refused = 0;
+  t.mock.method(files, 'open', async (...args: Parameters<typeof files.open>) => {
+    if (!String(args[0]).includes('snapshot-')) return real(...args);
+    refused += 1;
+    throw Object.assign(new Error('ENOSPC: no space left on device'), { code: 'ENOSPC' });
   });
   syncBuiltinESMExports();
   try {
     await log.commit(created(), ...marks(2_100));
     await log.commit(mark(1));
     await log.close();
-    assert.equal(refused.mock.calls.filter(call => call.error).length, 2, 'tried once when it was due and once at the end');
+    assert.equal(refused, 2, 'tried once when it was due and once at the end');
   } finally {
     t.mock.restoreAll();
     syncBuiltinESMExports();

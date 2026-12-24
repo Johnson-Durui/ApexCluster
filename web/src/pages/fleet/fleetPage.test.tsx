@@ -3,12 +3,13 @@
 import { act, type ReactElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { applyEvent, emptyMission, summarize } from '../../../../src/fleet/state';
+import { applyEvent, emptyMission, pauseKey, summarize } from '../../../../src/fleet/state';
 import { HARD_LIMITS, type AgentRow, type FleetEvent, type Limits, type MissionState, type TicketRow } from '../../../../src/fleet/types';
 import { Toasts } from '../../components/Toast';
-import type { FleetSetup } from '../../lib/fleet-api';
+import { FLEET_UPDATED, type FleetSetup } from '../../lib/fleet-api';
 import { agentDetail, makeMission } from './fixture';
 import FleetPage from './FleetPage';
+import { FleetBand } from './FleetBand';
 import { FleetInspector } from './FleetInspector';
 import { FleetWire, type WireTab } from './FleetWire';
 import { MissionControls } from './MissionControls';
@@ -91,6 +92,25 @@ describe('the list', () => {
     expect(host.querySelector('.is-broken')!.textContent).toContain('记录读不出来');
   });
 
+  it('gives a line to what is over, and more room to what is not, and adds up only where there is something to add', async () => {
+    const line = { ...summarize(example().mission), tickets: 0, simulated: false };
+    const finished = { ...line, status: 'finished' as const, agents: 1_200, done: 1_200, usd: 3.02 };
+    answers['GET /api/fleet'] = { missions: [{ ...finished, id: 'a', title: '做完的' }, { ...finished, id: 'b', title: '还要你点头的', tickets: 1 }, { ...line, id: 'c', title: '中断的', status: 'interrupted' }] };
+    await show(<FleetPage route="/fleet" />);
+    expect([...host.querySelectorAll('.fleet-mission')].map(item => item.querySelector('b')!.textContent)).toEqual(['还要你点头的', '中断的']);
+    const [past, ...others] = [...host.querySelectorAll('.fleet-past')];
+    expect(others).toEqual([]);
+    expect(past!.textContent).toMatch(/^做完的✓做完了1,200 \/ 1,200 个成员\$3\.02/);
+    expect(host.querySelector('.fleet-pasts h2')!.textContent).toBe('结束了的1');
+    expect(host.querySelector('.fleet-band')!.textContent).toContain('一共 3 个');
+    answers['GET /api/fleet'] = { missions: [{ ...line, id: 'c', title: '中断的' }] };
+    await act(async () => { window.dispatchEvent(new Event(FLEET_UPDATED)); });
+    await settle();
+    expect(host.querySelectorAll('.fleet-mission')).toHaveLength(1);
+    expect(host.querySelector('.fleet-band')).toBeNull();
+    expect(host.querySelector('.fleet-pasts')).toBeNull();
+  });
+
   it('shows the reason of the server when the fleet is off', async () => {
     answers['GET /api/fleet'] = [503, '集群打不开：磁盘已满。'];
     await show(<FleetPage route="/fleet" />);
@@ -165,7 +185,19 @@ describe('one mission', () => {
     expect(posted()).toContainEqual({ call: 'POST /api/fleet/missions/m1/tickets/t1', body: { answer: '只给主管' } });
   });
 
-  it('shows who set a rule, and that an invented one binds nobody', async () => {
+  it('offers one field for an own answer, and the others when they are wanted', async () => {
+    const { mission } = example();
+    const tickets = { t1: ticket(), t2: ticket({ id: 't2', question: '多少天？' }), t3: ticket({ id: 't3', question: '叫什么？', options: [] }) };
+    await show(<Wire mission={{ ...mission, tickets }} />);
+    const fields = () => [...host.querySelectorAll('.fleet-ticket')].map(card => !!card.querySelector('textarea'));
+    // Without anything to press there is no answer but one's own.
+    expect(fields()).toEqual([true, false, true]);
+    await press('自己写');
+    expect(fields()).toEqual([true, true, true]);
+    expect(document.activeElement).toBe(host.querySelectorAll('.fleet-ticket')[1]!.querySelector('textarea'));
+  });
+
+  it('shows who set a rule, and that one of a manager is followed although the owner never said it', async () => {
     const { mission } = example();
     const rule = { scope: null, expiresAt: null, status: 'active' as const, at: AT };
     const rules: MissionState['rules'] = {
@@ -177,22 +209,40 @@ describe('one mission', () => {
     answers['POST /api/fleet/missions/m1/rules/r2/revoke'] = {};
     answers['POST /api/fleet/missions/m1/rules'] = {};
     await show(<Wire mission={{ ...mission, rules }} tab="rules" />);
-    const [yours, invented] = [...host.querySelectorAll('.fleet-section')];
+    const [yours, managers] = [...host.querySelectorAll('.fleet-section')];
     expect(yours!.textContent).toContain('你定的');
     expect(yours!.textContent).toContain('别动数据库');
-    expect(invented!.textContent).toContain('没有效力');
-    expect(invented!.textContent).toContain('怕来不及');
+    expect(managers!.textContent).toContain('不是你说的，下面的成员会照做');
+    expect(managers!.textContent).toContain('怕来不及');
     expect(host.textContent).not.toContain('旧的');
     await act(async () => yours!.querySelector<HTMLButtonElement>('.fleet-act')!.click());
     await settle();
-    await press('我同意，算数');
+    await press('改成我定的');
     expect(posted().map(item => item.call)).toEqual(['POST /api/fleet/missions/m1/rules/r1/revoke', 'POST /api/fleet/missions/m1/rules', 'POST /api/fleet/missions/m1/rules/r2/revoke']);
     expect(posted()[1]!.body).toEqual({ text: '周五以后不许改接口', scope: null });
   });
 
+  it('says how long the one question waits, and how long the oldest of several', async () => {
+    const { mission } = example();
+    const band = async (tickets: MissionState['tickets']) => {
+      await show(<FleetBand mission={{ ...mission, tickets }} now={NOW} onOpen={() => {}} />);
+      return host.querySelector('.fleet-cell small')!.textContent;
+    };
+    expect(await band({})).toBe('没有事等你');
+    expect(await band({ t1: ticket() })).toBe('等了 1 分钟');
+    expect(await band({ t1: ticket({ at: new Date(NOW).toISOString() }) })).toBe('等了不到 1 分钟');
+    expect(await band({ t1: ticket(), t2: ticket({ id: 't2', at: new Date(NOW).toISOString() }) })).toBe('最久的等了 1 分钟');
+  });
+
+  it('keeps the words of the person beside what comes of them', async () => {
+    const { mission } = example();
+    await show(<Wire mission={mission} />);
+    expect(host.querySelector('.fleet-clamp')!.textContent).toBe(mission.request.text);
+  });
+
   it('closes an alert, and keeps small things folded', async () => {
     const { mission } = example();
-    const alert = { at: AT, agentIds: [mission.order[2]!], cause: [1], again: 2, closed: false };
+    const alert = { at: AT, agentIds: [mission.order[2]!], cause: [1], again: 2, closed: false, key: 'k', by: 'program' as const, quote: null };
     answers['POST /api/fleet/missions/m1/alerts/w1/close'] = {};
     await show(<Wire tab="alerts" mission={{ ...mission, alerts: { w1: { ...alert, id: 'w1', kind: 'no-progress', level: 'look', args: { count: 4 } }, w2: { ...alert, id: 'w2', kind: 'jargon', level: 'note', args: { term: '空洞单' } } } }} />);
     expect(host.querySelector('.fleet-lines')!.textContent).toContain('做了 4 步，没有留下新东西');
@@ -202,6 +252,46 @@ describe('one mission', () => {
     expect(posted().map(item => item.call)).toEqual(['POST /api/fleet/missions/m1/alerts/w1/close']);
   });
 
+  it('shows what a reading model found as a quote and as an opinion, and how much it has read', async () => {
+    const { mission } = example();
+    const quote = '等我们改好了再往上说吧。';
+    const alert = { id: 'w1', key: 'k', at: AT, kind: 'kept-from-owner' as const, level: 'look' as const, agentIds: [mission.order[2]!], cause: [1], again: 0, closed: false, by: 'reader' as const, quote, args: { text: quote, why: '你还不知道这件事' } };
+    const reading = { ...mission.reading, times: 4, lines: 1_240, left: 38, failed: 1 };
+    await show(<Wire tab="alerts" mission={{ ...mission, alerts: { w1: alert }, reading }} />);
+    expect(host.querySelector('.fleet-lines blockquote')!.textContent).toBe(quote);
+    // Once, as a quote, not a second time inside the sentence of the program.
+    expect(host.querySelector('.fleet-lines')!.textContent!.split(quote)).toHaveLength(2);
+    expect(host.querySelector('.fleet-opinion')!.textContent).toBe('一个模型读到的，可能看错。它说：你还不知道这件事');
+    expect(host.querySelector('.fleet-sees')!.textContent).toContain('读了 1,240 句，漏过 38 句，1 次没读成');
+    // The first one is under way: no numbers yet, and no zeros in their place.
+    await show(<Wire tab="alerts" mission={{ ...mission, reading: { ...reading, times: 1, lines: 0, left: 0, failed: 0, open: { id: 'r1', to: 9, lines: 9, left: 0 } } }} />);
+    expect(host.querySelector('.fleet-sees')!.textContent).toContain('有个模型正在抽查成员之间的话。');
+    await show(<Wire tab="alerts" mission={{ ...mission, alerts: { w1: { ...alert, by: 'program', quote: null } }, reader: null }} />);
+    expect(host.querySelector('.fleet-lines')!.textContent).toContain(`：「${quote}」`);
+    expect(host.querySelector('.fleet-opinion')).toBeNull();
+    expect(host.querySelector('.fleet-sees')!.textContent).not.toContain('抽查');
+  });
+
+  it('offers a change that was taken back, too, once something is in the branch of the person', async () => {
+    const { mission } = example(1);
+    const workspace = { ...mission.workspace!, branch: 'main', trunk: 'flt/x/trunk', base: 'c0', tip: 'c2' };
+    const branch = async (patch: Partial<MissionState>, landed: number) => {
+      await show(<Wire tab="landed" mission={{ ...mission, workspace, totals: { ...mission.totals, landed }, ...patch }} />);
+      return [host.querySelector('.fleet-branch small')!.textContent, !!button('合进 main')];
+    };
+    const promoted = { at: AT, commit: 'c1' };
+    expect(await branch({ promoted: null }, 2)).toEqual(['main 还没有动过', true]);
+    expect(await branch({ promoted }, 0)).toEqual(['撤回的改动还留在 main 里', true]);
+    // The band must not say the opposite.
+    await show(<FleetBand mission={{ ...mission, workspace, promoted }} now={NOW} onOpen={() => {}} />);
+    expect(host.textContent).not.toContain('已经进你的分支');
+    await show(<FleetBand mission={{ ...mission, workspace, promoted: { ...promoted, commit: 'c2' } }} now={NOW} onOpen={() => {}} />);
+    expect(host.textContent).toContain('已经进你的分支');
+    expect(await branch({ promoted: { ...promoted, commit: 'c2' } }, 2)).toEqual(['已经合进 main', false]);
+    // Landed and taken back before anything was brought in: the server has nothing to give either.
+    expect(await branch({ promoted: null }, 0)).toEqual(['还没有能合的改动', false]);
+  });
+
   it('brings changes into the branch of the person only after a second click, and can take one back at any time', async () => {
     const { mission } = example(1);
     answers['POST /api/fleet/missions/m1/promote'] = {};
@@ -209,7 +299,7 @@ describe('one mission', () => {
     answers[`POST /api/fleet/missions/m1/candidates/${landed.id}/take-back`] = {};
     const workspace = { ...mission.workspace!, branch: 'main', trunk: 'flt/x/trunk', tip: 'c2' };
     await show(<Wire tab="landed" mission={{ ...mission, workspace, candidates: { [landed.id]: landed }, promoted: { at: AT, commit: 'c1' } }} />);
-    expect(host.querySelector('.fleet-branch')!.textContent).toContain('还有新的改动没有合进 main');
+    expect(host.querySelector('.fleet-branch')!.textContent).toContain('上次合进 main 以后又有变化');
     await press('合进 main');
     expect(posted()).toEqual([]);
     await press('合进去');
@@ -265,6 +355,19 @@ describe('one agent', () => {
     expect(posted()).toEqual([{ call: 'POST /api/fleet/missions/m1/control', body: { action: 'stop', agentId: manager.id } }]);
   });
 
+  it('says that its model is paused, and can try again at once', async () => {
+    const { mission, events } = example();
+    const row = mission.order.map(id => mission.agents[id]!).find(item => item.role === 'worker' && item.status === 'ready')!;
+    const pause = { runner: row.seat.runner, family: row.seat.family, model: null, until: new Date(NOW + 14 * 60_000).toISOString(), reason: 'rate_limited' };
+    answers['POST /api/fleet/missions/m1/runners/resume'] = {};
+    await inspect({ ...mission, pauses: { [pauseKey(pause)]: pause } }, events, row.id);
+    expect(host.querySelector('.fleet-insp-head')!.textContent).toContain('GPT 用不了，14 分钟后自己再试');
+    await press('现在就试');
+    expect(posted()).toEqual([{ call: 'POST /api/fleet/missions/m1/runners/resume', body: { key: pauseKey(pause) } }]);
+    await inspect({ ...mission, pauses: { x: { ...pause, family: 'google' } } }, events, row.id);
+    expect(host.querySelector('.fleet-insp-head')!.textContent).not.toContain('用不了');
+  });
+
   it('shows text of an agent as text', async () => {
     const { mission, events } = example(1);
     const row = reporting(mission);
@@ -287,6 +390,38 @@ describe('a new mission', () => {
     await press('开始第一个任务');
   };
 
+  const choose = async (label: string, value: string) => {
+    const field = document.querySelector<HTMLSelectElement>(`select[aria-label="${label}"]`)!;
+    await act(async () => {
+      field.value = value;
+      field.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    await settle();
+  };
+  const readerSwitch = () => [...document.querySelectorAll('.fleet-switches label')].find(label => label.textContent!.includes('抽查成员之间的话'))!.querySelector('input')!;
+
+  it('offers four sizes and starts with what the server gives', async () => {
+    answers['GET /api/fleet/setup'] = setup();
+    await open();
+    const sizes = () => [...document.querySelectorAll('.fleet-sizes button')].map(item => [item.textContent, item.getAttribute('aria-pressed')]);
+    expect(sizes()).toEqual([['小122 层', 'false'], ['中603 层', 'false'], ['大2004 层', 'true'], ['特大1,0005 层', 'false']]);
+    await press('特大1,0005 层');
+    expect(document.querySelector('.fleet-new-sum')!.textContent).toContain('最多 1,000 个成员');
+    expect(sizes()[3]![1]).toBe('true');
+  });
+
+  it('lets a model read along unless the person says no or there is none', async () => {
+    answers['GET /api/fleet/setup'] = setup();
+    answers['POST /api/fleet/missions'] = { state: example().mission, seq: 1 };
+    await open();
+    expect(readerSwitch().checked).toBe(true);
+    await act(async () => readerSwitch().click());
+    await write(document.querySelector<HTMLTextAreaElement>('.fleet-new-words textarea')!, '一件大事');
+    await press('下一步');
+    await press('开始，这会用到你的额度');
+    expect(posted()[0]!.body).toMatchObject({ reader: false });
+  });
+
   it('starts nothing that costs money before the second look', async () => {
     answers['GET /api/fleet/setup'] = setup();
     answers['POST /api/fleet/missions'] = { state: example().mission, seq: 1 };
@@ -297,11 +432,11 @@ describe('a new mission', () => {
     expect(posted()).toEqual([]);
     const look = document.querySelector('.fleet-confirm')!.textContent!;
     expect(look).toContain('给预约工具加上手机页面');
-    expect(look).toContain('≈ $5.40');
+    expect(look).toContain('≈ $180.00');
     expect(look).toContain('API 密钥，按量付费');
     await press('开始，这会用到你的额度');
     expect(posted()).toHaveLength(1);
-    expect(posted()[0]!.body).toMatchObject({ request: '给预约工具加上手机页面', workspaceId: null, review: 'none', confirmCost: true, limits: { agents: 12, depth: 1, running: 4 } });
+    expect(posted()[0]!.body).toMatchObject({ request: '给预约工具加上手机页面', workspaceId: null, review: 'none', reader: true, confirmCost: true, limits });
     expect(window.location.hash).toBe('#/fleet?mission=m1');
   });
 
@@ -330,8 +465,12 @@ describe('a new mission', () => {
     const profile = { lead: seat, manager: seat, worker: { ...seat, runner: 'codex' as const, model: 'gpt', family: 'openai' }, checker: seat };
     answers['GET /api/fleet/setup'] = setup({ runners: [...setup().runners, codex], profile });
     await open();
-    const seats = [...document.querySelectorAll('.fleet-seats small')].map(item => item.textContent);
-    expect(seats).toEqual(['API 密钥，按量付费', 'API 密钥，按量付费', '订阅，用你的额度，能读到文件夹以外的文件', 'API 密钥，按量付费']);
+    const seats = () => [...document.querySelectorAll('.fleet-seats small')].map(item => item.textContent);
+    expect(seats()).toEqual(['API 密钥，按量付费', 'API 密钥，按量付费', '订阅，用你的额度，能读到文件夹以外的文件', 'API 密钥，按量付费']);
+    // Paid the same way for all, it stands there once.
+    await choose('成员用的模型', 'api|big');
+    expect(seats()).toEqual([]);
+    expect(document.querySelector('.fleet-seats + .fleet-note')!.textContent).toBe('API 密钥，按量付费');
   });
 
   it('says when no model can be used, and that one vendor alone cannot check itself', async () => {
@@ -340,12 +479,8 @@ describe('a new mission', () => {
     answers['GET /api/fleet/setup?workspace=w1'] = setup({ git: true, checks: ['npm test'] });
     await open();
     expect(document.querySelector('.fleet-new')!.textContent).toContain('还没有能用的模型');
-    const folder = document.querySelector<HTMLSelectElement>('select[aria-label="在哪个文件夹"]')!;
-    await act(async () => {
-      folder.value = 'w1';
-      folder.dispatchEvent(new Event('change', { bubbles: true }));
-    });
-    await settle();
+    expect([readerSwitch().checked, readerSwitch().disabled]).toEqual([false, true]);
+    await choose('在哪个文件夹', 'w1');
     expect(document.querySelector('.fleet-checks')!.textContent).toContain('npm test');
     expect(document.querySelector('.fleet-new')!.textContent).toContain('只接了一家的模型，没法互相检查');
   });

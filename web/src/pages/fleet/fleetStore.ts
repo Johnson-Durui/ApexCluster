@@ -87,7 +87,8 @@ const copyRows = <T extends object>(rows: Record<string, T>): Record<string, T> 
 
 /** The agents whose record an event may change. The reducer also settles budgets with everybody above them. */
 function concerned(mission: MissionState, event: FleetEvent): (string | null | undefined)[] {
-  if (event.type === 'mission.limits') return [mission.order[0]];
+  // What the reader cost comes out of what the lead still has.
+  if (event.type === 'mission.limits' || event.type === 'reading.ended') return [mission.order[0]];
   if (event.type === 'candidate.state') return [mission.candidates[event.data.id]?.agentId];
   const data = event.data as { id?: string; agentId?: string; parentId?: string | null; from?: string; to?: string };
   return [data.id, data.agentId, data.parentId, data.from, data.to];
