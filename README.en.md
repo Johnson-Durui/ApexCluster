@@ -14,9 +14,9 @@
   <a href="#what-it-cannot-do">What it cannot do</a>
 </p>
 
-# Your AI says it's done. Ask for the receipt.
+# Multi-agent coding workbench: your AI says it's done — ask for the receipt.
 
-ApexCluster copies your code, exactly as it is, to a clean place, runs the checks again there, and prints a receipt: which commands ran, how they ended, how long they took, and next to that, what the AI had said. If a check fails, the work goes back.
+ApexCluster is a local multi-agent coding workbench that runs on your own computer. Models from different vendors split coding tasks in isolated Git worktrees, and the model that reviews a change cannot come from the same vendor as the one that wrote it. On every handoff, ApexCluster freezes the code into a clean copy outside the repository, runs the checks again there, and prints a receipt: which commands ran, how they actually ended, how long they took, and next to that, what the AI claimed. If a check fails, the work goes back. Its standalone `receipt` tool also works on its own — one `npx` command prints a receipt for any git repository, with no key required.
 
 Anyone who lets AI write code has heard the sentence: "Fixed, all tests pass." Sometimes no test was run. Sometimes they ran in a folder that still held files from last time. Sometimes the test that failed was changed. For the receipt above, one character was added to a small tool for booking meeting rooms: `<` became `<=` where times are compared. The sentence is the usual one, and 5 of 30 tests fail.
 
