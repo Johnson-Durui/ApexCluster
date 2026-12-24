@@ -33,7 +33,7 @@ describe('CommandPalette', () => {
     expect(html).toContain('role="dialog"');
     expect(html).toContain('role="tablist"');
     expect(html).toContain('role="listbox"');
-    for (const name of ['收据', '改动', '命令', '预览', '过程', '布局：对话和收据']) expect(html).toContain(`<b>${name}</b>`);
+    for (const name of ['收据', '改动', '命令', '预览', '过程', '集群', '布局：对话和收据']) expect(html).toContain(`<b>${name}</b>`);
     expect(html).not.toMatch(/Lab|Fabel|Vault|指挥|派发/);
     expect(html).toContain('@GrokBot');
     expect(html).toContain('@Muse');

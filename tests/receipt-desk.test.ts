@@ -64,7 +64,10 @@ test('stopping a receipt ends the check that is running and leaves an unfinished
   const { id } = desk.start(workspace, order([`node slow.mjs "${sign.replaceAll('\\', '/')}"`, 'node later.mjs']));
   while (!existsSync(sign)) await pause(50);
   assert.equal(desk.read(workspace, id).record?.verdict, 'unfinished', 'the paper is there while the check runs');
+  const asked = performance.now();
   await desk.stop(workspace.id, id);
+  // Five seconds is how long the tool waits for a check that does not end. This one ends at once.
+  assert.ok(performance.now() - asked < 5_000, 'nobody waits for a check that has ended');
   const last = readFileSync(sign, 'utf8');
   await pause(300);
   assert.equal(readFileSync(sign, 'utf8'), last, 'the check is still running');

@@ -12,6 +12,8 @@ import { ChatRuntime, type ChatRuntimeOptions, type WorkspaceToolHost } from './
 import { ChatStore } from './store.js';
 import { ReceiptDesk } from '../receipts/desk.js';
 import { TerminalManager } from './terminal.js';
+import { assembleFleet, type FleetOverrides } from '../fleet/assemble.js';
+import { createFleetHttp } from '../fleet/http.js';
 
 import { WorkspaceRegistry } from './workspace.js';
 import { WorkspaceGateway } from './gateway.js';
@@ -102,6 +104,8 @@ export interface BootstrapChatOverrides {
   driverMode?: 'api' | 'cli'; dataRoot?: string; isolatedSession?: boolean;
   /** 预先写好回答的模型，用于演示：不调用任何服务，所以也不必确认费用。 */
   api?: ApiChatBinding;
+  /** The same for the fleet. */
+  fleet?: FleetOverrides;
 }
 export function bootstrapChats(config: WorkbenchConfig, bridgeToken: string, cwd = process.cwd(), workspaceHost?: (registry: WorkspaceRegistry) => WorkspaceToolHost,
   overrides: BootstrapChatOverrides = {}) {
@@ -207,9 +211,14 @@ export function bootstrapChats(config: WorkbenchConfig, bridgeToken: string, cwd
     };
     const terminals = new TerminalManager(registry, cwd);
     const receipts = new ReceiptDesk(path.join(dataRoot, 'receipts'));
-    return { runtime, registry, picker, bots, terminals, receipts, sessionRoot, http: createChatHttp({ runtime, registry, picker, bridgeToken, port: config.port, dataRoot: sessionRoot, runner: availability, mediaVideo, terminals, receipts }) };
+    const fleet = assembleFleet({
+      cwd, dataRoot: sessionRoot, workbench: config, models: path.dirname(shippedConfigFile(cwd, 'models.registry.json')), api: api ?? null, workspaces: registry,
+      // A workbench whose chats only play prepared answers must not offer real models anywhere else.
+      overrides: overrides.fleet ?? (overrides.api ? { runners: new Map() } : undefined),
+    });
+    return { runtime, registry, picker, bots, terminals, receipts, sessionRoot, ...fleet, http: createChatHttp({ runtime, registry, picker, bridgeToken, port: config.port, dataRoot: sessionRoot, runner: availability, mediaVideo, terminals, receipts }) };
   } catch (error) {
     const unavailableReason = `聊天运行层未启动：${error instanceof Error ? error.message : String(error)}`;
-    return { runtime: undefined, registry: undefined, picker: undefined, bots: undefined, terminals: undefined, receipts: undefined, http: createChatHttp({ bridgeToken, port: config.port, dataRoot, unavailableReason }) };
+    return { runtime: undefined, registry: undefined, picker: undefined, bots: undefined, terminals: undefined, receipts: undefined, fleet: undefined, fleetHttp: createFleetHttp({ unavailableReason }), http: createChatHttp({ bridgeToken, port: config.port, dataRoot, unavailableReason }) };
   }
 }

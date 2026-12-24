@@ -1,0 +1,334 @@
+/** What becomes of missions over their whole life: ordered, stopped, closed, and found again by the next start. */
+import assert from 'node:assert/strict';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
+import test from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { ConfigError } from '../src/config.js';
+import { loadFleetConfig } from '../src/fleet/config.js';
+import { MissionEngine } from '../src/fleet/engine.js';
+import type { FleetKit } from './fleet-service-kit.js';
+import { fakeRunner, fleetKit, order, profile, PROJECT, seat } from './fleet-service-kit.js';
+import { DEFAULT_LIMITS, type MissionState } from '../src/fleet/types.js';
+import { HttpError } from '../src/orchestrator/errors.js';
+import { tempDir } from './helpers.js';
+
+const refused = (status: number, words: RegExp) => (error: unknown) => {
+  assert.ok(error instanceof HttpError, String(error));
+  assert.equal(error.status, status);
+  assert.match(error.message, words);
+  return true;
+};
+const LATER = 6 * 60_000;
+const start = async (kit: FleetKit, patch: Parameters<typeof order>[0] = {}): Promise<MissionState> => (await kit.service.create(order(patch))).state;
+const missionFile = (kit: FleetKit, id: string) => path.join(kit.root, 'missions', id, 'mission.json');
+
+test('nothing is written before the first mission, and a mission is on the disk before the order is answered', async () => {
+  const kit = fleetKit();
+  assert.deepEqual(kit.service.list(), []);
+  assert.deepEqual(kit.service.summary(), { running: 0, tickets: 0, alerts: 0 });
+  await kit.service.setup();
+  await kit.service.recover();
+  await kit.service.halt();
+  assert.equal(existsSync(kit.root), false);
+
+  const input = order({ workspaceId: PROJECT.id, checks: ['npm test'], limits: { agents: 12 } });
+  const { state, seq } = await kit.service.create(input);
+  assert.match(state.id, /^m-\d{8}-[0-9a-f]{8}$/);
+  assert.equal(state.status, 'running');
+  assert.equal(state.request.text, input.request);
+  assert.deepEqual(state.limits, { ...DEFAULT_LIMITS, agents: 12 });
+  assert.equal(state.workspace?.trunk, `flt/${state.id}/trunk`);
+  assert.equal((await kit.service.events(state.id, 0, 500)).items.at(-1)?.seq, seq);
+  assert.deepEqual(kit.engines[0]!.calls, [['start']]);
+  assert.equal(kit.service.activeCount, 1);
+  await kit.service.shutdown();
+});
+
+test('the same order twice is one mission, also at the same moment and after a restart', async () => {
+  const kit = fleetKit();
+  const input = order();
+  const [first, second] = await Promise.all([kit.service.create(input), kit.service.create(input)]);
+  assert.equal(first.state.id, second.state.id);
+  await kit.service.shutdown();
+
+  const next = kit.again();
+  assert.equal((await next.service.create(input)).state.id, first.state.id);
+  assert.equal(next.service.list().length, 1);
+  assert.equal(next.engines.length, 0);
+  await next.service.shutdown();
+});
+
+test('an order that fails leaves nothing behind and may be given again', async () => {
+  let broken = true;
+  const kit = fleetKit();
+  const { createEngine } = kit.parts;
+  kit.parts.createEngine = deps => {
+    if (broken) throw new Error('kaputt');
+    return createEngine(deps);
+  };
+  const unwritten = fleetKit({ openWorkspace: () => { throw new HttpError(409, '分支已经存在'); } });
+  await assert.rejects(unwritten.service.create(order({ workspaceId: PROJECT.id })), refused(409, /分支已经存在/));
+  assert.deepEqual(unwritten.service.list(), []);
+  assert.equal(existsSync(unwritten.root), false);
+
+  // Here the first events are on the disk already: the mission is kept, and does not pretend to run.
+  const input = order();
+  await assert.rejects(kit.service.create(input), /kaputt/);
+  broken = false;
+  const { state } = await kit.service.create(input);
+  assert.equal(state.status, 'interrupted');
+  assert.equal(kit.service.list().length, 1);
+  assert.equal(kit.service.activeCount, 0);
+  await kit.service.shutdown();
+});
+
+test('who sits where is checked against the runners and not taken from the request', async () => {
+  const kit = fleetKit();
+  const paid = profile(seat('claude-code', 'claude'));
+  await assert.rejects(kit.service.create(order({ profile: paid })), refused(400, /费用/));
+  await assert.rejects(kit.service.create(order({ confirmCost: true, profile: profile(seat('claude-code', 'other')) })), refused(409, /不认识这个型号/));
+  await assert.rejects(kit.service.create(order({ confirmCost: true, profile: profile(seat('codex', 'gpt')) })), refused(409, /没有登录/));
+  await assert.rejects(kit.service.create(order({ confirmCost: true, profile: profile(seat('api', 'gpt')) })), refused(409, /这里没有 api/));
+
+  const claimed = { ...paid, checker: { ...paid.checker, family: 'somebody else' } };
+  const real = await start(kit, { confirmCost: true, profile: claimed });
+  assert.equal(real.profile.checker.family, 'claude');
+  assert.equal(real.simulated, false);
+  const mixed = await start(kit, { confirmCost: true, profile: profile(seat('claude-code', 'claude'), seat('scripted', 'plain')) });
+  assert.equal(mixed.simulated, true);
+  await kit.service.shutdown();
+});
+
+test('a scripted runner is offered only when the service got one', async () => {
+  const real = fleetKit({ runners: new Map([['claude-code', fakeRunner('claude-code', 'claude')]]) });
+  assert.deepEqual((await real.service.setup()).runners.map(({ kind }) => kind), ['claude-code']);
+  await assert.rejects(real.service.create(order()), refused(409, /这里没有 scripted/));
+});
+
+test('the setup names the checks of the chosen folder, and only folders that are still open to us', async () => {
+  const { service } = fleetKit();
+  const setup = await service.setup(PROJECT.id);
+  assert.deepEqual([setup.git, setup.checks, setup.workspaces, setup.limits], [true, ['npm test'], [PROJECT], DEFAULT_LIMITS]);
+  assert.equal((await service.setup()).git, null);
+  await assert.rejects(service.setup('gone'), refused(404, /授权/));
+  await assert.rejects(service.create(order({ workspaceId: 'gone' })), refused(404, /授权/));
+});
+
+test('a folder without a commit that holds the records themselves is refused', async () => {
+  const parent = tempDir('fleet-inside-');
+  const kit = fleetKit({ workspaces: () => [{ ...PROJECT, path: parent }], describe: async () => ({ git: true, base: null, checks: [] }) }, path.join(parent, 'data', 'fleet'));
+  await assert.rejects(kit.service.create(order({ workspaceId: PROJECT.id })), refused(409, /没有 Git 提交/));
+  assert.equal(existsSync(kit.root), false);
+});
+
+test('after a restart what ran is interrupted, and goes on only when a person says so', async () => {
+  const kit = fleetKit();
+  const { id } = await start(kit, { workspaceId: PROJECT.id });
+  // No shutdown: the program was killed.
+  const next = kit.again();
+  assert.equal(next.service.list()[0]?.status, 'interrupted', 'also before anything was read');
+  await next.service.recover();
+  assert.equal((await next.service.snapshot(id)).state.status, 'interrupted');
+  assert.equal(next.engines.length, 0);
+  assert.equal(next.service.activeCount, 0);
+
+  await next.service.act(id, { goesOn: true, run: engine => engine.control('resume') });
+  assert.deepEqual(next.engines[0]!.calls, [['start'], ['control', 'resume']]);
+  assert.deepEqual(next.files, ['prepare']);
+  assert.equal(next.service.activeCount, 1);
+  await next.service.shutdown();
+  assert.deepEqual(next.files, ['prepare', 'dispose false', 'receipts'], 'the checkouts of an unfinished mission stay');
+});
+
+test('the list knows after a crash what was open and what had been answered, before any log is read', async () => {
+  const kit = fleetKit();
+  const { id } = await start(kit);
+  const { log } = kit.engines[0]!.deps;
+  const open = (ticket: string) => log.append({ type: 'ticket.opened', by: 'a1', data: { id: ticket, kind: 'question', agentId: 'a1', question: 'Which one?', options: [], ifNoAnswer: null, until: null, blocking: true, about: null } });
+  open('t1');
+  open('t2');
+  await log.flushed();
+  assert.equal(kit.again().service.summary().tickets, 2);
+  await log.commit({ type: 'ticket.answered', by: 'owner', data: { id: 't1', answer: 'the blue one', by: 'owner' } });
+  assert.equal(kit.again().service.summary().tickets, 1);
+  await kit.service.shutdown();
+});
+
+test('a mission does not go on in a folder that was taken back', async () => {
+  const kit = fleetKit();
+  const { id } = await start(kit, { workspaceId: PROJECT.id });
+  await kit.service.shutdown();
+  const next = kit.again({ workspaces: () => [] });
+  await assert.rejects(next.service.act(id, { goesOn: true, run: engine => engine.control('resume') }), refused(404, /授权/));
+  assert.equal((await next.service.snapshot(id)).state.status, 'interrupted', 'reading is still possible');
+  await next.service.shutdown();
+});
+
+test('one damaged mission stands in the list with its reason and keeps no other from being read', async () => {
+  const kit = fleetKit();
+  const [broken, lost, sound] = [await start(kit), await start(kit), await start(kit)];
+  await kit.service.shutdown();
+  const events = path.join(kit.root, 'missions', broken.id, 'events');
+  writeFileSync(path.join(events, readdirSync(events)[0]!), '{"seq":1}\nnot json\n{"seq":3}\n');
+  for (const name of readdirSync(path.dirname(events)).filter(item => item.startsWith('snapshot-'))) rmSync(path.join(path.dirname(events), name));
+  writeFileSync(missionFile(kit, broken.id), '{');
+  writeFileSync(missionFile(kit, lost.id), '');
+
+  const next = kit.again();
+  await next.service.recover();
+  const list = new Map(next.service.list().map(item => [item.id, item]));
+  assert.equal(list.size, 3);
+  assert.match(list.get(broken.id)!.problem ?? '', /记录/);
+  assert.deepEqual([list.get(lost.id)!.title, list.get(lost.id)!.problem], [lost.title, undefined], 'read again from the log');
+  assert.equal(list.get(sound.id)!.status, 'interrupted');
+  await assert.rejects(next.service.snapshot(broken.id), refused(409, /打不开/));
+  await next.service.shutdown();
+});
+
+test('recover never rejects', async () => {
+  const kit = fleetKit();
+  mkdirSync(path.dirname(kit.root), { recursive: true });
+  mkdirSync(kit.root);
+  writeFileSync(path.join(kit.root, 'missions'), 'a file where a folder belongs');
+  await kit.service.recover();
+});
+
+test('stop everything reaches every running mission, and is still remembered when the program is killed on the way', async () => {
+  const kit = fleetKit();
+  const [quick, slow] = [await start(kit), await start(kit)];
+  const waiting = await start(kit);
+  await kit.service.act(waiting.id, { run: engine => engine.control('pause') });
+  let letGo = () => {};
+  kit.engines[1]!.before = call => call === 'control' ? new Promise<void>(resolve => { letGo = resolve; }) : undefined;
+  const halting = kit.service.halt();
+  await new Promise(resolve => setImmediate(resolve));
+
+  await assert.rejects(kit.service.act(slow.id, { run: engine => engine.control('resume') }), refused(409, /全部停止/));
+  assert.deepEqual(new Set(JSON.parse(readFileSync(path.join(kit.root, 'halted.json'), 'utf8')) as string[]), new Set([quick.id, slow.id, waiting.id]));
+
+  // The real engine, because ending a mission is its work: nobody is left waiting in one that is over.
+  const killed = kit.again({ createEngine: deps => new MissionEngine(deps) });
+  await killed.service.recover();
+  assert.deepEqual(new Set(killed.service.list().map(({ status }) => status)), new Set(['stopped']));
+  const { state } = await killed.service.snapshot(slow.id);
+  assert.deepEqual([state.status, state.agents.a1?.status], ['stopped', 'stopped']);
+  assert.equal(existsSync(path.join(kit.root, 'halted.json')), false, 'nothing left to remember');
+  await killed.service.shutdown();
+
+  letGo();
+  await halting;
+  await kit.service.shutdown().catch(() => undefined);
+});
+
+test('an order from before everything was stopped starts nothing afterwards', async () => {
+  let ready = () => {};
+  const kit = fleetKit();
+  const { openWorkspace } = kit.parts;
+  kit.parts.openWorkspace = wanted => {
+    const workspace = openWorkspace(wanted);
+    return { ...workspace, prepare: () => new Promise(resolve => { ready = () => resolve(workspace.info); }) };
+  };
+  const ordered = kit.service.create(order({ workspaceId: PROJECT.id }));
+  await new Promise(resolve => setImmediate(resolve));
+  await kit.service.halt();
+  ready();
+  await assert.rejects(ordered, refused(409, /全部停止/));
+  assert.equal(kit.engines.length, 0);
+  assert.deepEqual(kit.service.list(), []);
+  assert.deepEqual(kit.files, ['dispose true']);
+});
+
+test('what is over leaves the memory when nobody looks at it, and can be read again', async () => {
+  const kit = fleetKit();
+  const { id } = await start(kit, { workspaceId: PROJECT.id });
+  const running = await start(kit);
+  await kit.service.act(id, { run: engine => engine.control('finish') });
+  const held = await kit.service.hold(id);
+
+  await kit.service.closeIdle(Date.now() + LATER);
+  assert.equal(held.log.closed, false, 'a page still follows it');
+  held.release();
+  await kit.service.closeIdle(Date.now());
+  assert.equal(held.log.closed, false, 'it was used just now');
+  await kit.service.closeIdle(Date.now() + LATER);
+  assert.equal(held.log.closed, true);
+  assert.deepEqual(kit.files, ['prepare', 'dispose true']);
+  assert.equal(kit.engines[1]!.calls.length, 1, 'the one that runs is left alone');
+
+  assert.equal((await kit.service.snapshot(id)).state.status, 'finished');
+  assert.equal(kit.engines.length, 2, 'reading needs no engine');
+  assert.equal((await kit.service.snapshot(running.id)).state.status, 'running');
+  await kit.service.shutdown();
+});
+
+test('a mission that is over stays open while something the person began in it goes on', async () => {
+  const kit = fleetKit();
+  const { id } = await start(kit, { workspaceId: PROJECT.id });
+  await kit.service.act(id, { run: engine => engine.control('finish') });
+  let landed = () => {};
+  kit.engines[0]!.settled = () => new Promise<void>(resolve => { landed = resolve; });
+  await kit.service.act(id, { goesOn: true, run: engine => engine.takeBack('c1') });
+  const { log, release } = await kit.service.hold(id);
+  release();
+  await kit.service.closeIdle(Date.now() + LATER);
+  assert.equal(log.closed, false);
+  landed();
+  await new Promise(resolve => setImmediate(resolve));
+  await kit.service.closeIdle(Date.now() + LATER);
+  assert.equal(log.closed, true);
+  await kit.service.shutdown();
+});
+
+test('a mission whose folder is gone cannot go on, but can still be stopped', async () => {
+  const kit = fleetKit();
+  const { id } = await start(kit, { workspaceId: PROJECT.id });
+  await kit.service.shutdown();
+  const next = kit.again({ openWorkspace: wanted => ({ ...kit.parts.openWorkspace(wanted), prepare: async () => { throw new Error('找不到仓库了'); } }) });
+  await assert.rejects(next.service.act(id, { goesOn: true, run: engine => engine.control('resume') }), refused(409, /找不到仓库了/));
+  await next.service.act(id, { run: engine => engine.control('stop') });
+  assert.equal(next.service.list()[0]?.status, 'stopped');
+  await next.service.shutdown();
+});
+
+test('the end of the program lets every engine end first, and starts nothing any more', async () => {
+  const kit = fleetKit();
+  const { id } = await start(kit, { workspaceId: PROJECT.id });
+  await kit.service.shutdown(1234);
+  assert.deepEqual(kit.engines[0]!.calls.at(-1), ['shutdown', 1234]);
+  assert.deepEqual(kit.files, ['prepare', 'dispose false', 'receipts']);
+  await assert.rejects(kit.service.create(order()), refused(503, /正在停止/));
+  await assert.rejects(kit.service.snapshot(id), refused(503, /正在停止/));
+  assert.equal((JSON.parse(readFileSync(missionFile(kit, id), 'utf8')) as { summary: { status: string } }).summary.status, 'interrupted');
+});
+
+test('a refused action changes nothing', async () => {
+  const kit = fleetKit();
+  const { id } = await start(kit);
+  const before = (await kit.service.snapshot(id)).seq;
+  await assert.rejects(kit.service.act(id, { check: () => { throw new HttpError(409, '不行'); }, run: engine => engine.promote() }), refused(409, /不行/));
+  await assert.rejects(kit.service.act('m-20260101-00000000', { run: engine => engine.promote() }), refused(404, /没有这个任务/));
+  assert.deepEqual([kit.engines[0]!.calls, (await kit.service.snapshot(id)).seq], [[['start']], before]);
+  await kit.service.shutdown();
+});
+
+test('the settings file is optional, the example is valid, and a mistake is named', () => {
+  const cwd = tempDir('fleet-config-');
+  const data = path.join(cwd, 'data');
+  const file = path.join(cwd, 'config', 'fleet.config.json');
+  const plain = loadFleetConfig(cwd, data);
+  assert.deepEqual([plain.root, plain.workRoot, plain.temp, plain.limits], [path.join(data, 'fleet'), path.join(data, 'fleet', 'work'), null, DEFAULT_LIMITS]);
+  assert.ok(plain.heavy >= 1);
+
+  mkdirSync(path.dirname(file));
+  copyFileSync(fileURLToPath(new URL('../config/fleet.config.example.json', import.meta.url)), file);
+  assert.equal(path.dirname(loadFleetConfig(cwd, data).temp!), loadFleetConfig(cwd, data).workRoot);
+  writeFileSync(file, JSON.stringify({ workRoot: './w', limits: { agents: 9 }, heavy: 1 }));
+  const chosen = loadFleetConfig(cwd, data);
+  assert.deepEqual([chosen.workRoot, chosen.limits.agents, chosen.limits.depth, chosen.heavy], [path.join(cwd, 'w'), 9, DEFAULT_LIMITS.depth, 1]);
+
+  for (const [text, words] of [['{', /不是合法的 JSON/], ['{"limits":{"agents":0}}', /limits\.agents/], ['{"heavi":1}', /heavi/]] as const) {
+    writeFileSync(file, text);
+    assert.throws(() => loadFleetConfig(cwd, data), (error: Error) => error instanceof ConfigError && words.test(error.message) && error.message.includes(file));
+  }
+});

@@ -1,0 +1,146 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { digestOf } from '../src/fleet/digest.js';
+import type { AlertKind, AlertLevel, FleetEventInput, TicketKind } from '../src/fleet/types.js';
+import { TestMission } from './fleet-prompt-kit.js';
+
+const MINUTE = 60_000;
+type Opened = Extract<FleetEventInput, { type: 'ticket.opened' }>['data'];
+
+const ticket = (mission: TestMission, id: string, kind: TicketKind, over: Partial<Opened> = {}) => mission.apply({
+  type: 'ticket.opened', by: 'program', data: { id, kind, agentId: 'a1', question: `${id}?`, options: [], ifNoAnswer: null, until: null, blocking: false, about: null, ...over },
+});
+const answer = (mission: TestMission, id: string, text: string, by: 'owner' | 'default') => mission.apply({ type: 'ticket.answered', by: by === 'owner' ? 'owner' : 'program', data: { id, answer: text, by } });
+const alert = (mission: TestMission, id: string, kind: AlertKind, level: AlertLevel) => mission.apply({
+  type: 'alert.raised', by: 'program', data: { id, kind, level, agentIds: ['a1'], args: {}, cause: [1], key: id, by: 'program', quote: null },
+});
+const digest = (mission: TestMission, minutesLater = 0) => digestOf(mission.state, mission.now + minutesLater * MINUTE);
+
+test('a new mission has nothing for the owner', async () => {
+  const mission = await TestMission.open();
+  const found = digest(mission);
+  assert.deepEqual([found.needs, found.decisions, found.odd, found.stuck], [[], [], [], []]);
+  assert.deepEqual([found.needsMore, found.decisionsMore, found.oddMore, found.landed, found.waitingToLand], [0, 0, 0, 0, 0]);
+  assert.deepEqual(found.agents, { ready: 1, running: 0, waiting: 0, done: 0, failed: 0, stopped: 0 });
+});
+
+test('at most five open questions, those that hold up work first, and answered ones not at all', async () => {
+  const mission = await TestMission.open();
+  ticket(mission, 't1', 'final');
+  ticket(mission, 't2', 'question');
+  ticket(mission, 't3', 'question', { until: '2026-12-25T09:00:00.000Z' });
+  ticket(mission, 't4', 'budget');
+  ticket(mission, 't5', 'question', { blocking: true });
+  ticket(mission, 't6', 'doubt');
+  ticket(mission, 't7', 'alert');
+  ticket(mission, 't8', 'doubt', { blocking: true });
+  answer(mission, 't8', 'accept', 'owner');
+  const { needs, needsMore } = digest(mission);
+  assert.deepEqual(needs.map(({ id }) => id), ['t5', 't6', 't4', 't7', 't3']);
+  assert.equal(needsMore, 2);
+});
+
+test('decisions: first what went ahead without an answer, then those near the lead, each one once', async () => {
+  const mission = await TestMission.open();
+  const grant = { write: false, paths: [], web: false, depth: 2, agents: 20, tokens: 1_000_000, usd: null };
+  const crew = await mission.agent('a1', { role: 'manager', grant });
+  const child = await mission.agent(crew);
+  ticket(mission, 't1', 'question', { agentId: child, question: 'A or B?', ifNoAnswer: 'take A' });
+  ticket(mission, 't2', 'question', { agentId: child, question: 'Dark?' });
+  ticket(mission, 't3', 'question', { agentId: child, question: 'Which name?' });
+  answer(mission, 't1', 'take A', 'default');
+  answer(mission, 't2', 'yes', 'owner');
+  answer(mission, 't3', 'the mission has ended', 'default'); // nobody has decided anything there
+  await mission.finish(child, { decisions: ['Lines with 0 are imported', 'Only UTF-8', ' ', 'third', 'fourth', 'fifth'] });
+  await mission.finish(crew, { decisions: ['lines with  0 are imported'] });
+  const { decisions, decisionsMore } = digest(mission);
+  assert.deepEqual(decisions, [
+    { agentId: child, text: 'A or B? → take A' }, { agentId: crew, text: 'lines with  0 are imported' },
+    { agentId: child, text: 'Only UTF-8' }, { agentId: child, text: 'third' }, { agentId: child, text: 'fourth' },
+  ]);
+  assert.equal(decisionsMore, 1);
+});
+
+test('many alerts of one kind do not hide a single one of another', async () => {
+  const mission = await TestMission.open();
+  for (const id of ['x1', 'x2', 'x3', 'x4']) alert(mission, id, 'message-storm', 'act');
+  alert(mission, 'x5', 'kept-from-owner', 'look');
+  alert(mission, 'x6', 'jargon', 'note');
+  const { odd, oddMore } = digest(mission);
+  assert.equal(odd.length, 3);
+  assert.deepEqual(odd.map(({ kind }) => kind), ['message-storm', 'kept-from-owner', 'message-storm']);
+  assert.equal(oddMore, 3, 'the note is counted, not shown');
+  mission.apply({ type: 'alert.closed', by: 'owner', data: { id: odd[0]!.id } });
+  assert.ok(!digest(mission).odd.some(({ id }) => id === odd[0]!.id));
+});
+
+test('steering: words and answers of the owner against the messages among agents', async () => {
+  const mission = await TestMission.open();
+  const child = await mission.agent('a1');
+  await mission.mail('owner', 'a1', 'Hello');
+  for (let index = 0; index < 3; index++) await mission.mail(child, 'a1', `Fact ${index}`);
+  ticket(mission, 't1', 'question');
+  ticket(mission, 't2', 'question');
+  answer(mission, 't1', 'yes', 'owner');
+  answer(mission, 't2', 'no', 'default');
+  assert.deepEqual(digest(mission).steering, { owner: 2, peers: 3 });
+  assert.ok(Math.abs(digest(mission, 60).hoursSinceOwner - 61 / 60) < 1e-9, 'the default answer came one minute after the last word of the owner');
+  assert.equal(digest(mission, -600).hoursSinceOwner, 0, 'a clock that runs behind');
+});
+
+test('rules are counted by who set them, without those that ended', async () => {
+  const mission = await TestMission.open();
+  const rule = (id: string, origin: Extract<FleetEventInput, { type: 'rule.added' }>['data']['origin'], expiresAt: string | null = null) => mission.apply({ type: 'rule.added', by: 'program', data: { id, text: id, origin, scope: null, expiresAt } });
+  rule('r1', { kind: 'owner', quote: 'q' });
+  rule('r2', { kind: 'owner', quote: 'q' });
+  rule('r3', { kind: 'agent', agentId: 'a1', reason: 'r' });
+  rule('r4', { kind: 'agent', agentId: 'a1', reason: 'r' }, new Date(mission.now + 10 * MINUTE).toISOString());
+  mission.apply({ type: 'rule.ended', by: 'owner', data: { id: 'r2', status: 'revoked' } });
+  assert.deepEqual(digest(mission).activeRules, { owner: 1, program: 0, agent: 2 });
+  assert.deepEqual(digest(mission, 60).activeRules, { owner: 1, program: 0, agent: 1 });
+});
+
+test('what landed and what is on its way', async () => {
+  const mission = await TestMission.open();
+  const child = await mission.agent('a1');
+  mission.candidate(child, ['a'], { state: 'landed', landed: 'l', receiptId: 'r', verdict: 'passed' });
+  for (const state of ['queued', 'held', 'testing', 'checking', 'returned', 'dropped'] as const) mission.candidate(child, ['a'], { state });
+  const { landed, waitingToLand } = digest(mission);
+  assert.deepEqual([landed, waitingToLand], [1, 4]);
+});
+
+test('stuck: long waits for somebody, but not the ordinary wait for work that goes on', async () => {
+  const mission = await TestMission.open({ language: 'zh' });
+  const [first, second, third] = [await mission.agent('a1'), await mission.agent('a1'), await mission.agent('a1')];
+  const next = await mission.agent('a1', { after: [first] });
+  const wait = (id: string, reason: 'owner' | 'mail' | 'children' | 'siblings') => mission.apply({ type: 'agent.status', by: 'program', data: { id, status: 'waiting', wait: { for: reason, until: null } } });
+  wait('a1', 'children');
+  wait(next, 'siblings');
+  wait(second, 'mail');
+  wait(third, 'owner');
+  assert.deepEqual(digest(mission, 10).stuck, []);
+  assert.deepEqual(digest(mission, 30).stuck, [
+    { agentId: second, why: '在等别的智能体回答', minutes: 31 }, { agentId: third, why: '在等你回答', minutes: 30 },
+  ]);
+  for (const id of [first, second, third]) mission.apply({ type: 'agent.status', by: 'program', data: { id, status: 'stopped', why: 'parent' } });
+  assert.deepEqual(digest(mission, 30).stuck.map(({ agentId, why }) => [agentId, why]), [[next, '要等的都已经结束，却没有开始']], 'the lead still has one child that is not over');
+  mission.apply({ type: 'agent.status', by: 'program', data: { id: next, status: 'stopped', why: 'parent' } });
+  assert.deepEqual(digest(mission, 30).stuck.map(({ agentId, why }) => [agentId, why]), [['a1', '在等下级，但已经没有下级在工作']]);
+});
+
+test('steps in a row that leave nothing are named at once', async () => {
+  const mission = await TestMission.open();
+  for (let index = 0; index < 3; index++) {
+    assert.deepEqual(digest(mission).stuck, []);
+    const id = `s${mission.state.next.step}`;
+    mission.apply({ type: 'step.started', by: 'program', data: { id, agentId: 'a1', n: index + 1, promptRef: 'p', read: [] } });
+    mission.apply({
+      type: 'step.ended', by: 'a1', data: {
+        id, agentId: 'a1', status: 'ok', usage: { input: 1, cachedInput: 0, cacheWrite: 0, output: 1, reasoning: 0 }, usd: null, basis: 'unknown', ms: 5, exitConfirmed: true,
+        failure: null, said: null, notesRef: null, outputRef: null, tools: [], progress: false,
+      },
+    });
+    mission.apply({ type: 'agent.status', by: 'program', data: { id: 'a1', status: 'ready' } });
+  }
+  assert.deepEqual(digest(mission).stuck.map(({ why }) => why), ['3 steps in a row left nothing']);
+});

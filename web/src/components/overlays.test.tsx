@@ -42,6 +42,7 @@ describe('shared overlays and primitives', () => {
   it('gives every route a shell title until the page fills the slot', () => {
     const text = (route: string) => renderToStaticMarkup(<>{routeFallback(route).title}</>).replace(/<[^>]+>/g, '');
     expect(text('/history')).toBe('评审');
+    expect(text('/fleet')).toBe('集群');
     expect(text('/new')).toBe('评审/新建评审');
     expect(text('/environment')).toBe('设置');
     expect(text('/?new=1')).toBe('新聊天');

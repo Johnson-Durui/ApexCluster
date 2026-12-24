@@ -1,0 +1,6 @@
+{
+  "workRoot": "~/apexcluster-fleet",
+  "limits": { "agents": 200, "depth": 3, "children": 8, "running": 8, "steps": 24, "tokens": 5000000, "usd": 20, "minutes": 240, "messages": 60, "returns": 3 },
+  "concurrency": { "api": 16, "claude-code": 3, "codex": 3 },
+  "heavy": 2
+}

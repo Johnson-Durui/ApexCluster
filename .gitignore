@@ -15,6 +15,7 @@ work/
 !.env.example
 /config/*.local.json
 /config/chat.config.json
+/config/fleet.config.json
 __pycache__/
 *.pyc
 web/dist-demo/

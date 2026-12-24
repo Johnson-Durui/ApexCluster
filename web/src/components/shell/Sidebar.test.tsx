@@ -12,15 +12,15 @@ const pageCount = (html: string) => html.match(/aria-current="page"/g)?.length ?
 const listProps = { route: '/', query: '', loading: false, error: '', onRetry: vi.fn() };
 
 describe('shell sidebar', () => {
-  it('names three pages and marks exactly one of them per screen', () => {
-    for (const route of ['/', '/?new=1', '/history', '/environment']) {
+  it('names four pages and marks exactly one of them per screen', () => {
+    for (const route of ['/', '/?new=1', '/fleet', '/fleet?mission=m-1', '/history', '/environment']) {
       const html = renderToStaticMarkup(<Sidebar route={route} />);
       expect(pageCount(html), route).toBe(1);
     }
     const html = renderToStaticMarkup(<Sidebar route="/history" />);
     expect(html).toContain('aria-label="工作区"');
     expect(html).toContain('aria-label="工作区导航"');
-    for (const name of ['新聊天', '搜索', '聊天', '评审', '设置']) expect(html).toContain(`>${name}</span>`);
+    for (const name of ['新聊天', '搜索', '聊天', '集群', '评审', '设置']) expect(html).toContain(`>${name}</span>`);
     expect(html).toContain('href="#/?new=1"');
     expect(html.replace(/<[^>]+>/g, ' ')).not.toMatch(/Lab|Fabel|v2|矩阵|派发|Worktree/);
     expect(html).toContain('aria-label="刷新聊天列表"');
@@ -79,5 +79,6 @@ describe('shell sidebar', () => {
     const html = renderToStaticMarkup(<SidebarNav route="/" counts={counts} />);
     expect(html).toContain('aria-label="聊天，1 项等你处理"');
     expect(html).toContain('aria-label="评审，1 项等你处理"');
+    expect(renderToStaticMarkup(<SidebarNav route="/" counts={{ fleet: 2 }} />)).toContain('aria-label="集群，2 项等你处理"');
   });
 });

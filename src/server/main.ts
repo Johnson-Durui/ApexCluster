@@ -27,6 +27,7 @@ import type { NativeDirectorySelector } from '../chat/http.js';
 import type { TerminalManager } from '../chat/terminal.js';
 import type { WorkspaceRegistry } from '../chat/workspace.js';
 import type { ReceiptDesk } from '../receipts/desk.js';
+import type { FleetService } from '../fleet/service.js';
 
 export interface WorkbenchRuntime {
   server: Server;
@@ -35,6 +36,7 @@ export interface WorkbenchRuntime {
   bots?: Pick<BotDeployManager, 'dispose'>;
   terminals?: Pick<TerminalManager, 'dispose'>;
   receipts?: Pick<ReceiptDesk, 'dispose'>;
+  fleet?: Pick<FleetService, 'shutdown' | 'activeCount'>;
   directoryPicker?: NativeDirectorySelector;
   workspaces?: WorkspaceRegistry;
 }
@@ -61,7 +63,7 @@ export async function stopWorkbench(runtime: WorkbenchRuntime, timeoutMs = 8000)
   });
   let shutdownError: unknown;
   try {
-    const results = await Promise.allSettled([runtime.orchestrator.shutdown(timeoutMs), runtime.chats?.shutdown(timeoutMs), runtime.bots?.dispose(), runtime.terminals?.dispose(), runtime.receipts?.dispose()]);
+    const results = await Promise.allSettled([runtime.orchestrator.shutdown(timeoutMs), runtime.fleet?.shutdown(timeoutMs), runtime.chats?.shutdown(timeoutMs), runtime.bots?.dispose(), runtime.terminals?.dispose(), runtime.receipts?.dispose()]);
     const failed = results.find(r => r.status === 'rejected');
     if (failed?.status === 'rejected') throw failed.reason;
   } catch (error) {
@@ -133,7 +135,7 @@ export function startWorkbench(options: WorkbenchOptions = {}): WorkbenchRuntime
   const orchestrator = new Orchestrator({ config, store, bus, adapterFor });
   const token = randomToken();
   const chats = bootstrapChats(config, randomToken(), cwd, undefined, options.chats);
-  const handler = createApp({ config, orchestrator, bus, token, chatHttp: chats.http, staticDir: options.staticDir ?? path.join(cwd, 'web', 'dist') });
+  const handler = createApp({ config, orchestrator, bus, token, chatHttp: chats.http, fleetHttp: chats.fleetHttp, staticDir: options.staticDir ?? path.join(cwd, 'web', 'dist') });
   const server = createServer((req, res) => void handler(req, res));
   server.listen(config.port, config.host, () => {
     // 之后的错误只关系到某一个新连接（例如打开的文件太多），不该结束服务。
@@ -142,11 +144,12 @@ export function startWorkbench(options: WorkbenchOptions = {}): WorkbenchRuntime
     orchestrator.recover();
     chats.registry?.settleIntegrations();
     chats.runtime?.recover();
+    void chats.fleet?.recover();
     if (options.onListening) { options.onListening(); return; }
     console.log(`\n  ApexCluster  http://${config.host}:${config.port}\n\n  数据保存在 ${config.dataDir}\n  按 Ctrl-C 结束\n`);
   });
 
-  const runtime = { server, orchestrator, chats: chats.runtime, bots: chats.bots, terminals: chats.terminals, receipts: chats.receipts, directoryPicker: chats.picker, workspaces: chats.registry };
+  const runtime = { server, orchestrator, chats: chats.runtime, bots: chats.bots, terminals: chats.terminals, receipts: chats.receipts, fleet: chats.fleet, directoryPicker: chats.picker, workspaces: chats.registry };
   const shutdown = createShutdownHandler(runtime);
   // createShutdownHandler 已记录失败并设置非零退出码；信号回调必须消费 rejection，
   // 否则 Node 会把优雅关闭失败升级成未处理 Promise rejection。

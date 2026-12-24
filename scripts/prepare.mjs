@@ -4,7 +4,7 @@ import { readFileSync, readdirSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const SOURCES = ['web/src', 'web/public', 'web/index.html', 'web/vite.config.ts', 'web/package-lock.json', 'receipt/src', 'src/core', 'src/receipts'];
+const SOURCES = ['web/src', 'web/public', 'web/index.html', 'web/vite.config.ts', 'web/package-lock.json', 'receipt/src', 'src/core', 'src/receipts', 'src/fleet'];
 const WORDS = {
   zh: { node: found => `需要 Node.js 22.12 或更新的版本，这里是 ${found}。`, first: '第一次启动要准备一下，以后就快了。', root: '安装依赖', web: '安装界面的依赖', page: '生成界面', failed: step => `“${step}”没有成功，原因在上面。` },
   en: { node: found => `Node.js 22.12 or newer is needed. This is ${found}.`, first: 'The first start takes a moment; the next ones are quick.', root: 'Installing packages', web: 'Installing packages for the page', page: 'Building the page', failed: step => `This step did not succeed: ${step}. The reason is above.` },

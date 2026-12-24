@@ -8,7 +8,7 @@
 :root[data-theme="dark"] .app-main{box-shadow:none}
 .app-status{grid-row:2;grid-column:1/-1}
 .app-view{position:relative;min-width:0;min-height:0;overflow:auto;outline:none}
-.app-view:is(.is-chat,.is-run){display:flex;flex-direction:column;overflow:hidden}
+.app-view:is(.is-chat,.is-run,.is-fleet){display:flex;flex-direction:column;overflow:hidden}
 .app-view>.loading{display:grid;place-items:center;min-height:100%;padding:24px}
 @media (max-width:1099px){.app-view.is-run{display:block;overflow:auto}}
 @media (max-height:599px){.app{position:relative;height:600px}}

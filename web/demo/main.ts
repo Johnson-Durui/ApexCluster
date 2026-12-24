@@ -6,6 +6,7 @@
 // reports) instead of stopping the whole app from mounting.
 import { installPill } from './chrome/pill';
 import { install as installChats } from './mock/chats';
+import { install as installFleet } from './mock/fleet';
 import { installNavigation } from './mock/navigation';
 import { install as installReceipts } from './mock/receipts';
 import { installTransport } from './mock/router';
@@ -26,6 +27,7 @@ step('demo pill', installPill);
 step('system mock', installSystem);
 step('v2 workbench mock', installV2Workbench);
 step('receipt mock', installReceipts);
+step('fleet mock', installFleet);
 step('chat mock', installChats);
 step('run mock', installRuns);
 step('link and preview interceptor', installNavigation);

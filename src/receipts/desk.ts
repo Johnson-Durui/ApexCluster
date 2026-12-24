@@ -17,7 +17,7 @@ import type { ReceiptEntry, ReceiptOverview, ReceiptRecord } from './types.js';
 
 const TOOL = fileURLToPath(new URL('../../receipt/receipt.mjs', import.meta.url));
 /** As it was before the workbench read its own .env file: a check must not see settings that are only meant for us. */
-const ENVIRONMENT = { ...process.env };
+export const ENVIRONMENT: Readonly<NodeJS.ProcessEnv> = { ...process.env };
 const KEEP = 30;
 const TERMINAL = 'terminal';
 const ID = /^\d{8}T\d{6}-[0-9a-f]{6}$/;
@@ -30,6 +30,8 @@ export interface ReceiptOrder {
   by?: string;
   link?: string[];
   timeoutMinutes?: number;
+  /** Count the change from this commit. Set by the lane of the fleet; not accepted over HTTP. */
+  base?: string;
   lang: 'zh' | 'en';
 }
 
@@ -66,7 +68,7 @@ export class ReceiptDesk {
     const several = (name: string, values: string[] = []) => values.map(value => `--${name}=${value}`);
     const args = [TOOL, '--no-animation', `--lang=${order.lang}`, `--out=${folder}`, ...several('check', order.checks), ...several('link', order.link),
       ...(order.setup?.length === 0 ? ['--no-setup'] : several('setup', order.setup)),
-      ...(order.timeoutMinutes ? [`--timeout=${order.timeoutMinutes}m`] : []), ...(order.claim ? [`--claim=${order.claim}`] : []), ...(order.by ? [`--by=${order.by}`] : [])];
+      ...(order.timeoutMinutes ? [`--timeout=${order.timeoutMinutes}m`] : []), ...(order.claim ? [`--claim=${order.claim}`] : []), ...(order.by ? [`--by=${order.by}`] : []), ...(order.base ? [`--base=${order.base}`] : [])];
     // The channel (ipc) is how the tool hears that it should stop, or that we are gone.
     const child = spawn(process.execPath, args, { cwd: workspace.path, env: this.environment, windowsHide: true, stdio: ['ignore', 'ignore', 'pipe', 'ipc'] });
     let said = '';
@@ -112,6 +114,9 @@ export class ReceiptDesk {
     if (running?.job.id !== id) throw new HttpError(409, '这张收据已经打完了');
     await this.end(running);
   }
+
+  /** Resolves when the receipt of this workspace has been printed; at once when none is running. */
+  async settled(workspaceId: string): Promise<void> { await this.running.get(workspaceId)?.ended; }
 
   async dispose(): Promise<void> {
     await Promise.all([...this.running.values()].map(running => this.end(running)));

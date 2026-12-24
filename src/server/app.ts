@@ -52,6 +52,8 @@ export interface AppDeps {
   allowMockRuns?: boolean;
   /** 新聊天运行层；旧 Run 协议保留独立。 */
   chatHttp?: (req: IncomingMessage, res: ServerResponse) => Promise<boolean>;
+  /** /api/fleet 下面的全部接口。 */
+  fleetHttp?: (req: IncomingMessage, res: ServerResponse) => Promise<boolean>;
 }
 
 const MAX_BODY = 1_000_000;
@@ -385,6 +387,7 @@ export function createApp(deps: AppDeps) {
       const binaryBody = method === 'POST' && url.pathname === ARCHIVE_IMPORT_PATH;
       const sec = checkRequest(req, { port: config.port, devOrigins: config.devOrigins, token: deps.token, binaryBody });
       if (!sec.ok) return send(res, sec.status, { error: sec.reason });
+      if (deps.fleetHttp && await deps.fleetHttp(req, res)) return;
       if (deps.chatHttp && await deps.chatHttp(req, res)) return;
       if (!url.pathname.startsWith('/api/')) {
         if (method !== 'GET' && method !== 'HEAD') return send(res, 405, { error: '不支持的方法' });

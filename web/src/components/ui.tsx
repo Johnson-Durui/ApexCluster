@@ -43,6 +43,7 @@ const ICONS = {
   'chevron-left': <path d="m15 18-6-6 6-6" />,
   grip: <><circle cx="9" cy="5" r="1" /><circle cx="9" cy="12" r="1" /><circle cx="9" cy="19" r="1" /><circle cx="15" cy="5" r="1" /><circle cx="15" cy="12" r="1" /><circle cx="15" cy="19" r="1" /></>,
   history: <><path d="M4 6h16M4 12h16M4 18h10" /><circle cx="19" cy="18" r="2" /></>,
+  fleet: <><circle cx="12" cy="5" r="2" /><circle cx="5" cy="18" r="2" /><circle cx="12" cy="18" r="2" /><circle cx="19" cy="18" r="2" /><path d="M12 7v9M12 11H5v5M12 11h7v5" /></>,
   review: <><path d="M6 3h9l4 4v14H6z" /><path d="M14 3v5h5M10 14h6M13 11v6" /></>,
 } as const;
 

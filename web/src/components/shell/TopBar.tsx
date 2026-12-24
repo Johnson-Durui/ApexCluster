@@ -35,7 +35,7 @@ export function ConnChip({ state, active = false, className = '' }: { state: Con
 }
 
 type Fallback = { title: ReactNode; actions?: ReactNode };
-const DEV_NAMES: Record<string, string> = { trace: '执行轨迹', observatory: '分工图', thread: '聊天', inspector: '明细' };
+const DEV_NAMES: Record<string, string> = { trace: '执行轨迹', observatory: '分工图', thread: '聊天', inspector: '明细', fleet: '集群' };
 
 export function routeFallback(route: string, locale: Locale = 'zh'): Fallback {
   const t = (zh: string, en: string) => locale === 'en' ? en : zh;
@@ -44,6 +44,7 @@ export function routeFallback(route: string, locale: Locale = 'zh'): Fallback {
   const reviews = { label: t('评审', 'Reviews'), href: '#/history' };
   if (path === '/' || path === '') return { title: <Crumb current={params.get('chat') ? t('正在打开聊天…', 'Opening the chat…') : t('新聊天', 'New chat')} /> };
   if (path === '/history') return { title: <Crumb current={reviews.label} />, actions: <a className="btn primary" href="#/new"><Icon name="plus" size={15} />{t('新建评审', 'New review')}</a> };
+  if (path === '/fleet') return { title: <Crumb current={t('集群', 'Fleet')} /> };
   if (path === '/new') return { title: <Crumb trail={[reviews]} current={t('新建评审', 'New review')} page />, actions: <a className="btn ghost" href="#/history">{t('取消', 'Cancel')}</a> };
   if (path === '/environment') return { title: <Crumb current={t('设置', 'Settings')} /> };
   if (/^\/runs\/[^/]+$/.test(path)) return { title: <Crumb trail={[reviews]} current={t('评审详情', 'Review')} /> };

@@ -168,6 +168,7 @@ export function run(command, { cwd, env, timeoutMs, log }) {
     child.once('exit', (exitCode, signal) => {
       // Something it left in the background may hold the pipe open. The command is over; the paper does not wait for that.
       clearTimeout(timer);
+      clearTimeout(lapse);
       lapse = setTimeout(() => {
         child.stdout.destroy();
         child.stderr.destroy();

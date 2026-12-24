@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState, type Ref } from 'react';
 import { api } from '../../lib/api';
 import { chatApi, type ChatSummary, type WorkspaceGrant } from '../../lib/chat-api';
+import { FLEET_UPDATED, fleetApi } from '../../lib/fleet-api';
 import { isFixedDemoId } from '../../lib/fixed-demo';
 import { useI18n } from '../../lib/i18n';
 import { useTheme } from '../../lib/theme';
@@ -17,9 +18,10 @@ import { setReachability } from './ShellSlots';
 /** Shown beside the name; Sidebar.test.tsx compares it with package.json. */
 export const VERSION = '3.0';
 
-export type NavKey = 'chat' | 'history' | 'environment';
+export type NavKey = 'chat' | 'fleet' | 'history' | 'environment';
 export const NAV_ITEMS: ReadonlyArray<{ key: NavKey; label: string; labelEn: string; href: string; icon: IconName }> = [
   { key: 'chat', label: '聊天', labelEn: 'Chats', href: '#/', icon: 'message' },
+  { key: 'fleet', label: '集群', labelEn: 'Fleet', href: '#/fleet', icon: 'fleet' },
   { key: 'history', label: '评审', labelEn: 'Reviews', href: '#/history', icon: 'review' },
   { key: 'environment', label: '设置', labelEn: 'Settings', href: '#/environment', icon: 'settings' },
 ];
@@ -30,6 +32,7 @@ const FILTER_FROM = 7;
 export function navCurrent(key: NavKey, route: string): 'page' | 'true' | undefined {
   const path = route.split('?')[0] || '/';
   if (key === 'chat') return path === '/' ? (parseChatHash(route).chatId ? 'true' : 'page') : undefined;
+  if (key === 'fleet') return path === '/fleet' ? 'page' : undefined;
   if (key === 'history') return path === '/history' ? 'page' : path === '/new' || /^\/runs\/[^/]+$/.test(path) ? 'true' : undefined;
   return path === '/environment' ? 'page' : undefined;
 }
@@ -104,6 +107,7 @@ export default function Sidebar({ route }: { route: string }) {
   const { theme, toggleTheme } = useTheme();
   const [chats, setChats] = useState<ChatSummary[]>([]);
   const [runs, setRuns] = useState<RunSummary[] | null>(null);
+  const [fleetTickets, setFleetTickets] = useState(0);
   const [workspaces, setWorkspaces] = useState<WorkspaceGrant[]>([]);
   const [gitByWs, setGitByWs] = useState<Record<string, GitStatusResponse>>({});
   const [error, setError] = useState('');
@@ -124,11 +128,13 @@ export default function Sidebar({ route }: { route: string }) {
     window.addEventListener('workbench:chat-created', created);
     window.addEventListener('workbench:chat-updated', updated);
     window.addEventListener('workbench:capabilities-changed', created);
+    window.addEventListener(FLEET_UPDATED, updated);
     return () => {
       window.removeEventListener('workbench:run-created', created);
       window.removeEventListener('workbench:chat-created', created);
       window.removeEventListener('workbench:chat-updated', updated);
       window.removeEventListener('workbench:capabilities-changed', created);
+      window.removeEventListener(FLEET_UPDATED, updated);
       if (updateTimer !== undefined) window.clearTimeout(updateTimer);
     };
   }, []);
@@ -142,6 +148,7 @@ export default function Sidebar({ route }: { route: string }) {
       .catch(cause => { if (!live()) return; setError(cause instanceof Error && cause.message ? cause.message : t('聊天记录读不出来', 'The chats could not be read')); setReachability('offline'); })
       .finally(() => { if (live()) setLoading(false); });
     api.get<RunSummary[]>('/api/runs', controller.signal).then(value => { if (live()) setRuns(value); }).catch(() => undefined);
+    fleetApi.summary(controller.signal).then(value => { if (live()) setFleetTickets(value.tickets); }).catch(() => undefined);
     chatApi.workspaces(controller.signal)
       .then(res => {
         if (!live()) return;
@@ -194,7 +201,7 @@ export default function Sidebar({ route }: { route: string }) {
       </a>
     ) : null}
 
-    <SidebarNav route={route} counts={counts} />
+    <SidebarNav route={route} counts={{ ...counts, fleet: fleetTickets }} />
 
     <section className="side-workspaces" aria-label={t('项目', 'Projects')}>
       <div className="side-sec-head">

@@ -17,15 +17,20 @@ const ChatPage = lazy(() => import('./pages/chat/ChatPage'));
 const NewPage = lazy(() => import('./pages/new/NewPage'));
 const EnvironmentPage = lazy(() => import('./pages/environment/EnvironmentPage'));
 const RunPage = lazy(() => import('./pages/run/RunPage'));
+const FleetPage = lazy(() => import('./pages/fleet/FleetPage'));
 const TracePage = import.meta.env.DEV ? lazy(() => import('./dev/trace/TracePage')) : null;
 const ObservatoryPreview = import.meta.env.DEV ? lazy(() => import('./dev/observatory/ObservatoryPreview')) : null;
 const ThreadPreview = import.meta.env.DEV ? lazy(() => import('./dev/thread/ThreadPreview')) : null;
 const InspectorPreview = import.meta.env.DEV ? lazy(() => import('./dev/inspector/InspectorPreview')) : null;
+const FleetPreview = import.meta.env.DEV ? lazy(() => import('./dev/fleet/FleetPreview')) : null;
 
 export function navigate(path: string) { window.location.hash = path; }
 
-type Section = 'chat' | 'runs' | 'new' | 'environment' | 'run' | 'trace' | 'observatory' | 'thread' | 'inspector' | 'missing';
-const DEV_SECTIONS: Record<string, Section> = { '/dev/trace': 'trace', '/dev/observatory': 'observatory', '/dev/thread': 'thread', '/dev/inspector': 'inspector' };
+type Section = 'chat' | 'fleet' | 'runs' | 'new' | 'environment' | 'run' | 'trace' | 'observatory' | 'thread' | 'inspector' | 'fleet-dev' | 'missing';
+const DEV_SECTIONS: Record<string, Section> = { '/dev/trace': 'trace', '/dev/observatory': 'observatory', '/dev/thread': 'thread', '/dev/inspector': 'inspector', '/dev/fleet': 'fleet-dev' };
+
+/** These pages fill the frame and scroll inside. */
+const FULL_SCREEN: Partial<Record<Section, string>> = { run: ' is-run', chat: ' is-chat', fleet: ' is-fleet', 'fleet-dev': ' is-fleet' };
 
 function AppContent() {
   const { t } = useI18n();
@@ -35,7 +40,7 @@ function AppContent() {
   const main = useRef<HTMLElement>(null);
   const routePath = route.split('?')[0] || '/';
   const routeId = /^\/runs\/([A-Za-z0-9._-]+)$/.exec(routePath)?.[1];
-  const section: Section = routePath === '/' ? 'chat' : routePath === '/history' ? 'runs' : routePath === '/new' ? 'new' : routePath === '/environment' ? 'environment' : routeId ? 'run' : import.meta.env.DEV && DEV_SECTIONS[routePath] ? DEV_SECTIONS[routePath] : 'missing';
+  const section: Section = routePath === '/' ? 'chat' : routePath === '/fleet' ? 'fleet' : routePath === '/history' ? 'runs' : routePath === '/new' ? 'new' : routePath === '/environment' ? 'environment' : routeId ? 'run' : import.meta.env.DEV && DEV_SECTIONS[routePath] ? DEV_SECTIONS[routePath] : 'missing';
 
   useEffect(() => {
     const handle = () => setRoute(window.location.hash.slice(1) || '/');
@@ -81,11 +86,12 @@ function AppContent() {
     <Sidebar route={route} />
     <div className="app-main">
       <TopBar route={route} />
-      <main id="main-content" ref={main} tabIndex={-1} className={`app-view${section === 'run' ? ' is-run' : section === 'chat' ? ' is-chat' : ''}`}>
-        {/* one boundary for the whole chat section (ChatPage stays mounted); resetKey clears a crash on every route change */}
-        <PageBoundary key={section === 'chat' ? 'chat' : route} resetKey={route}>
+      <main id="main-content" ref={main} tabIndex={-1} className={`app-view${FULL_SCREEN[section] ?? ''}`}>
+        {/* one boundary for the whole chat section, and one for the fleet (both pages stay mounted); resetKey clears a crash on every route change */}
+        <PageBoundary key={section === 'chat' || section === 'fleet' ? section : route} resetKey={route}>
           <Suspense fallback={<div role="status" className="loading">{t('正在打开…', 'Loading…')}</div>}>
             {section === 'chat' ? <ChatPage />
+              : section === 'fleet' ? <FleetPage route={route} />
               : section === 'runs' ? <HomePage />
               : section === 'new' ? <NewPage onCreated={(run: Run) => navigate(`/runs/${run.id}`)} />
               : section === 'environment' ? <EnvironmentPage />
@@ -94,6 +100,7 @@ function AppContent() {
               : section === 'observatory' && ObservatoryPreview ? <ObservatoryPreview />
               : section === 'thread' && ThreadPreview ? <ThreadPreview />
               : section === 'inspector' && InspectorPreview ? <InspectorPreview />
+              : section === 'fleet-dev' && FleetPreview ? <FleetPreview />
               : <div className="page"><EmptyState title={t('这个页面不存在', 'Page not found')} icon="help"><div className="empty-actions"><a href="#/" className="btn primary">{t('回到聊天', 'Back to the chat')}</a><a href="#/history" className="btn">{t('评审', 'Reviews')}</a></div></EmptyState></div>}
           </Suspense>
         </PageBoundary>

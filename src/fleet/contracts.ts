@@ -92,6 +92,8 @@ export interface FleetWorkspace {
   takeBack(candidateId: string, commit: string): Promise<Landing>;
   /** Lands a held candidate although its receipt has open questions. Only a person can ask for this. */
   accept(candidateId: string): Promise<Landing>;
+  /** What the trunk got after this commit, oldest first. Git knows it even when the program ended before it could write it down. */
+  landedSince(commit: string): Promise<{ candidateId: string; takenBack: boolean; landing: Landing }[]>;
   /** Fast-forwards the user's branch to the trunk, or says why git would not. */
   promote(): Promise<{ commit: string }>;
   receipt(receiptId: string): { html: Buffer; name: string } | null;

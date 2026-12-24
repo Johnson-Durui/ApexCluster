@@ -107,6 +107,7 @@ export class DesktopHost {
     if (!force) {
       const active = countActiveWork(this.dataDir);
       active.tasks += this.runtime.chats?.list().filter(c => !c.problem).reduce((count, c) => count + this.runtime.chats!.get(c.id).tasks.filter(t => ['queued', 'running', 'waiting_user', 'waiting_children'].includes(t.status)).length, 0) ?? 0;
+      active.tasks += this.runtime.fleet?.activeCount ?? 0;
       if (active.tasks || active.jobs) {
         this.write(protocolLine({ type: 'busy', ...active }));
         return;

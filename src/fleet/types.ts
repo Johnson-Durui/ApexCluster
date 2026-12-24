@@ -134,6 +134,8 @@ export interface AgentRow {
   refusals: number;
   returns: number;
   createdAt: string; updatedAt: string;
+  /** Only while a step runs: which one, the mail in its prompt, and how many notices there were. After a kill it tells the next start what was cut off. */
+  shown?: { step: string; mail: string[]; notices: number };
 }
 /** A word from the program to one agent, shown in its next step. */
 export interface Notice { kind: 'refused' | 'returned' | 'landed' | 'child' | 'budget' | 'owner' | 'default' | 'rule' | 'finish' | 'retry' | 'interrupted' | 'gate'; text: string }
@@ -186,6 +188,33 @@ export interface AlertRow {
   /** How often the same thing was seen again; one alert, not many. */
   again: number;
   closed: boolean;
+  /** Names the matter, so that it is not raised a second time after a restart. */
+  key: string;
+  /** reader: a model that read along found it. It is an opinion, but `quote` stands word for word in what was written. */
+  by: 'program' | 'reader';
+  quote: string | null;
+}
+
+/** Nothing new starts at these seats. Models of other vendors go on: each has its own limit and its own key. */
+export interface PauseRow {
+  runner: RunnerKind;
+  /** null: all models of the runner. */
+  family: string | null; model: string | null;
+  until: string | null; reason: string;
+}
+
+/** What the reader has done so far: a model of its own that reads what agents write to each other. It can only raise alerts. */
+export interface ReadingRow {
+  /** The one under way. */
+  open: { id: string; to: number } | null;
+  /** Everything up to this event has been looked at or left out. */
+  to: number;
+  times: number; failed: number;
+  /** Lines shown to it, and lines that did not fit. */
+  lines: number; left: number;
+  /** What it said that became an alert, and what was thrown away because the quote is not in the line it names. */
+  found: number; refused: number;
+  tokens: number; usd: number;
 }
 
 export type TicketKind = 'question' | 'budget' | 'runner' | 'doubt' | 'landing' | 'final' | 'alert';
@@ -244,6 +273,9 @@ export interface MissionState {
   /** other-family: changes are looked at by a model of another vendor before they are tested and landed. */
   review: 'none' | 'other-family';
   web: boolean;
+  /** Reads what the agents write to each other. null: nobody does. */
+  reader: Seat | null;
+  reading: ReadingRow;
   simulated: boolean;
   agents: Record<string, AgentRow>;
   /** Ids in the order of creation. */
@@ -256,14 +288,15 @@ export interface MissionState {
   alerts: Record<string, AlertRow>;
   tickets: Record<string, TicketRow>;
   candidates: Record<string, CandidateRow>;
-  pauses: Partial<Record<RunnerKind, { until: string | null; reason: string }>>;
+  /** By a key that state.ts makes: see pauseKey. */
+  pauses: Record<string, PauseRow>;
   promoted: { commit: string; at: string } | null;
   totals: {
     steps: number; failedSteps: number; tokens: number; usd: number; usdKnown: boolean;
     messages: number; ownerMessages: number; refusals: number; landed: number; returned: number;
     lastOwnerAt: string;
   };
-  next: { agent: number; message: number; board: number; refusal: number; rule: number; alert: number; ticket: number; candidate: number; step: number };
+  next: { agent: number; message: number; board: number; refusal: number; rule: number; alert: number; ticket: number; candidate: number; step: number; reading: number };
 }
 /** The state keeps this many of each; older ones are read from the log. Unread messages are never dropped. */
 export const KEEP = { messages: 400, board: 300, refusals: 200, alerts: 300, candidates: 500 } as const;
@@ -285,7 +318,7 @@ export interface ToolDigest { op: 'list' | 'read' | 'search' | 'write' | 'delete
 
 export type Actor = 'program' | 'owner' | (string & {});
 interface Body {
-  'mission.created': { title: string; language: Language; request: MissionState['request']; limits: Limits; profile: Profile; workspace: WorkspaceInfo | null; checks: string[]; review: MissionState['review']; web: boolean; simulated: boolean };
+  'mission.created': { title: string; language: Language; request: MissionState['request']; limits: Limits; profile: Profile; workspace: WorkspaceInfo | null; checks: string[]; review: MissionState['review']; web: boolean; reader: Seat | null; simulated: boolean };
   'mission.status': { status: MissionStatus; why: string | null };
   'mission.limits': { limits: Partial<Limits> };
   'mission.workspace': { tip: string; trunk?: string };
@@ -297,6 +330,9 @@ interface Body {
   'agent.notice': { id: string; notice: Notice };
   'step.started': { id: string; agentId: string; n: number; promptRef: string; read: string[] };
   'step.ended': { id: string; agentId: string; status: StepStatus; usage: StepUsage | null; usd: number | null; basis: CostBasis; ms: number; exitConfirmed: boolean; failure: { kind: string; message: string } | null; said: string | null; notesRef: string | null; outputRef: string | null; tools: ToolDigest[]; progress: boolean };
+  /** `from` and `to`: the events it looks at. */
+  'reading.started': { id: string; from: number; to: number; lines: number; left: number; promptRef: string };
+  'reading.ended': { id: string; status: StepStatus; usage: StepUsage | null; usd: number | null; basis: CostBasis; ms: number; exitConfirmed: boolean; failure: { kind: string; message: string } | null; found: number; refused: number; outputRef: string | null };
   'report.filed': { agentId: string; report: ReportRow };
   'message.sent': Omit<MessageRow, 'at' | 'read'>;
   'board.posted': Omit<BoardRow, 'at'>;
@@ -311,8 +347,8 @@ interface Body {
   'ticket.answered': { id: string; answer: string; by: 'owner' | 'default' };
   'candidate.made': Omit<CandidateRow, 'at' | 'state' | 'why' | 'checkedBy' | 'landed' | 'receiptId' | 'verdict'>;
   'candidate.state': { id: string; state: CandidateState; why?: CandidateRow['why']; checkedBy?: string; landed?: string; receiptId?: string; verdict?: HostFacts['verdict']; files?: string[] };
-  'runner.paused': { runner: RunnerKind; until: string | null; reason: string };
-  'runner.resumed': { runner: RunnerKind };
+  'runner.paused': { key: string } & PauseRow;
+  'runner.resumed': { key: string };
 }
 export type FleetEventType = keyof Body;
 export type FleetEventData<T extends FleetEventType> = Body[T];
