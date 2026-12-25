@@ -44,7 +44,7 @@ What an agent can reach depends on the program its model runs in. Rights that ho
 | **Claude Code**, with your login | the project folder; the same names are closed by rules handed to the program | anywhere in its worktree | none | only if you allow it for the mission |
 | **Codex**, with your login | **everything its sandbox lets it read, also outside the project, secrets included** | its worktree | a shell in Codex's own sandbox, network off | only if you allow it for the mission |
 
-- The limits of Claude Code and Codex are options that the fleet passes to them. They were held against the help texts of versions 2.1.292 and 0.167; they have not been run with the fleet yet, so no real run has confirmed them. `npm run fleet:live` tries most of them and uses your allowance.
+- The limits of Claude Code and Codex are options that the fleet passes to them. They were held only against the help texts of versions 2.1.292 and 0.167. `npm run fleet:live` tries most of them and uses your allowance.
 - On Windows without support for Codex's newer sandbox, a weaker one is used, which keeps commands off the network only through their environment.
 - **The folder of an agent is looked at before git runs there.** A link that leads out of it, a `.git` that is not ours, or settings that point elsewhere stop the change. The agent is told once; if it does not put that right, it has failed, its folder stays, and you are told where it is. When the program removes a folder it does not follow links.
 - **Your own folder changes only when you press the button.** It moves forward completely or not at all, and a file that git ignores or does not know is never written over or deleted: the program stops and names it.

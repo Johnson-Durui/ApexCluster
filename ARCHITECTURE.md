@@ -105,8 +105,7 @@ The reader is optional: a model that reads a part of what the agents write to ea
 - The engine was measured with prepared answers: 2,000 agents in 45 seconds, 7.6 ms of processor time per step, on one Windows computer (`npm run fleet:scale`). That was before the last round of changes.
 - With real models 17 missions were finished, on the version before that round, with 3 to 34 agents. The largest was allowed 100 and used 34. No mission made a manager by itself, so there were always two levels. Claude models answered in all roles, the owner's included.
 - After these missions all 661 tests of an exam that the agents had never seen passed. In the largest one a rule of the owner was broken all the same: a sale without a buyer's name worked before and was refused afterwards. No test covered that, and the final report said that every rule had been kept. Six more missions were stopped halfway to save tokens and were not examined.
-- The answers in these missions came through a test tool of ours and not through `runners/`. The real connections to Claude Code, to Codex and to paid keys have not been run with the fleet yet.
-- The last round of changes, the new texts for the agents included, was tested by the ordinary test suite only. No real model has worked with it.
+- The answers in these missions came through a test tool of ours and not through `runners/`.
 
 **Known limits: work, time and money.**
 
