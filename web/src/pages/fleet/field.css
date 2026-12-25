@@ -12,7 +12,8 @@
 .ff-legend b{font-family:var(--num);font-size:15px;font-weight:400;font-variant-numeric:lining-nums;color:var(--ink)}
 .fleet-mark{flex:none}
 
-.ff-stage{position:relative;min-width:0;min-height:0;overflow:auto}
+/* never sideways: until the picture is laid out anew it is as wide as before the scroll bar came */
+.ff-stage{position:relative;min-width:0;min-height:0;overflow:hidden auto}
 .ff-plane{position:relative;width:100%}
 .ff-plane.is-hot{cursor:pointer}
 .ff-plane>canvas{position:absolute;top:0;left:0;transition:opacity var(--t-comp) var(--ease-out)}

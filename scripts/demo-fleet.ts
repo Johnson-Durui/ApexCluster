@@ -1,6 +1,7 @@
 // npm run demo:fleet: a whole mission of the fleet on the sample project, without a key, a model or Docker.
 // What the agents say and write is written down in demo/fleet. Who works when, the files, git, the tests, the
-// receipts, the landing and what is found on the way are real.
+// receipts, the landing and what is found on the way are real. With --open the browser opens by itself.
+import { spawn } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { story } from '../demo/agent.js';
@@ -38,6 +39,12 @@ export async function startFleetDemo({ folder = path.join(root, 'data', 'demo-fl
   return { workbench, fleet, project, missionId: state.id, url: `${origin}/#/fleet?mission=${state.id}` };
 }
 
+/** The address is printed too, so it does not matter when there is nothing to open it with. */
+function openInBrowser(url: string): void {
+  const [command, ...args] = process.platform === 'win32' ? ['rundll32', 'url.dll,FileProtocolHandler'] : [process.platform === 'darwin' ? 'open' : 'xdg-open'];
+  spawn(command!, [...args, url], { detached: true, stdio: 'ignore' }).on('error', () => undefined).unref();
+}
+
 if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1])) {
   const language = demoLanguage(process.argv.slice(2));
   const { url, project } = await startFleetDemo({ language });
@@ -62,4 +69,5 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.a
   The files, git, the tests, the receipts and the landing are real: ${project}
   Press Ctrl-C to stop.
 `);
+  if (process.argv.includes('--open')) openInBrowser(url);
 }
