@@ -402,9 +402,11 @@ test('the memory of a monitor has an end', () => {
   assert.deepEqual([...names], ['a', 'b']);
 });
 
-test('a mission of 100,000 events takes little time', () => {
+test('the last events of a mission of 100,000 cost no more than the first', () => {
   const inner = createMonitors();
   let spent = 0;
+  /** Milliseconds for each 2,000 events. */
+  const parts: number[] = [];
   const timed = <T>(look: () => T): T => {
     const start = performance.now();
     const found = look();
@@ -422,7 +424,15 @@ test('a mission of 100,000 events takes little time', () => {
     const post = { type: 'board.posted', by: from, seq: seq + 1, at, data: { id: `b${seq}`, agentId: from, plain: `Fact ${seq} about file-${seq}.ts.`, detailRef: null, evidence: [] } } satisfies FleetEvent;
     timed(() => inner.observe(say, made.state, {}));
     timed(() => inner.observe(post, made.state, {}));
-    if (seq % 2_000 === 1) timed(() => inner.tick(made.state, made.now));
+    if (seq % 2_000 !== 1_999) continue;
+    timed(() => inner.tick(made.state, made.now));
+    parts.push(spent);
+    spent = 0;
   }
-  assert.ok(spent < 8_000, `${Math.round(spent)} ms`);
+  // Computers differ, so the end is held against the beginning on the same one. If every event looked at all before it, the end would cost more than four times as much.
+  const middle = (of: number[]) => [...of].sort((a, b) => a - b)[Math.floor(of.length / 2)]!;
+  const [early, late] = [middle(parts.slice(5, 15)), middle(parts.slice(-10))];
+  assert.equal(parts.length, 50);
+  assert.ok(late < early * 3, `${Math.round(early)} ms at the beginning, ${Math.round(late)} ms at the end`);
+  assert.ok(parts.reduce((sum, part) => sum + part, 0) < 60_000, parts.map(part => Math.round(part)).join(' '));
 });

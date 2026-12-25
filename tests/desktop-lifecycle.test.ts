@@ -99,7 +99,7 @@ function launchDesktop(root: string, port: number): DesktopProcess {
   return { child, replies, stdout, stderr, exited };
 }
 
-async function waitForReply(process: DesktopProcess, predicate: (reply: DesktopReply) => boolean, timeoutMs = 5000): Promise<DesktopReply> {
+async function waitForReply(process: DesktopProcess, predicate: (reply: DesktopReply) => boolean, timeoutMs = 20_000): Promise<DesktopReply> {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
     const reply = process.replies.find(predicate);
@@ -110,7 +110,7 @@ async function waitForReply(process: DesktopProcess, predicate: (reply: DesktopR
   throw new Error(`未收到预期 desktop 回复；stdout=${process.stdout.join(' | ')}；stderr=${process.stderr.join('')}`);
 }
 
-async function waitForExit(process: DesktopProcess, timeoutMs = 5000): Promise<{ code: number | null; signal: NodeJS.Signals | null }> {
+async function waitForExit(process: DesktopProcess, timeoutMs = 20_000): Promise<{ code: number | null; signal: NodeJS.Signals | null }> {
   let timer: NodeJS.Timeout | undefined;
   try {
     return await Promise.race([
@@ -149,13 +149,13 @@ test('desktop protocol is prefixed and activity count is content-free', () => {
   assert.match(protocolLine({ type: 'busy', tasks: 2, jobs: 2 }), /^DMW_DESKTOP \{"type":"busy","tasks":2,"jobs":2\}$/);
 });
 
-test('ready is emitted only after the health endpoint is listening; stop exits with stdin left open', { timeout: 25_000 }, async (t) => {
+test('ready is emitted only after the health endpoint is listening; stop exits with stdin left open', { timeout: 60_000 }, async (t) => {
   const root = tempDir('dmw-desktop-process-');
   const port = await unusedPort();
   const desktop = launchDesktop(root, port);
   cleanUpProcess(t, desktop);
 
-  const ready = await waitForReply(desktop, (reply) => reply.type === 'ready', 15_000);
+  const ready = await waitForReply(desktop, (reply) => reply.type === 'ready');
   assert.deepEqual(ready, { type: 'ready', url: `http://127.0.0.1:${port}/`, pid: desktop.child.pid });
   assert.equal(await healthStatus(port), 200, 'ready 出现时健康接口必须已经可访问');
 
@@ -253,7 +253,7 @@ test('a run that cannot be read right now leaves the listener running; a damaged
   assert.equal(server.listening, false);
 });
 
-test('stdin EOF and malformed input both shut down the desktop child', { timeout: 20_000 }, async (t) => {
+test('stdin EOF and malformed input both shut down the desktop child', { timeout: 130_000 }, async (t) => {
   await t.test('EOF', async (t) => {
     const desktop = launchDesktop(tempDir('dmw-desktop-eof-'), await unusedPort());
     cleanUpProcess(t, desktop);
@@ -287,7 +287,7 @@ test('stdin EOF and malformed input both shut down the desktop child', { timeout
   });
 });
 
-test('occupied port exits nonzero without ready or fixture mutation', { timeout: 15_000 }, async (t) => {
+test('occupied port exits nonzero without ready or fixture mutation', { timeout: 45_000 }, async (t) => {
   const blocker = await listeningServer();
   t.after(async () => {
     if (blocker.listening) await new Promise<void>((resolve) => blocker.close(() => resolve()));

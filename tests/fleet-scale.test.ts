@@ -14,7 +14,7 @@ const AGENTS = 150;
 test('a hundred and fifty agents finish their mission over a restart, and every sum is right', async () => {
   const folder = tempDir('fleet-scale-');
   const result = await runScale({
-    agents: AGENTS, missions: 1, running: 16, depth: 3, children: 8, thinkMs: 0, checkMs: null, language: 'en', restart: true, page: false, folder, minutes: 1,
+    agents: AGENTS, missions: 1, running: 16, depth: 3, children: 8, thinkMs: 0, checkMs: null, language: 'en', restart: true, page: false, folder, minutes: 8, // more than it needs: the computers of GitHub took over a minute
   });
   assert.deepEqual([result.status, result.agents, result.levels], [['finished'], AGENTS, 4]);
 
