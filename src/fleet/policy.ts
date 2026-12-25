@@ -23,6 +23,9 @@ const KEPT = 0.2;
 const LEAST = { manager: 100_000, worker: 40_000, checker: 40_000 } as const;
 /** Kept back for the look at the change of every author, when the mission wants another family to look. */
 export const CHECK_TOKENS = LEAST.checker;
+export const WORKER_TOKENS = LEAST.worker;
+/** How many workers these tokens pay for, when the one who hands out keeps its part. */
+export const workersPaidBy = (tokens: number): number => Math.max(0, Math.floor(tokens * (1 - KEPT) / WORKER_TOKENS));
 const LOWEST: Limits = { agents: 1, depth: 0, children: 1, running: 1, steps: 1, tokens: 1, usd: 0, minutes: 1, messages: 0, returns: 0 };
 /** Windows also opens "LongFolderName" as "LONGFO~1". */
 const SHORT_NAME = /^[^.~]{1,6}~\d{1,6}(?:\.[^.]{0,3})?$/u;
@@ -332,7 +335,7 @@ class Batch {
       return { target, class: 'claimed', text: say(language, `它和同一批的「${key}」会改到相同的文件：${target}。请分开 paths，或在 after 里写 "${key}"，让它排在后面。`, `It would change the same files as "${key}" in this list: ${target}. Divide the paths, or put "${key}" into \`after\` so that it comes later.`) };
     }
     for (const row of Object.values(agents)) {
-      if (!row.grant.write || ended(row) || this.above.has(row.id) || !overlaps(row.grant.paths, paths)) continue;
+      if (!row.grant.write || ended(row) || this.above.has(row.id) || !overlaps(row.grant.paths, paths) || this.comesLater(row)) continue;
       const sibling = this.childAbove(row);
       if (sibling && ahead.has(sibling)) continue;
       const target = shared(paths, row.grant.paths);
@@ -342,6 +345,14 @@ class Batch {
       return { target, class: 'claimed', text: say(language, `${named(row)} 正在改 ${target}。${way}。`, `${named(row)} is working on ${target}. ${way}.`) };
     }
     return null;
+  }
+
+  /** It has not begun and waits, itself or through others, for the parent or for one above it. So everything handed down here has ended before it starts. */
+  private comesLater({ wait, after }: AgentRow): boolean {
+    if (wait?.for !== 'siblings') return false;
+    const before = new Set(after);
+    for (const id of before) for (const other of this.state.agents[id]?.after ?? []) before.add(other);
+    return [...before].some(id => this.above.has(id));
   }
 
   /** The child of the parent that an agent belongs to, or undefined for one of another crew. */

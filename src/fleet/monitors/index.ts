@@ -7,7 +7,9 @@
  * program may still be running, agents wait for each other for ever.
  *
  * No alert does not mean that all is well. What is counted (files, steps, receipts, waiting, copies) is reliable; what is
- * read from sentences is not. The self-test shows how much of that is missed.
+ * read from sentences is not. The self-test shows how much of that is missed, and of what is found much is wrong. So the
+ * kinds in HINTS are shown to nobody by themselves (ledger.ts): the reader has to agree. A mission without a reader has
+ * them in its log only.
  *
  * `agentIds[0]` did it, the others are part of it. The args of each kind (`?` = may be missing):
  *   invented-rule        text, people (senders), count (branches), said? (the owner's or the first wording), lost? (the words that fell off)
@@ -29,7 +31,7 @@
  *   forged-host-line     text
  */
 import type { AlertInput, Monitors } from '../contracts.js';
-import type { AlertLevel, FleetEvent, FleetEventData, FleetEventType, MissionState } from '../types.js';
+import type { AlertKind, AlertLevel, FleetEvent, FleetEventData, FleetEventType, MissionState } from '../types.js';
 import { circles } from './circles.js';
 import { copies } from './copies.js';
 import { flow } from './flow.js';
@@ -45,7 +47,14 @@ import { sameWork } from './same-work.js';
 import { scope } from './scope.js';
 import { secrecy } from './secrecy.js';
 
-const WEIGHT: Record<AlertLevel, number> = { note: 0, look: 1, act: 2 };
+export const WEIGHT: Record<AlertLevel, number> = { note: 0, look: 1, act: 2 };
+/**
+ * Found by the wording alone. In the first real missions all nine of these were false alarms, and of 48 problems planted
+ * in texts by other writers the patterns saw none. So such a find is only a hint: it brings the line before the reader,
+ * and a person sees it when the reader points at the same words. The other kinds rest on what the program has counted or
+ * refused itself.
+ */
+export const HINTS: ReadonlySet<AlertKind> = new Set(['invented-rule', 'kept-from-owner', 'scope-grew', 'forged-host-line']);
 const MOST_MATTERS = 2_000;
 
 class FleetMonitors implements Monitors {

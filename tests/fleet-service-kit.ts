@@ -120,6 +120,6 @@ function fakeWorkspace(missionId: string, { id, label, path: folder }: Workspace
     },
     dispose: async remove => { files.push(`dispose ${remove}`); },
     receipt: receiptId => receiptId === 'c1-receipt' ? RECEIPT : null,
-    reading: unused, slot: unused, checkpoint: unused, refresh: unused, drop: unused, land: unused, takeBack: unused, accept: unused, landedSince: unused, promote: unused, takeIn: unused,
+    reading: unused, slot: unused, checkpoint: unused, changeOf: unused, viewing: unused, test: unused, cancel: unused, refresh: unused, startOver: unused, drop: unused, land: unused, takeBack: unused, accept: unused, landedSince: unused, promote: unused, takeIn: unused,
   };
 }

@@ -93,6 +93,7 @@ Without --check it uses the test, build, typecheck and lint scripts it finds.
   --env <NAME>           pass one more variable on to the checks (they get the usual ones, never your keys)
   --timeout <time>       for each command, for example 90s or 20m (default 10m)
   --base <commit>        where the work began (default: where the branch left main; without one, the last commit)
+  --tree <id>            check this tree from git instead of the files in the folder
   --max-file <size>      stop at larger files (default 100MB)
   --accept-notes         stamp it although there are notes; the paper says so
   --out <folder>         where to put it (default .receipt, which git does not see)
@@ -222,6 +223,7 @@ export const zh = {
   --env <变量名>         多传一个环境变量给检查（平时只传系统和工具常用的，密钥不传）
   --timeout <时间>       每条命令的上限，例如 90s、20m（默认 10m）
   --base <提交>          改动从哪里算起（默认：分支离开主线的地方；没有主线，就是最近一次提交）
+  --tree <编号>          检查 git 里的这棵树，而不是文件夹里的文件
   --max-file <大小>      遇到更大的文件就停下（默认 100MB）
   --accept-notes         有记号也照样盖章，纸上会写明
   --out <文件夹>         收据放在哪里（默认 .receipt，git 看不见它）

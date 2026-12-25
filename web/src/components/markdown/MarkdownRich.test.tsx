@@ -73,4 +73,14 @@ describe('MarkdownRich safe GFM & Mermaid renderer', () => {
     expect(html).toContain('mermaid');
     expect(html).toContain('查看源码');
   });
+
+  it('shows names and sums with every sign: only words that stand alone are emphasised', () => {
+    const shown = (text: string) => render(text).replace(/<[^>]+>/g, '');
+    for (const text of [
+      'The old one is member_list_2025.csv, keep memberlist2025.csv.', '删掉 会员_名单_2025.csv 就行', 'edit __init__.py and src/_old_/a.ts', 'MAX__RETRY__COUNT',
+      '2 * 3 * 4 = 24', '5 * or * 6', 'a ** b ** c',
+    ]) expect(shown(text)).toBe(text);
+    const html = render('_one_ and __two__, (_three_), **four**, *five*, ~~six~~, 见_这里_。');
+    for (const part of ['<em>one</em>', '<strong>two</strong>', '(<em>three</em>)', '<strong>four</strong>', '<em>five</em>', '<del>six</del>']) expect(html).toContain(part);
+  });
 });

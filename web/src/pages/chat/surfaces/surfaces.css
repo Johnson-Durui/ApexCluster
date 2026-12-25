@@ -1079,6 +1079,45 @@
   min-width: 0;
 }
 
+.fp-projects h3 {
+  margin: 0 0 4px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.fp-projects ul {
+  max-height: 132px;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.fp-projects .fp-entry-nav {
+  width: 100%;
+  min-height: 32px;
+  border-radius: 6px;
+}
+
+.fp-projects .fp-entry-nav:hover {
+  background: color-mix(in srgb, var(--ink) 5%, transparent);
+}
+
+.fp-projects .fp-entry-name {
+  flex: 0 1 auto;
+}
+
+.fp-projects small {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .fp-roots {
   display: flex;
   flex-wrap: wrap;

@@ -1,12 +1,15 @@
 /** What becomes of missions over their whole life: ordered, stopped, closed, and found again by the next start. */
 import assert from 'node:assert/strict';
-import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import fs, { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { open, type FileHandle } from 'node:fs/promises';
+import { syncBuiltinESMExports } from 'node:module';
 import path from 'node:path';
-import test from 'node:test';
+import test, { type TestContext } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { ConfigError } from '../src/config.js';
 import { loadFleetConfig } from '../src/fleet/config.js';
 import { MissionEngine } from '../src/fleet/engine.js';
+import type { FleetLog } from '../src/fleet/log.js';
 import type { FleetKit } from './fleet-service-kit.js';
 import { fakeRunner, fleetKit, order, profile, PROJECT, seat } from './fleet-service-kit.js';
 import { DEFAULT_LIMITS, type MissionState } from '../src/fleet/types.js';
@@ -56,6 +59,21 @@ test('the same order twice is one mission, also at the same moment and after a r
   assert.equal((await next.service.create(input)).state.id, first.state.id);
   assert.equal(next.service.list().length, 1);
   assert.equal(next.engines.length, 0);
+  await next.service.shutdown();
+});
+
+test('the same id with another order is refused, also while the first one is being made and after a restart', async () => {
+  const kit = fleetKit();
+  const input = order();
+  const other = { ...input, request: '只提醒，不要自动冻结。' };
+  const first = kit.service.create(input);
+  await assert.rejects(kit.service.create(other), refused(409, /内容不一样/));
+  await first;
+  await assert.rejects(kit.service.create(other), refused(409, /没有建/));
+  await kit.service.shutdown();
+  const next = kit.again();
+  await assert.rejects(next.service.create({ ...input, limits: { steps: 3 } }), refused(409, /内容不一样/));
+  assert.equal(next.service.list().length, 1);
   await next.service.shutdown();
 });
 
@@ -163,7 +181,7 @@ test('a mission that was paused counts as interrupted after a crash when a readi
 
 test('the list knows after a crash what was open and what had been answered, before any log is read', async () => {
   const kit = fleetKit();
-  const { id } = await start(kit);
+  await start(kit);
   const { log } = kit.engines[0]!.deps;
   const open = (ticket: string) => log.append({ type: 'ticket.opened', by: 'a1', data: { id: ticket, kind: 'question', agentId: 'a1', question: 'Which one?', options: [], ifNoAnswer: null, until: null, blocking: true, about: null } });
   open('t1');
@@ -172,6 +190,117 @@ test('the list knows after a crash what was open and what had been answered, bef
   assert.equal(kit.again().service.summary().tickets, 2);
   await log.commit({ type: 'ticket.answered', by: 'owner', data: { id: 't1', answer: 'the blue one', by: 'owner' } });
   assert.equal(kit.again().service.summary().tickets, 1);
+  await kit.service.shutdown();
+});
+
+test('after a crash the list says what the record says, also of a mission that did not run', async () => {
+  const kit = fleetKit();
+  const { id } = await start(kit);
+  await kit.service.act(id, { run: engine => engine.control('pause') });
+  // Something that is not written into the list at once.
+  const { log } = kit.engines[0]!.deps;
+  await log.commit({ type: 'agent.status', by: 'program', data: { id: 'a1', status: 'failed', why: 'unreadable' } });
+  assert.equal(JSON.parse(readFileSync(missionFile(kit, id), 'utf8')).summary.failed, 0);
+  const next = kit.again();
+  await next.service.recover();
+  assert.equal(next.service.list().find(item => item.id === id)?.failed, 1);
+  await next.service.shutdown();
+  await kit.service.shutdown();
+});
+
+test('the page of an agent gets its newest messages and hears how many came before them', async () => {
+  const kit = fleetKit();
+  const { id } = await start(kit);
+  const { log } = kit.engines[0]!.deps;
+  const mail = (count: number) => log.commit(...Array.from({ length: count }, (_, i) => ({
+    type: 'message.sent' as const, by: 'owner', data: { id: `m${i}`, from: 'owner', to: 'a1', kind: 'inform' as const, plain: `Number ${i}.`, bodyRef: null, replyTo: null, ifNoAnswer: null, hop: 0 },
+  })));
+  await mail(3);
+  assert.equal((await kit.service.agent(id, 'a1')).older, 0);
+  await mail(104);
+  const { messages, older } = await kit.service.agent(id, 'a1');
+  assert.deepEqual([messages.length, older, messages.at(-1)!.plain], [100, 7, 'Number 103.']);
+  await kit.service.shutdown();
+});
+
+test('a mission whose record can no longer be written counts as stopped, and leaves the memory', async t => {
+  const kit = fleetKit();
+  const { id } = await start(kit);
+  const probe = await open(process.execPath, 'r');
+  await probe.close();
+  const full = t.mock.method(Object.getPrototypeOf(probe) as FileHandle, 'datasync', async () => { throw new Error('ENOSPC: no space left on device'); });
+  const log = kit.engines[0]!.deps.log as FleetLog;
+  await assert.rejects(log.commit({ type: 'agent.status', by: 'program', data: { id: 'a1', status: 'ready' } }), /ENOSPC/);
+  full.mock.restore();
+  const [row] = kit.service.list();
+  assert.deepEqual([row!.status, row!.running], ['interrupted', 0]);
+  assert.match(row!.problem!, /ENOSPC/);
+  assert.deepEqual([kit.service.activeCount, kit.service.summary().running], [0, 0]);
+  await kit.service.closeIdle(Date.now() + LATER);
+  assert.equal(log.closed, true);
+  assert.equal((await kit.service.snapshot(id)).state.status, 'interrupted', 'read again from what is on the disk');
+  await kit.service.shutdown();
+});
+
+test('a change that was ordered back when the program ended: the next start hands the mission to its engine, also when it was over', async () => {
+  const kit = fleetKit();
+  const { id } = await start(kit, { workspaceId: PROJECT.id });
+  await kit.service.act(id, { run: engine => engine.control('finish') });
+  const { log } = kit.engines[0]!.deps;
+  await log.commit(
+    { type: 'candidate.made', by: 'a1', data: { id: 'c1', agentId: 'a1', title: '价格', commit: 'b'.repeat(40), files: ['prices.csv'] } },
+    { type: 'candidate.state', by: 'owner', data: { id: 'c1', state: 'landed', why: 'owner' } },
+  );
+  await kit.service.shutdown();
+
+  const next = kit.again();
+  await next.service.recover();
+  assert.deepEqual(next.engines.map(({ calls }) => calls), [[['start']]]);
+  await next.engines[0]!.deps.log.commit({ type: 'candidate.state', by: 'program', data: { id: 'c1', state: 'taken-back', why: 'owner' } });
+  await next.service.shutdown();
+
+  const third = kit.again();
+  await third.service.recover();
+  assert.equal(third.engines.length, 0, 'it is done');
+  await third.service.shutdown();
+});
+
+/** Another program holds files with this in their name until the answer is called. */
+function hold(t: TestContext, call: 'renameSync' | 'readFileSync', part: string): () => void {
+  const real = fs[call] as (...args: unknown[]) => unknown;
+  let held = true;
+  t.mock.method(fs, call, (...args: unknown[]) => {
+    if (held && args.some(arg => String(arg).includes(part))) throw Object.assign(new Error('EBUSY: resource busy or locked'), { code: 'EBUSY' });
+    return real(...args);
+  });
+  syncBuiltinESMExports();
+  t.after(() => { t.mock.restoreAll(); syncBuiltinESMExports(); });
+  return () => { held = false; };
+}
+
+test('a file of the list that is held makes nobody wait, and is written afterwards', { timeout: 60_000 }, async t => {
+  const kit = fleetKit();
+  const { id } = await start(kit);
+  const letGo = hold(t, 'renameSync', 'mission.json');
+  const began = performance.now();
+  await kit.service.act(id, { run: engine => engine.control('pause') });
+  assert.ok(performance.now() - began < 1_000, 'the program did not stand still');
+  assert.equal(JSON.parse(readFileSync(missionFile(kit, id), 'utf8')).summary.status, 'running');
+  letGo();
+  while (JSON.parse(readFileSync(missionFile(kit, id), 'utf8')).summary.status !== 'paused') await new Promise(resolve => { setTimeout(resolve, 100); });
+  await kit.service.shutdown();
+});
+
+test('a record that is held for a moment while the program starts is no damaged one', async t => {
+  const kit = fleetKit();
+  const { id } = await start(kit);
+  const next = kit.again();
+  const letGo = hold(t, 'readFileSync', path.join('events', 'events-'));
+  await next.service.recover();
+  assert.deepEqual(next.service.list().map(({ status, problem }) => [status, problem]), [['interrupted', undefined]]);
+  letGo();
+  assert.equal((await next.service.snapshot(id)).state.status, 'interrupted');
+  await next.service.shutdown();
   await kit.service.shutdown();
 });
 

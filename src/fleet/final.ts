@@ -5,6 +5,7 @@
 import type { Ledger } from './ledger.js';
 import { inline } from './prompt-text.js';
 import { say } from './say.js';
+import { testsLine } from './tests-line.js';
 import type { CandidateRow, MissionState } from './types.js';
 import { openTickets } from './waits.js';
 
@@ -33,7 +34,22 @@ export function landedFacts({ candidates, review }: MissionState): { all: number
 function usualQuestion(state: MissionState): string | null {
   const { workspace, promoted, totals } = state;
   if (!workspace || !(totals.landed || promoted) || workspace.tip === (promoted?.commit ?? workspace.base)) return null;
-  return bringIn(state, workspace.trunk!) + leftOnBranches(state);
+  return [...promoted ? [] : inItsWords(state), bringIn(state, workspace.trunk!) + leftOnBranches(state)].join('\n');
+}
+
+const POINTS = 8;
+/** What the lead says was done and what it left open, before the person says yes to it. The words are its own and are marked so. */
+function inItsWords({ language, agents }: MissionState): string[] {
+  const report = Object.values(agents).find(({ parentId }) => parentId === null)?.report;
+  if (!report) return [];
+  const t = (zh: string, en: string) => say(language, zh, en);
+  const points = (head: string, all: string[]) => all.length ? [head, ...all.slice(0, POINTS).map(point => `- ${inline(point)}`),
+    ...all.length > POINTS ? [t(`- 还有 ${all.length - POINTS} 条，在它的报告里`, `- ${all.length - POINTS} more, in its report`)] : []] : [];
+  return [
+    ...report.plain.trim() ? [t(`负责人说做了什么：${inline(report.plain, 700)}`, `What was done, in the words of the lead: ${inline(report.plain, 700)}`)] : [],
+    ...points(t('它说没做成或跳过的：', 'What it says failed or was left out:'), report.failures),
+    ...points(t('它留给你决定、还没定的：', 'What it left open for you to decide:'), report.open),
+  ];
 }
 
 /** Changes that no other family could look at, and that the person did not want without that. */
@@ -47,17 +63,22 @@ function leftOnBranches(state: MissionState): string {
 }
 
 function bringIn(state: MissionState, trunk: string): string {
-  const { language, promoted, workspace } = state;
+  const { language, promoted, workspace, candidates } = state;
   const { all, passed, untested, accepted, unseen } = landedFacts(state);
   const { branch } = workspace!;
   const main = say(language, branch ? ` ${branch} ` : '你的分支', branch ?? 'your branch');
-  const ask = say(language, `合进${main}吗？`, `Bring this into ${main}?`);
+  const ask = say(language, `合进${main}吗？合进去，你文件夹里的文件会跟着变；先放着，它们就留在这个分支上，以后也能合。`,
+    `Bring this into ${main}? If you do, the files in your folder change with it. If not, it all stays on that branch and can still come in later.`);
+  // The last checks ran on everything that is on the trunk.
+  const tests = Object.values(candidates).find(({ landed }) => landed !== null && landed === workspace!.tip)?.tests?.filter(({ total }) => total !== null);
+  const ran = testsLine(tests, language);
   if (promoted) return say(language, `任务的分支 ${trunk} 上还有${main}里没有的内容。${ask}`, `The branch of the mission, ${trunk}, holds something that is not in ${main} yet. ${ask}`);
   const changes = all === 1 ? '1 change' : `${all} changes`;
   const head = passed === all ? say(language, `${all} 处改动通过了检查，在任务的分支 ${trunk} 上。`, `The branch of the mission, ${trunk}, holds ${changes} that passed the checks.`)
     : untested === all ? say(language, `${all} 处改动没有测试过，在任务的分支 ${trunk} 上。`, `The branch of the mission, ${trunk}, holds ${changes}, not tested.`)
       : say(language, `${all} 处改动在任务的分支 ${trunk} 上，其中 ${passed} 处通过了检查。`, `The branch of the mission, ${trunk}, holds ${changes}; ${passed} of them passed the checks.`);
   const rest = [
+    ran && say(language, `最后一次检查，${ran}。`, `The last checks, ${ran}.`),
     untested && untested < all ? say(language, `没有测试过的：${untested} 处。`, `Not tested: ${untested}.`) : '',
     accepted ? say(language, `检查留下了疑问、由你决定落地的：${accepted} 处。`, `Landed on your word although the checks left questions: ${accepted}.`) : '',
     unseen ? say(language, `没有别家公司的模型看过的：${unseen} 处。`, `Not looked at by a model from another company: ${unseen}.`) : '',

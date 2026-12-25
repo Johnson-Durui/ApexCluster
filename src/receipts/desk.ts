@@ -32,6 +32,8 @@ export interface ReceiptOrder {
   timeoutMinutes?: number;
   /** Count the change from this commit. Set by the lane of the fleet; not accepted over HTTP. */
   base?: string;
+  /** The tree in git that is to be checked, instead of what lies in the folder. Set by the lane as well. */
+  tree?: string;
   lang: 'zh' | 'en';
 }
 
@@ -68,13 +70,14 @@ export class ReceiptDesk {
     const several = (name: string, values: string[] = []) => values.map(value => `--${name}=${value}`);
     const args = [TOOL, '--no-animation', `--lang=${order.lang}`, `--out=${folder}`, ...several('check', order.checks), ...several('link', order.link),
       ...(order.setup?.length === 0 ? ['--no-setup'] : several('setup', order.setup)),
-      ...(order.timeoutMinutes ? [`--timeout=${order.timeoutMinutes}m`] : []), ...(order.claim ? [`--claim=${order.claim}`] : []), ...(order.by ? [`--by=${order.by}`] : []), ...(order.base ? [`--base=${order.base}`] : [])];
-    // The channel (ipc) is how the tool hears that it should stop, or that we are gone.
-    const child = spawn(process.execPath, args, { cwd: workspace.path, env: this.environment, windowsHide: true, stdio: ['ignore', 'ignore', 'pipe', 'ipc'] });
+      ...(order.timeoutMinutes ? [`--timeout=${order.timeoutMinutes}m`] : []), ...(order.claim ? [`--claim=${order.claim}`] : []), ...(order.by ? [`--by=${order.by}`] : []), ...(order.base ? [`--base=${order.base}`] : []), ...(order.tree ? [`--tree=${order.tree}`] : [])];
+    const save = () => writeFileAtomicSync(path.join(folder, 'job.json'), JSON.stringify(job));
+    save(); // first: when it cannot be written, no tool may be running that nobody knows of
+    // The channel (ipc) is how the tool hears that it should stop, or that we are gone. On Windows a program that is not
+    // detached is ended together with us, before it can end the check that it has started.
+    const child = spawn(process.execPath, args, { cwd: workspace.path, env: this.environment, windowsHide: true, detached: process.platform === 'win32', stdio: ['ignore', 'ignore', 'pipe', 'ipc'] });
     let said = '';
     child.stderr!.setEncoding('utf8').on('data', (text: string) => { said = (said + text).slice(-4_000); });
-    const save = () => writeFileAtomicSync(path.join(folder, 'job.json'), JSON.stringify(job));
-    save();
     const ended = new Promise<void>(resolve => {
       const over = (problem?: string) => {
         if (this.running.get(workspace.id)?.job !== job) return;

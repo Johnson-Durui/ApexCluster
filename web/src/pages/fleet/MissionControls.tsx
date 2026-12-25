@@ -2,9 +2,10 @@
 import { useState, type ReactNode } from 'react';
 import Popover from '../../components/Popover';
 import { Icon } from '../../components/ui';
-import { fleetApi, type ControlAction, type MissionState, type MissionStatus } from '../../lib/fleet-api';
+import { toast } from '../../components/Toast';
+import { fleetApi, type ControlAction, type MissionState, type MissionStatus, type MissionSummary } from '../../lib/fleet-api';
 import { useI18n } from '../../lib/i18n';
-import { haltAsk, stopAsk, WRAP_UP, type Ask } from './askWords';
+import { haltAsk, missionsByName, stopAsk, WRAP_UP, type Ask } from './askWords';
 import { LimitsDialog } from './LimitFields';
 import { atLimit, isOver } from './pulse';
 import { useAct } from './useAct';
@@ -53,8 +54,19 @@ export function MissionControls({ mission }: { mission: MissionState }) {
   </>;
 }
 
-/** The emergency brake: every mission, at once. interrupted: there is one that it leaves as it is. */
-export function HaltButton({ interrupted, onDone }: { interrupted: boolean; onDone(): void }) {
+/** What the emergency brake stops, by the same rule as on the server. One that was interrupted runs nowhere, and stays as it is. */
+export const halted = (missions: readonly MissionSummary[]): MissionSummary[] => missions.filter(({ status, problem }) => !problem && (status === 'running' || status === 'finishing' || status === 'paused'));
+
+/** The emergency brake: every mission, at once. It names them before, and afterwards those that the server has stopped. */
+export function HaltButton({ missions, onDone }: { missions: readonly MissionSummary[]; onDone(): void }) {
+  const { t } = useI18n();
   const { act } = useAct();
-  return <AskFirst ask={haltAsk(interrupted)} icon={<Icon name="stop" size={14} />} onYes={async () => { if (await act(fleetApi.halt)) onDone(); }} />;
+  const stop = async () => {
+    let caught: MissionSummary[] = [];
+    if (!await act(async () => { caught = (await fleetApi.halt()).missions; })) return;
+    const [zh, en] = missionsByName(caught.map(({ title }) => title));
+    toast({ id: 'fleet-halted', title: caught.length ? t(`停止了 ${zh}`, `Stopped ${en}`) : t('没有任务在进行，什么都没有停。', 'No mission was running, so nothing was stopped.') });
+    onDone();
+  };
+  return <AskFirst ask={haltAsk(halted(missions).map(({ title }) => title), missions.some(({ status }) => status === 'interrupted'))} icon={<Icon name="stop" size={14} />} onYes={stop} />;
 }

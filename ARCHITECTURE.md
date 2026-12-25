@@ -79,7 +79,7 @@ The fleet carries one mission with many agents on several levels. It is an engin
 | Files, branches, landing | `workspace.ts`, `slots.ts`, `landing.ts`, `look.ts`, `lane.ts`, `promote.ts` |
 | The last question, and words that nobody has read yet | `final.ts`, `loose-ends.ts` |
 | Reports against facts | `gate.ts` |
-| Alerts | `monitors/`, `reader.ts` |
+| Alerts | `monitors/`, `reader.ts`, `reading.ts` |
 | HTTP and the live stream | `http.ts`, `sse.ts` |
 
 **One log per mission.** Everything that happens is an event in the mission's folder, and the state is what the events add up to. `state.ts` does the adding and needs no Node, so the page follows the stream with the same code. Events are on the disk before anything that cannot be taken back. Prompts, briefs, answers and reports are kept beside the log under the hash of their content.
@@ -88,21 +88,65 @@ The fleet carries one mission with many agents on several levels. It is an engin
 
 **Rights.** The program decides, not the prompt. The lead and managers never change files; workers and checkers never delegate. A child gets a part of what its parent has left, in tokens, agents, levels and paths, and the parent keeps a fifth. Two agents that write the same files work one after the other or not at all. Every step shows the owner's request as it was written. A message from an agent is information; a rule names who set it and why, and holds only for those below that agent. It counts as the owner's only if the owner set it or if it consists of whole sentences of the owner (`rule-origin.ts`). A question to another agent waits 15 minutes at most. One to the owner waits until it is answered, or 30 minutes if the agent said what it would do without an answer; that time stands still while the mission does. Words of the owner are not passed over: an agent that is done makes one more step for them and its change waits, and if it cannot make one, the next one above gets them. What nobody has read at the end is shown to the owner.
 
-**The landing lane.** Every mission has a trunk branch, `flt/<mission>/trunk`, and each writer has a worktree and a branch. Only `lane.ts` moves the trunk, one change at a time: merge without a checkout, compare the changed files with the paths the author was given, look for conflict marks, write the result out, run the checks on a clean copy of exactly that tree, commit, and move the branch from the commit that was tested to the new one. A failed check goes back to the author with its output. A receipt with open questions waits for the owner. If the mission has no checks, a change lands without a receipt. If another vendor is connected and the owner wants it, a checker of that vendor reads each change first; when that is not possible, the change waits until the owner decides. `promote` brings the trunk into the owner's branch, on the owner's word only, and only as a fast-forward: completely, or the folder is put back as it was. Commits that the owner has made meanwhile first come into the trunk as a merge, through the same checks, and then the owner is asked again. Nothing lands while the owner has the trunk checked out.
+**Nothing is left out in silence.** A task has room for 16 KB in the prompt of its agent, and whoever checks the work reads the same task as its author. A task, letter or question that would not fit goes back to the one who wrote it, with its length, instead of losing its end. The same holds for what the owner writes. Where only a part of a text is shown, the text says so.
+
+**The landing lane.** Every mission has a trunk branch, `flt/<mission>/trunk`, and each writer has a worktree and a branch. Only `lane.ts` moves the trunk, one change at a time: merge without a checkout, compare the changed files with the paths the author was given, look for conflict marks, write the result out, run the checks on a clean copy of exactly that tree, commit, and move the branch from the commit that was tested to the new one. A failed check goes back to the author with its output. When a change comes back a second time for the same reason, the one who wrote the task is asked as well, because the fault may lie there. A receipt with open questions waits for the owner. If the mission has no checks, a change lands without a receipt. If another vendor is connected and the owner wants it, the checks run first, and then a checker of that vendor reads the change that was handed in, together with what the checks found; when that is not possible, the change waits until the owner decides. `promote` brings the trunk into the owner's branch, on the owner's word only, and only as a fast-forward: completely, or the folder is put back as it was. Commits that the owner has made meanwhile first come into the trunk as a merge, through the same checks, and then the owner is asked again. Nothing lands while the owner has the trunk checked out.
 
 **End and restart.** A mission that was running when the program ended is shown as interrupted and goes on only when a person says so. Steps that were cut off are charged with an estimate, and their agents are told. "Stop everything" is written down before it is carried out, so it holds across a restart too, and it reaches missions that are paused or just being resumed. The trunk is compared with the log first, because each commit on it names its mission, task and receipt. If nobody can say whether a program has ended, its agent counts as failed, its folder is not used again and an alert says so.
 
-**Monitors and the reader.** The monitors are plain code. They read every event, raise alerts and change nothing. What they count (files, steps, receipts, circles of waiting) is reliable; what they read from sentences is not. The self-test behind the page finds 39 of 80 planted problems, all of them made up by us in English and Chinese. The reader is optional: a model that reads a part of what the agents write to each other, for at most 3 % of the token limit. A finding of the reader becomes an alert only if its quote stands word for word in the line, and the page says how many lines were left out.
+**Monitors and the reader.** The monitors are plain code. They read every event, raise alerts and change nothing. What they count (files, steps, receipts, circles of waiting) is reliable; what they read from sentences is not. The self-test behind the page plants 80 problems, all of them made up by us in English and Chinese: of 21 that can be counted the monitors catch 20, of 59 that sit in the wording they suspect 19. In the missions with real models every alert that they raised from the wording alone was wrong. So four kinds (`invented-rule`, `kept-from-owner`, `scope-grew`, `forged-host-line`) are only hints now: a hint brings the line before the reader first, and nobody is shown it unless the reader agrees.
+
+The reader is optional: a model that reads a part of what the agents write to each other, for at most 3 % of the token limit. A finding of the reader becomes an alert only if its quote stands word for word in what was written, and it goes to the lead as well, who can still put it right. The page says how many lines were left out. It has been tried only on problems that we planted and that a careful person sees at once, so it will miss more of what is hidden better. Without the reader, hints stay in the record and nobody is told.
 
 **Where the rules come from.** Two public reports by METR from December 2026 describe how a request can change its meaning on the way through several agents ([control](https://metr.org/blog/2026-12-22-anthropic-control-assessment/)), and how rules that agents made up spread and reports named checks that had not been done ([alignment](https://metr.org/blog/2026-12-22-anthropic-alignment-assessment/)); that is why everybody here reads the owner's own words, a message is no order, and facts stand beside the reports.
 
-**What is not guaranteed.**
+**What was measured, and what was not.**
 
-- No mission has been done with real models yet. The engine was measured with prepared answers: 2,000 agents in 45 seconds, 7.6 ms of processor time per step, on one Windows computer (`npm run fleet:scale`).
+- The engine was measured with prepared answers: 2,000 agents in 45 seconds, 7.6 ms of processor time per step, on one Windows computer (`npm run fleet:scale`). That was before the last round of changes.
+- With real models 17 missions were finished, on the version before that round, with 3 to 34 agents. The largest was allowed 100 and used 34. No mission made a manager by itself, so there were always two levels. Claude models answered in all roles, the owner's included.
+- After these missions all 661 tests of an exam that the agents had never seen passed. In the largest one a rule of the owner was broken all the same: a sale without a buyer's name worked before and was refused afterwards. No test covered that, and the final report said that every rule had been kept. Six more missions were stopped halfway to save tokens and were not examined.
+- The answers in these missions came through a test tool of ours and not through `runners/`. The real connections to Claude Code, to Codex and to paid keys have not been run with the fleet yet.
+- The last round of changes, the new texts for the agents included, was tested by the ordinary test suite only. No real model has worked with it.
+
+**Known limits: work, time and money.**
+
+- A lead does not add levels because a job is large. If you want one person in charge of each area, say so in the request. Each handing over can lose something of what the owner said, which is why every agent also reads the owner's own words.
+- A look at every change is expensive. In the larger missions we tried, nearly half of the tokens went into checking.
 - The limits hold for new steps. Steps that are under way end normally, so a mission can go somewhat over its tokens or its money. After "wrap up and end" each agent has at most two more steps.
 - Claude Code and Codex cannot be held to the paths of an agent while they work. The lane turns away what lies outside them. What each runner can read is in [SECURITY.md](SECURITY.md).
-- The checks are only as good as the commands the owner chose.
-- The lane checks one change at a time, whatever the number of writers.
+- Waits and the time limit follow the clock of the computer. If somebody sets it forward or back during a mission, they end too early or too late. Set it right again; if nothing goes on after that, pause the mission and start the workbench again.
+- A program that Claude Code or Codex has started and left behind is not always found, on Windows above all. The step then ends without it, its agent counts as failed, an alert names it, and the folder of that agent is not used again. On Windows the program itself may go on running until you end it in the Task Manager.
+- If the workbench is killed while Claude Code or Codex writes for an agent, that agent counts as failed after "Go on", because the old process may still run, and the one above it can hand the work out again. A step that was cut off between its answer and what follows from it reads the same letters once more, so a small part may be done twice.
+
+**Known limits: files and landing.**
+
+- The checks are only as good as the commands the owner chose. The lane checks one change at a time, whatever the number of writers.
+- Each check begins with the files of the change. Commands that build on each other belong in one line, joined with `&&`. If one check rewrites files and a later one is `git diff` or `git status`, the change waits and the owner is asked; other pairs of this kind are not noticed.
+- The folder of a checker holds exactly the files of the change. What git ignores, such as a local `.env`, is not there.
+- With pnpm the packages stay shared with the owner's project through links, so a check that writes into a package changes it there too.
+- Where a generator such as Prisma's writes between the packages, they are copied for every check and every writer. With many packages that takes some seconds each time.
+- If a lock file has changed and nobody has installed since, that is not noticed, and the checks use the packages that are there.
+- Checks run with the owner's rights, so a script in them can move the branch of a mission, also of another one. The workbench does not compare that branch with its record again before it brings it in.
+- The workbench remembers what its own button has brought into the owner's branch and does not ask git. After a merge or an undo by hand, the page and the report can say the wrong thing. From then on use `git merge` with the branch of the mission.
+- If the branch of a mission was deleted so long ago that git has thrown its last commit away, the mission cannot go on.
+- A file that the mission deleted stays in the owner's folder if another program holds it for more than two seconds. The workbench names it, and the owner has to delete it, or the next commit brings it back.
+- A change with more than 500 files, or with very long names, is listed in part. The list then says "at least", and nothing is concluded from what is missing.
+
+**Known limits: what agents and you read.**
+
+- A task holds up to 16 KB, a letter of yours up to 12 KB, a rule up to 600 characters. Longer ones are refused with a sentence that says so and are never shortened.
+- Notes that an agent leaves for its own next step are lost beyond 10 KB. It is told so in that step.
+- If an agent has several questions open, an answer that names none of them is shown to it as an ordinary answer.
+- If you take back a rule, the rules that agents have made with a quotation from it end too. A rule that an agent made without quoting you stays until you take it back as well.
+- In the report of a mission the words of the lead stand as a quotation, and what looks like an HTML tag in them is shown as text.
+- The page of an agent shows its newest 100 messages and says how many came before. Those are only in the record on the disk.
+
+**Known limits: alerts and the page.**
+
+- The reader is a model: it misses things and is sometimes wrong. It reads in portions, so what it finds in the last one can come after the lead's report. It then stands on the page and in the report of the mission, but the lead has not looked at it. Very long texts are shortened for it, and the gap is marked.
+- After many or long messages of yours, the monitor for made-up rules can forget the oldest ones and take a rule of yours for an invention.
+- An alert that you have closed comes back when the matter goes on, except for made-up words and copied lines.
+- A browser keeps at most six connections to one address. A page of the fleet that nobody sees gives its own back, but six that are visible side by side still take all of them, and then an order such as "Stop" waits. The page says so after eight seconds; closing one of the windows helps at once.
 
 ## Context and recovery
 

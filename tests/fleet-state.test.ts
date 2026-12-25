@@ -486,6 +486,46 @@ test('long lists lose their oldest rows, but never unread mail, an open question
   assert.equal(Object.keys(state.candidates).length, 400);
 });
 
+test('what the person said, what landed and a warning that nobody has closed never leave the state; tries and remarks do', () => {
+  const mission = new Mission({ messages: 500 });
+  const [writer] = mission.hire('a1', { write: true, paths: ['src'] }) as [string];
+  const { state } = mission;
+  const word = mission.write('owner', 'a1', { plain: 'Keep the lights on.' });
+  mission.start('a1', [word]);
+  mission.finish('a1');
+  for (let index = 0; index < KEEP.messages + 200; index += 1) mission.write('a1', 'owner');
+  assert.equal(state.messages[0]!.id, word);
+  assert.ok(state.messages.length <= KEEP.messages);
+
+  const total = KEEP.candidates + 200;
+  for (let index = 1; index <= total; index += 1) {
+    mission.add({ type: 'candidate.made', by: writer, data: { id: `c${index}`, agentId: writer, title: '', commit: '', files: [] } });
+    mission.add({ type: 'candidate.state', by: 'program', data: index % 2 ? { id: `c${index}`, state: 'landed' } : { id: `c${index}`, state: 'returned', why: 'checks' } });
+  }
+  const kept = Object.values(state.candidates);
+  assert.deepEqual([kept.filter(row => row.state === 'landed').length, state.totals.landed, kept.length <= KEEP.candidates], [total / 2, total / 2, true]);
+
+  for (let index = 1; index <= KEEP.alerts + 200; index += 1) {
+    mission.add({ type: 'alert.raised', by: 'program', data: { id: `al${index}`, kind: 'jargon', level: index === 1 ? 'look' : 'note', agentIds: [], args: {}, cause: [], key: `k${index}`, by: 'reader', quote: null } });
+  }
+  assert.ok(state.alerts['al1'] && Object.keys(state.alerts).length <= KEEP.alerts);
+});
+
+test('a step reads the notices that stood in its prompt; the others come with the next one', () => {
+  const mission = new Mission();
+  const { state } = mission;
+  const tell = (text: string) => { mission.add({ type: 'agent.notice', by: 'program', data: { id: 'a1', notice: { kind: 'child', text } } }); };
+  const start = (notices?: number) => { mission.add({ type: 'step.started', by: 'program', data: { id: `s${state.next.step}`, agentId: 'a1', n: 1, promptRef: 'p', read: [], ...(notices === undefined ? {} : { notices }) } }); };
+  for (const text of ['one', 'two', 'three']) tell(text);
+  start(2);
+  tell('four');
+  mission.finish('a1');
+  assert.deepEqual(mission.agent('a1').notices.map(({ text }) => text), ['three', 'four']);
+  start(); // a log of an older version does not say how many
+  mission.finish('a1');
+  assert.deepEqual(mission.agent('a1').notices, []);
+});
+
 test('the tree: everybody below, the branch, the living children, the summary', () => {
   const mission = new Mission();
   const [manager, worker] = mission.hire('a1', { role: 'manager' }, { goal: 'Alone' }) as [string, string];

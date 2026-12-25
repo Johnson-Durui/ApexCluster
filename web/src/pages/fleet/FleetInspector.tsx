@@ -10,7 +10,7 @@ import { stopAgentAsk } from './askWords';
 import { Clamped } from './Clamped';
 import { chainOf, stateSign, stateWord } from './fleetModel';
 import { AlertLine, openAlerts } from './FleetWire';
-import { ago, clock, MESSAGE_WORDS, openTickets, pausedName, REFUSAL_WORDS, ROLE_WORDS, seatName, seconds, short, since, span, whyWords } from './fleetWords';
+import { ago, clock, grouped, MESSAGE_WORDS, openTickets, pausedName, REFUSAL_WORDS, ROLE_WORDS, seatName, seconds, short, since, span, whyWords } from './fleetWords';
 import { AskFirst } from './MissionControls';
 import { isOver, standstill } from './pulse';
 import { SayBox } from './SayBox';
@@ -84,7 +84,7 @@ function Paused({ mission, row, now }: Pick<AgentProps, 'mission' | 'row' | 'now
 
 const FEW_MESSAGES = 5;
 type Mail = AgentDetail['messages'];
-function MailList({ mission, mail, onPick }: { mission: MissionState; mail: Mail; onPick(id: string): void }) {
+function MailList({ mission, mail, older, onPick }: { mission: MissionState; mail: Mail; older: number; onPick(id: string): void }) {
   const { t, locale } = useI18n();
   const [all, setAll] = useState(false);
   const shown = all ? mail : mail.slice(0, FEW_MESSAGES);
@@ -95,7 +95,8 @@ function MailList({ mission, mail, onPick }: { mission: MissionState; mail: Mail
       {message.body && message.body !== message.plain ? <Clamped text={message.body} lines={2} /> : null}
       {message.ifNoAnswer ? <small>{t(`没人回答，它就：${message.ifNoAnswer}`, `Without an answer: ${message.ifNoAnswer}`)}</small> : null}
     </li>)}</ul>
-    {mail.length > shown.length ? <button type="button" className="btn-reset fleet-act" onClick={() => setAll(true)}>{t(`全部 ${mail.length} 条`, `All ${mail.length}`)}</button> : null}
+    {mail.length > shown.length ? <button type="button" className="btn-reset fleet-act" onClick={() => setAll(true)}>{older ? t(`最近 ${mail.length} 条`, `Last ${mail.length}`) : t(`全部 ${mail.length} 条`, `All ${mail.length}`)}</button>
+      : older ? <p className="fleet-more">{t(`更早的 ${grouped(older)} 条在任务的记录里，这里没有显示`, `${grouped(older)} earlier ones are in the record of the mission and not shown here`)}</p> : null}
   </>;
 }
 
@@ -111,6 +112,7 @@ function Agent(props: AgentProps) {
   const mail: Mail = detail
     ? [...detail.messages].reverse()
     : mission.messages.filter(message => message.from === row.id || message.to === row.id).map(message => ({ ...message, body: null })).reverse();
+  const older = detail?.older ?? 0;
   const steps = detail ? [...detail.steps].reverse() : [];
   const refusals = detail?.refusals ?? mission.refusals.filter(refusal => refusal.agentId === row.id);
   return <div className="fleet-insp">
@@ -129,7 +131,7 @@ function Agent(props: AgentProps) {
       {refusals.length ? <Section title={t('被挡下的', 'Refused by the program')} count={refusals.length}>
         <ul className="fleet-lines">{refusals.map(refusal => <li key={refusal.id}><p><span className="mono">{refusal.op} {refusal.target}</span></p><small>{t(...REFUSAL_WORDS[refusal.class])}</small></li>)}</ul>
       </Section> : null}
-      {mail.length ? <Section title={t('消息', 'Messages')} count={mail.length}><MailList mission={mission} mail={mail} onPick={onPick} /></Section> : null}
+      {mail.length ? <Section title={t('消息', 'Messages')} count={mail.length + older}><MailList mission={mission} mail={mail} older={older} onPick={onPick} /></Section> : null}
       {row.children.length ? <Section title={t('下级', 'Its own agents')} count={row.children.length}>
         <ul className="fleet-people">{row.children.flatMap(id => mission.agents[id] ?? []).map(child => <li key={child.id}>
           <Status kind={stateSign(child, asking, mission.status)} hideWord>{stateWord(child, asking, mission.status, t)}</Status><AgentLink mission={mission} id={child.id} onPick={onPick} />

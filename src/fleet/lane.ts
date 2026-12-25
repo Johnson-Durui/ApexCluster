@@ -17,18 +17,18 @@ import { en, zh } from '../../receipt/src/words.mjs';
 import { writeFileAtomicSync } from '../core/files.js';
 import type { ReceiptDesk, ReceiptOrder } from '../receipts/desk.js';
 import type { ReceiptMark, ReceiptRecord } from '../receipts/types.js';
-import type { FleetWorkspace, Landing } from './contracts.js';
+import type { ChangeOrder, Landing } from './contracts.js';
 import { FleetGit, impossibleNames, type Merge } from './git.js';
 import { Gate } from './heavy.js';
 import { holds } from './order.js';
 import { covers } from './policy.js';
 import { say } from './say.js';
 import { enter, type Rooms } from './slots.js';
-import type { Language } from './types.js';
+import type { Language, TestRun } from './types.js';
 
 /** What the fleet needs of the receipt desk. All missions share one desk; every change has a drawer of its own there. */
 export type FleetReceipts = Pick<ReceiptDesk, 'start' | 'settled' | 'read' | 'page' | 'stop'>;
-export type Candidate = Parameters<FleetWorkspace['land']>[0];
+export type Candidate = ChangeOrder;
 
 export interface LaneSetup {
   missionId: string;
@@ -63,8 +63,10 @@ interface Work {
   joins?: string;
   /** Whether the person lets it through with these open questions on its receipt. */
   accepts(questions: string[]): boolean;
-  /** Something may have come up while the checks ran. Asked at the last moment. */
+  /** Something may have come up while it waited or while the checks ran. Asked at the last moment too. */
   mayLand?(): boolean;
+  /** Everything but the last step: the trunk stays where it is. */
+  trial?: boolean;
   /** Printed for it before. Good enough if it is about the same tree on the same trunk. */
   receiptId: string | null;
   priority: boolean;
@@ -82,11 +84,17 @@ const DETAIL_CHARS = 6_000;
 /** The way back of a change has the id of the change with this behind it. */
 const BACK = '-back';
 const RECEIPT_ID = /^([\w-]{1,80})-(\d{8}T\d{6}-[0-9a-f]{6})$/;
-const LOCK_FILE = /^(package-lock\.json|npm-shrinkwrap\.json|pnpm-lock\.yaml|yarn\.lock|bun\.lockb?)$/;
+/** Open questions about the run itself. A change that goes takes its tests with it, so the others are no news then. */
+const OF_THE_RUN: readonly string[] = ['green-with-failures', 'no-tests', 'other-number'];
+const LOCK_FILES: readonly string[] = ['package-lock.json', 'npm-shrinkwrap.json', 'pnpm-lock.yaml', 'yarn.lock', 'bun.lock', 'bun.lockb'];
 
 export class Lane {
   private readonly queue = new Gate(1);
   private running: { drawer: string; id: string } | null = null;
+  /** The work at hand, and how to end its waiting. */
+  private atWork: { id: string; quit(): void; quitted: Promise<void> } | null = null;
+  /** Their authors have ended, so they do not land any more. */
+  private readonly unwanted = new Set<string>();
   private closing = false;
   private giveUp: () => void = () => undefined;
   private readonly givenUp = new Promise<void>(resolve => { this.giveUp = resolve; });
@@ -95,6 +103,19 @@ export class Lane {
 
   land(candidate: Candidate, onTesting: () => void, mayLand = () => true): Promise<Landing> {
     return this.queue.run(() => this.bringCandidate(candidate, onTesting, { mayLand }), candidate.priority);
+  }
+
+  /** What land() would do, without the landing. Open questions are no obstacle here: they come back with the answer. */
+  test(candidate: Candidate, mayLand = () => true): Promise<Landing> {
+    return this.queue.run(() => this.bringCandidate(candidate, () => undefined, { mayLand, accepts: () => true, trial: true }), candidate.priority);
+  }
+
+  /** Whoever waits for this change gets the answer that it was dropped. */
+  async cancel(candidateId: string): Promise<void> {
+    this.unwanted.add(candidateId);
+    if (this.atWork?.id !== candidateId) return;
+    this.atWork.quit();
+    await this.stopRunning();
   }
 
   /**
@@ -146,20 +167,25 @@ export class Lane {
   /** Ends the checks that run. What still waits is not begun. */
   async close(): Promise<void> {
     this.closing = true;
-    if (this.running) await this.setup.receipts.stop(this.running.drawer, this.running.id).catch(() => undefined); // it ended by itself
+    await this.stopRunning();
     this.giveUp();
     await this.queue.run(async () => undefined);
+  }
+
+  private async stopRunning(): Promise<void> {
+    if (this.running) await this.setup.receipts.stop(this.running.drawer, this.running.id).catch(() => undefined); // it ended by itself
   }
 
   private async bringCandidate(candidate: Candidate, onTesting: () => void, decided: Partial<Work> = {}): Promise<Landing> {
     const landing = await this.bring({
       ...candidate, title: async () => candidate.title, origin: `Fleet-Candidate: ${candidate.commit}`,
       merge: (git, tip) => git.mergeTree(tip, candidate.commit),
-      accepts: () => false, receiptId: null, priority: candidate.priority ?? false, ...decided,
+      accepts: () => false, receiptId: candidate.receiptId ?? null, priority: candidate.priority ?? false, ...decided,
     }, onTesting);
-    if (landing.state !== 'held') return landing;
+    if (landing.state !== 'held' || decided.trial) return landing;
     try {
-      this.hold({ candidate, receiptId: landing.why === 'doubt' ? landing.receiptId : null });
+      // One that was cut off or could not be checked keeps the questions that the person has said yes to.
+      this.hold({ candidate, receiptId: landing.why === 'doubt' ? landing.receiptId : decided.receiptId ?? null });
       return landing;
     } catch (error) { // a full disk
       return { ...landing, detail: `${landing.detail}\n${(error as Error).message}` };
@@ -168,6 +194,9 @@ export class Lane {
 
   private async bring(work: Work, onTesting: () => void): Promise<Landing> {
     if (this.closing) return this.cut();
+    let quit: () => void = () => undefined;
+    const quitted = new Promise<void>(resolve => { quit = resolve; });
+    this.atWork = { id: work.id, quit, quitted };
     try {
       const git = await enter(await this.setup.rooms.open(this.setup.room, this.setup.base));
       const before = await this.landedBefore(git, work);
@@ -180,12 +209,16 @@ export class Lane {
     } catch (error) {
       if (this.closing) return this.cut();
       return this.result('held', 'error', { detail: (error as Error).message });
+    } finally {
+      this.atWork = null;
     }
   }
 
   /** null: the trunk moved while the checks ran. What they said is about another state, so everything starts over. */
   private async attempt(git: FleetGit, work: Work, onTesting: () => void): Promise<Landing | null> {
-    await this.waitAtDoor(git);
+    if (!work.trial) await this.waitAtDoor(git, work);
+    const off = this.off(work);
+    if (off) return off;
     const tip = await git.commitOf(this.setup.trunk);
     if (!tip) throw new Error(this.say(`分支 ${this.setup.trunk} 不见了。`, `The branch ${this.setup.trunk} is gone.`));
     const { tree, conflicts } = await work.merge(git, tip);
@@ -193,8 +226,9 @@ export class Lane {
     const files = await git.changedFiles(`${tip}^{tree}`, tree);
     if (!files.length) {
       // A merge without a difference still joins the two branches, and there is nothing in it that could be checked.
-      return work.joins ? this.commit(git, work, tip, tree, files, null)
-        : this.result('dropped', null, { detail: this.say('主干上已经是这个内容，没有需要合入的。', 'The trunk already holds all of this; there is nothing to land.') });
+      if (work.joins) return this.commit(git, work, tip, tree, files, null);
+      return this.result('dropped', null, { detail: work.id.endsWith(BACK) ? this.say('主干上已经没有它的任何内容了，没有什么可以撤回。', 'Nothing of it is on the trunk any more, so there is nothing to take back.')
+        : this.say('主干上已经是这个内容，没有需要合入的。', 'The trunk already holds all of this; there is nothing to land.') });
     }
     const fault = await this.faultOf(git, work, tree, files);
     if (fault) return fault;
@@ -209,10 +243,17 @@ export class Lane {
           `.gitignore 改过之后，git 会把安装好的依赖也算进项目：\n${this.list(exposed)}\n请把忽略它们的那一行放回去。`,
           `After the change to .gitignore, git takes the installed packages for a part of the project:\n${this.list(exposed)}\nPut the line back that ignores them.`) });
       }
-      paper = await this.test(git, work, tip, tree, onTesting);
+      paper = await this.check(git, work, tip, tree, onTesting);
     }
     if (this.closing) return this.cut();
+    if (this.unwanted.has(work.id)) return this.off(work, files, paper);
     return this.objection(work, paper, tip, tree, files) ?? this.commit(git, work, tip, tree, files, paper);
+  }
+
+  /** Why it does not land although nothing is wrong with it, or null. */
+  private off(work: Work, files: string[] = [], paper: Paper | null = null): Landing | null {
+    if (this.unwanted.has(work.id)) return this.result('dropped', null, { files, ...about(paper), detail: this.say('它的作者已经结束了。', 'Its author has ended.') });
+    return work.mayLand?.() === false ? this.result('returned', 'owner', { files, ...about(paper) }) : null;
   }
 
   /**
@@ -220,12 +261,12 @@ export class Lane {
    * next commit would take it out again. So nothing lands until that folder has left the trunk. Rooms of our own do not
    * count: no agent may hold up the others like this.
    */
-  private async waitAtDoor(git: FleetGit): Promise<void> {
+  private async waitAtDoor(git: FleetGit, work: Work): Promise<void> {
     for (let told = false; !this.closing; told = true) {
       const folder = (await git.checkoutsOf(this.setup.trunk)).find(checkout => !holds(this.setup.rooms.home, checkout)) ?? null;
       if (!folder || !told) this.setup.blocked(folder);
-      if (!folder) return;
-      await Promise.race([pause(LOOK_AGAIN_MS), this.givenUp]);
+      if (!folder || this.off(work)) return;
+      await Promise.race([pause(LOOK_AGAIN_MS), this.givenUp, this.atWork!.quitted]);
     }
   }
 
@@ -258,29 +299,36 @@ export class Lane {
       `This computer cannot hold these names: they are not allowed, or differ from another file only in upper and lower case:\n${this.list(impossible)}\nGive them other names.`) });
   }
 
-  private async test(git: FleetGit, work: Work, tip: string, tree: string, onTesting: () => void): Promise<Paper> {
+  private async check(git: FleetGit, work: Work, tip: string, tree: string, onTesting: () => void): Promise<Paper> {
     const { receipts, checks, language, heavy } = this.setup;
     const drawer = this.drawer(work.id);
-    const order: ReceiptOrder = { checks: [...checks], base: tip, by: work.author ?? work.agentId, lang: language, timeoutMinutes: CHECK_MINUTES, ...await this.packages(git, tree) };
+    const order: ReceiptOrder = { checks: [...checks], base: tip, tree, by: work.author ?? work.agentId, lang: language, timeoutMinutes: CHECK_MINUTES, ...await this.packages(git, tree) };
     const nothing: Paper = { receiptId: null, record: null, problem: null };
     const turn = heavy.run(async () => {
-      if (this.closing) return nothing;
+      if (this.closing || this.unwanted.has(work.id)) return nothing;
       onTesting();
       const { id } = receipts.start(drawer, order);
       this.running = { drawer: drawer.id, id };
       try { await receipts.settled(drawer.id); } finally { this.running = null; }
       return this.read(work.id, id);
     }, work.priority);
-    // Other missions can keep the computer busy for a long time. Closing this one does not wait for them.
-    return Promise.race([turn, this.givenUp.then(() => nothing)]);
+    // Other missions can keep the computer busy for a long time. Nobody who wants out waits for them.
+    const quit = this.atWork!.quitted.then(async () => { if (this.running) await turn; return nothing; });
+    return Promise.race([turn, quit, this.givenUp.then(() => nothing)]);
   }
 
-  /** The packages that the person has installed. Where the mission changed a lock file they do not fit any more, and the checks install their own. */
+  /**
+   * The packages that the person has installed. They fit the lock file with which the mission began, and the one in the
+   * folder of the person now. Where this tree has another one the checks install their own.
+   */
   private async packages(git: FleetGit, tree: string): Promise<Pick<ReceiptOrder, 'link' | 'setup'>> {
     const all = this.setup.rooms.packages;
     if (!all.length) return {};
-    const changed = await git.changedFiles(`${this.setup.base}^{tree}`, tree);
-    const renewed = new Set(changed.filter(file => LOCK_FILE.test(path.posix.basename(file))).map(file => path.posix.dirname(file)));
+    const { base, rooms: { top } } = this.setup;
+    const theirs = all.flatMap(folder => LOCK_FILES.map(name => path.posix.join(path.posix.dirname(folder), name))).filter(file => existsSync(path.join(top, file)));
+    const changed = [...await git.changedFiles(`${base}^{tree}`, tree),
+      ...theirs.length ? await (await FleetGit.open(top)).names(['diff', '--name-only', '--no-renames', '-z', tree, '--', ...theirs.map(file => `:(top,literal)${file}`)]) : []];
+    const renewed = new Set(changed.filter(file => LOCK_FILES.includes(path.posix.basename(file))).map(file => path.posix.dirname(file)));
     const stale = all.filter(folder => renewed.has(path.posix.dirname(folder)));
     if (!stale.length) return { link: [...all] };
     const start = path.join(git.folder, this.setup.inside);
@@ -306,24 +354,31 @@ export class Lane {
         `The receipt is about other code: once written out, git sees something else than what was committed. ${more.length ? `It sees in addition:\n${this.list(more)}\n` : ''}Usually .gitignore or .gitattributes (line endings) do not fit the files of the repository.`) });
     }
     const { verdict } = record;
-    if (verdict === 'failed') return this.result('returned', 'checks', { files, receiptId, verdict, detail: explain(record, this.setup.language) });
-    if (verdict === 'doubt' && !work.accepts(questionsOf(record))) return this.result('held', 'doubt', { files, receiptId, verdict, detail: openQuestions(record, this.setup.language) });
+    const paper = { receiptId, record, problem };
+    if (verdict === 'failed') return this.result('returned', 'checks', { files, ...about(paper), detail: explain(record, this.setup.language) });
+    if ((verdict === 'doubt' || doubts(record).length) && !work.accepts(questionsOf(record))) return this.result('held', 'doubt', { files, ...about(paper), detail: openQuestions(record, this.setup.language) });
     return null;
   }
 
   private async commit(git: FleetGit, work: Work, tip: string, tree: string, files: string[], paper: Paper | null): Promise<Landing | null> {
+    if (work.trial) return this.off(work, files, paper) ?? this.result('tested', null, { files, ...about(paper), detail: this.questions(work.id, paper) });
     const title = (await work.title(git)).replace(/\s+/gu, ' ').trim().slice(0, 100) || work.id;
     const message = [title, '', `Fleet-Mission: ${this.setup.missionId}`, `Fleet-Task: ${work.id}`, `Fleet-Agent: ${work.agentId}`, work.origin,
       ...(paper ? [`Receipt: ${paper.receiptId}`, `Receipt-Seal: ${paper.record?.seal}`] : [])].join('\n');
     const commit = await git.value(['commit-tree', tree, ...[tip, ...(work.joins ? [work.joins] : [])].flatMap(parent => ['-p', parent]), '-F', '-'], { input: message });
     // The checks took their time.
-    await this.waitAtDoor(git);
+    await this.waitAtDoor(git, work);
     if (this.closing) return this.cut();
-    if (work.mayLand?.() === false) return this.result('returned', 'owner', { files, receiptId: paper?.receiptId ?? null, verdict: paper?.record?.verdict ?? null });
+    const off = this.off(work, files, paper);
+    if (off) return off;
     if (!await git.moveRef(this.setup.trunk, commit, tip, `fleet: ${work.id}`)) return null;
     this.setup.landed(commit);
-    const verdict = paper?.record?.verdict ?? null;
-    return this.result('landed', null, { files, commit, receiptId: paper?.receiptId ?? null, verdict, detail: verdict === 'doubt' ? openQuestions(paper!.record!, this.setup.language) : '' });
+    return this.result('landed', null, { files, commit, ...about(paper), detail: this.questions(work.id, paper) });
+  }
+
+  /** What the receipt of something that lands leaves open. */
+  private questions(workId: string, paper: Paper | null): string {
+    return !paper?.record ? '' : openQuestions(paper.record, this.setup.language, mark => !workId.endsWith(BACK) || OF_THE_RUN.includes(mark.kind));
   }
 
   /** The program may have ended between the landing and the line in its log. */
@@ -343,8 +398,8 @@ export class Lane {
       const id = lines.find(text => text.startsWith('Fleet-Task: '))?.slice(12);
       if (!commit || !id || !lines.includes(line)) continue;
       const receiptId = lines.find(line => line.startsWith('Receipt: '))?.slice(9) ?? null;
-      const verdict = this.paper(receiptId)?.record?.verdict ?? null;
-      landings.push({ id, landing: this.result('landed', null, { files: await git.changedFiles(`${commit}^`, commit), commit, receiptId, verdict }) });
+      const paper = this.paper(receiptId);
+      landings.push({ id, landing: this.result('landed', null, { files: await git.changedFiles(`${commit}^`, commit), commit, ...about(paper), receiptId, detail: this.questions(id, paper) }) });
     }
     return landings;
   }
@@ -393,7 +448,7 @@ export class Lane {
 
   private result(state: Landing['state'], why: Landing['why'], more: Partial<Landing> = {}): Landing {
     const { files = [], detail = '', ...rest } = more;
-    return { state, why, commit: null, receiptId: null, verdict: null, ...rest, files: files.map(file => this.local(file)), detail: detail.slice(0, DETAIL_CHARS) };
+    return { state, why, commit: null, receiptId: null, verdict: null, ...rest, files: files.map(file => this.local(file)), detail: fitted(detail, DETAIL_CHARS, this.setup.language) };
   }
 }
 
@@ -414,20 +469,66 @@ export function listed(files: string[], language: Language, most = 30): string {
   return [...files.slice(0, most).map(file => `- ${file}`), ...(more > 0 ? [say(language, `- 还有 ${more} 个`, `- and ${more} more`)] : [])].join('\n');
 }
 
+/** As much of a text as there is room for. Whoever reads it hears how much is missing. */
+export function fitted(text: string, most: number, language: Language): string {
+  if (text.length <= most) return text;
+  const note = (left: number) => say(language, `\n（后面还有 ${left} 个字符，这里放不下）`, `\n(${left} more characters did not fit here)`);
+  const kept = text.slice(0, most - note(text.length).length).replace(/[\uD800-\uDBFF]$/, '');
+  return kept + note(text.length - kept.length);
+}
+
+/** The same from the other side: the end of what a check printed says what went wrong. */
+function lastPart(text: string, most: number, language: Language): string {
+  if (text.length <= most) return text;
+  const kept = text.slice(-most).replace(/^[\uDC00-\uDFFF]/, '');
+  return `${say(language, `（前面还有 ${text.length - kept.length} 个字符，在收据上）`, `(${text.length - kept.length} more characters before this stand on the receipt)`)}\n${kept}`;
+}
+
+/** What of a receipt goes into every answer. */
+const about = (paper: Paper | null): Pick<Landing, 'receiptId' | 'verdict' | 'tests'> => ({
+  receiptId: paper?.receiptId ?? null, verdict: paper?.record?.verdict ?? null, ...(paper?.record ? { tests: testsOf(paper.record) } : {}),
+});
+
+/** What the receipt has counted for each command. null: its output names no number. */
+const testsOf = (record: ReceiptRecord): TestRun[] => record.checks.map(({ command, tests }) => {
+  // Some runners count packages beside the tests in them, or nothing but packages.
+  const counted = (tests ?? []).filter(({ unit }) => unit !== 'packages');
+  const sum = (key: 'passed' | 'total') => counted.length ? counted.reduce((all, run) => all + run[key], 0) : null;
+  return { command, passed: sum('passed'), total: sum('total') };
+});
+
 /** What the author needs to go back to work: how every check ended, and the last lines of those that failed. */
 function explain(record: ReceiptRecord, language: Language): string {
   const failed = [...record.setup, ...record.checks].filter(check => !['passed', 'accepted', 'not-run'].includes(check.outcome));
   const share = Math.floor(3_600 / Math.max(1, failed.length));
   const tails = failed.filter(check => check.output?.tail?.length)
-    .map(check => `\n${say(language, '输出的最后部分', 'The end of the output')} · ${check.command}\n${check.output!.tail!.join('\n').slice(-share)}`);
-  return [inWords(record, language).join('\n').slice(0, 2_000), ...tails].join('\n');
+    .map(check => `\n${say(language, '输出的最后部分', 'The end of the output')} · ${check.command}\n${lastPart(check.output!.tail!.join('\n'), share, language)}`);
+  return [fitted(inWords(record, language).join('\n'), 2_000, language), ...tails].join('\n');
 }
 
-const doubts = (record: ReceiptRecord): ReceiptMark[] => record.marks.filter(mark => mark.level === 'doubt');
+/**
+ * Between two checks the files are put back as they were committed. A later check that only asks git whether something has
+ * changed, as in "node build.mjs" and then "git diff --exit-code", can never fail then. Gives back that check.
+ */
+function unseenBy({ checks }: ReceiptRecord, mark: ReceiptMark): string | undefined {
+  const at = mark.kind === 'rewrote' ? checks.findIndex(({ command }) => command === mark.command) : -1;
+  return at < 0 ? undefined : checks.slice(at + 1).find(({ command }) => /^git\s+(diff|status)\b/.test(command))?.command;
+}
+
+/** A change that has touched its own check comes first: whatever else is asked, the answers hang on that. */
+const doubts = (record: ReceiptRecord): ReceiptMark[] => record.marks.filter(mark => mark.level === 'doubt' || unseenBy(record, mark))
+  .sort((a, b) => Number(b.kind === 'check-edited') - Number(a.kind === 'check-edited'));
 /** To compare: the same matter with another number or another file is another question. */
 const questionsOf = (record: ReceiptRecord): string[] => doubts(record).map(mark => JSON.stringify(mark));
-const openQuestions = (record: ReceiptRecord, language: Language): string =>
-  inWords({ ...record, setup: [], checks: [], marks: doubts(record) }, language).join('\n');
+function openQuestions(record: ReceiptRecord, language: Language, which: (mark: ReceiptMark) => boolean = () => true): string {
+  const marks = doubts(record).filter(which);
+  const unseen = marks.flatMap(mark => {
+    const later = unseenBy(record, mark);
+    return later ? [say(language, `  两条检查之间，文件会恢复成提交时的样子，所以「${later}」看不到这些改动。要让它看到，把两条写在同一行：${mark.command} && ${later}`,
+      `  Between two checks the files are put back as they were committed, so "${later}" could not see this. If it should, write both in one line: ${mark.command} && ${later}`)] : [];
+  });
+  return [...inWords({ ...record, setup: [], checks: [], marks }, language), ...unseen].join('\n');
+}
 
 const inWords = (record: ReceiptRecord, language: Language): string[] =>
   findings(record, language === 'zh' ? zh : en).map(row => row.type === 'item' ? `${row.name}: ${row.result}` : `  ${row.text}`);

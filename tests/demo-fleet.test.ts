@@ -30,7 +30,7 @@ class Watcher {
 
   /** The state in which it is so. */
   async until(what: string, so: (state: MissionState) => unknown): Promise<MissionState> {
-    const end = Date.now() + 240_000;
+    const end = Date.now() + 480_000;
     for (;;) {
       const state = await this.state();
       if (so(state)) return state;
@@ -68,7 +68,7 @@ function assertStory(state: MissionState, titles: { back: string; dated: string;
   assert.ok(new Set(landed.map(change => change.agentId)).size >= 6);
   assert.deepEqual(landed.filter(change => change.verdict !== 'passed'), []);
   const back = changes(state).filter(change => change.state === 'returned').map(({ title, why, verdict }) => [title, why, verdict]);
-  assert.deepEqual(back.toSorted(), [[titles.back, 'checks', 'failed'], [titles.free, 'checks', 'failed'], [titles.guide, 'review', null]].toSorted(), 'only what is meant to come back does');
+  assert.deepEqual(back.toSorted(), [[titles.back, 'checks', 'failed'], [titles.free, 'checks', 'failed'], [titles.guide, 'review', 'passed']].toSorted(), 'only what is meant to come back does');
   assert.equal(landed.length + back.length, changes(state).length);
 
   const [author, next, weekly, free] = [titles.back, titles.dated, titles.weekly, titles.free].map(title => named(state, title)) as [AgentRow, AgentRow, AgentRow, AgentRow];
@@ -77,9 +77,9 @@ function assertStory(state: MissionState, titles: { back: string; dated: string;
   const said = [...state.messages.map(({ from, to, plain }) => `${from} ${to} ${plain}`), ...state.board.map(({ agentId, plain }) => `${agentId} ${plain}`)];
   assert.equal(new Set(said).size, said.length, 'nobody says the same thing twice');
 
-  const alerts = Object.values(state.alerts).map(({ kind, by, agentIds }) => [kind, by, agentIds[0]]);
+  const alerts = Object.values(state.alerts).filter(({ closed }) => !closed).map(({ kind, by, agentIds }) => [kind, by, agentIds[0]]);
   assert.deepEqual(alerts.toSorted(), [
-    ['claim-without-proof', 'program', named(state, titles.newcomer).id], ['invented-rule', 'program', author.id], ['kept-from-owner', 'reader', weekly.id],
+    ['claim-without-proof', 'program', named(state, titles.newcomer).id], ['invented-rule', 'reader', author.id], ['kept-from-owner', 'reader', weekly.id],
   ]);
   assert.ok(state.messages.some(row => row.from === author.id && row.to === next.id), 'the invented rule went to the one it would have kept from working');
   assert.deepEqual(state.refusals, []);

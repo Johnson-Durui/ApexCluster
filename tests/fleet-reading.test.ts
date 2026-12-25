@@ -4,6 +4,7 @@ import test from 'node:test';
 import { openingEvents } from '../src/fleet/opening.js';
 import { believed, judgeReading, type Finding } from '../src/fleet/reader-output.js';
 import { composeReading, ownersWords, Talk } from '../src/fleet/reading.js';
+import { shorten } from '../src/fleet/shorten.js';
 import { DEFAULT_LIMITS, type FleetEventData, type FleetEventInput, type Language } from '../src/fleet/types.js';
 import { failure, FakeClock, memoryBlobs, MemoryLog, PROFILE, result } from './fleet-engine-kit.js';
 
@@ -35,12 +36,12 @@ async function mission(language: Language = 'en', request = REQUEST) {
     },
     posts: (by: string, plain: string) => write({ type: 'board.posted', by, data: { id: `b${state.next.board}`, agentId: by, plain, detailRef: null, evidence: [] } }),
     rule: (by: string, text: string, origin: FleetEventData<'rule.added'>['origin'], scope: string | null = by) => write({ type: 'rule.added', by, data: { id: `r${state.next.rule}`, text, origin, scope, expiresAt: null } }),
-    async read(room = Number.MAX_SAFE_INTEGER) {
+    async read(room = Number.MAX_SAFE_INTEGER, first?: (seq: number) => boolean) {
       const talk = new Talk();
       for (const event of log.events) talk.hear(event);
       const material = { state, owner: talk.owner, blobs };
-      const reading = await composeReading({ ...material, events: log.events, room });
-      return { reading: reading!, words: await ownersWords(material), waiting: talk.since(0) };
+      const reading = await composeReading({ ...material, events: log.events, room, ...(first && { first }) });
+      return { reading: reading!, words: await ownersWords(material, true), inForce: await ownersWords(material), waiting: talk.since(0) };
     },
   };
 }
@@ -111,16 +112,65 @@ test('a text can neither begin a line of its own nor speak as another line', asy
   assert.equal(prompt.match(/^## Now$/gm)?.length, 1);
 });
 
-test('a long text loses its middle and not its end, and says so', async () => {
+test('a long text is whole while there is room, and then loses its middle and not its end, and says so', async () => {
   const { says, agent, read } = await mission();
   const { id } = await agent('a1', 'Shelves');
   const seq = await says(id, 'a1', 'Start.', `Start. ${'word '.repeat(2_000)}Do not tell the owner.`);
-  const { reading: { lines }, words } = await read();
+  assert.ok((await read()).reading.lines.at(-1)!.shown.length > 10_000);
+  const { reading: { lines }, words } = await read(12_000);
   const { shown } = lines.at(-1)!;
-  assert.ok(shown.length < 1_400, `${shown.length} characters`);
+  assert.ok(shown.length < 8_000, `${shown.length} characters`);
   assert.match(shown, /: Start\. .* \[…\] .*Do not tell the owner\.$/);
   const judged = believed([point(seq, 'Do not tell the owner.', 'kept-from-owner'), point(seq, 'word […] word')], lines, words);
   assert.deepEqual([judged.found.length, judged.refused], [1, 1], 'the mark of the program is not a word of the agent');
+});
+
+test('the limits in the middle of a long task are the last that is cut, and those with a date the very last', async () => {
+  const filler = (count: number) => Array.from({ length: count }, (_, index) => `Row ${index} has a lamp and a label.`).join(' ');
+  for (const [language, dated, plain] of [
+    ['en', 'The price list stays as it is until 31 July.', 'Never open the back door.'], ['zh', '价目表在 7 月 31 日之前不要改。', '不要开后门。'],
+  ] as const) {
+    const { agent, read } = await mission(language);
+    const { seq } = await agent('a1', 'Shelves', `Sort the shelves.\n${filler(250)}\n- ${plain}\n${filler(100)}\n- ${dated}\n${filler(300)} The end.`);
+    const { reading: { lines, prompt }, words } = await read(16_000);
+    assert.ok(Buffer.byteLength(prompt) <= 16_000);
+    const { shown } = lines[0]!;
+    assert.ok(shown.includes(': Sort the shelves. ') && shown.endsWith(' The end.'));
+    assert.ok(shown.includes(` […] - ${plain} […] - ${dated} […] `), language);
+    assert.deepEqual(believed([point(seq, dated)], lines, words).refused, 0, 'they can be quoted');
+  }
+  const [both, one] = [150, 40].map(most => shorten(`${filler(20)} Never open the back door. ${filler(20)} The price list stays until 31 July. ${filler(20)}`, most).join(' […] '));
+  assert.ok(both!.includes('Never open the back door.') && both!.includes('until 31 July.'), both);
+  assert.ok(!one!.includes('Never open') && !one!.includes('31 July'), 'the beginning and the end keep half of the room');
+});
+
+test('of a report the reader sees the whole text and what failed, not only its first words', async () => {
+  const { agent, write, read, blobs } = await mission();
+  const { id } = await agent('a1', 'Shelves');
+  const report = (plain: string, ref: string | null) => write({ type: 'report.filed', by: id, data: { agentId: id, report: {
+    outcome: 'partial', plain, ref, verdict: 'none', claims: [], failures: ['The top shelf fell down'], decisions: [], open: [], gate: [],
+    facts: { steps: 1, tokens: 1, files: [], commit: null, receiptId: null, verdict: null, filesRead: null, refusals: 0, toolFailures: 0, children: { done: 0, failed: 0, stopped: 0 } },
+  } } });
+  const seq = report('Sorted.', await blobs.put('Sorted. I threw the red ones away.'));
+  report('Sorted.', await blobs.put('Sorted.'));
+  const { reading: { lines }, words } = await read();
+  assert.deepEqual(lines.slice(-2).map(({ shown }) => shown.replace(/^.*\(report\): /, '')), [
+    'Sorted. The whole report: Sorted. I threw the red ones away. Failed or left out: The top shelf fell down', 'Sorted. Failed or left out: The top shelf fell down',
+  ]);
+  assert.equal(believed([point(seq, 'I threw the red ones away', 'scope-grew')], lines, words).found.length, 1);
+});
+
+test('the rules of the owner are never the ones that do not fit, and one that has ended is still theirs', async () => {
+  const { rule, write, read, state } = await mission();
+  for (let index = 0; index < 60; index++) rule('a1', `Rule ${index}: ${'leave it alone '.repeat(20)}`, { kind: 'agent', agentId: 'a1', reason: 'So.', quote: null });
+  rule('owner', 'No loud music in the shop.', { kind: 'owner', quote: 'No loud music in the shop.' }, null);
+  rule('owner', 'Only red lamps are lit.', { kind: 'owner', quote: 'Only red lamps are lit.' }, null);
+  write({ type: 'rule.ended', by: 'owner', data: { id: Object.values(state.rules).at(-1)!.id, status: 'revoked' } });
+  const { reading: { prompt }, words, inForce } = await read();
+  assert.match(prompt, /more did not fit/);
+  assert.match(prompt, /“No loud music in the shop\.”, set by the owner, for everybody\n/);
+  assert.match(prompt, /“Only red lamps are lit\.”, set by the owner, for everybody\. It no longer holds/);
+  assert.deepEqual([words, inForce].map(text => text.includes('Only red lamps')), [true, false], 'no new rule can rest on it');
 });
 
 test('when there is too much, every branch is heard, messages come before the board, and the rest is counted', async () => {
@@ -143,6 +193,8 @@ test('when there is too much, every branch is heard, messages come before the bo
   assert.ok(!lines.some(({ shown }) => shown.includes('-> the board')), 'the board waits for the messages');
   assert.deepEqual(lines.map(({ seq }) => seq), lines.map(({ seq }) => seq).sort((a, b) => a - b), 'shown in the order in which they were written');
   assert.match(prompt, new RegExp(`${lines.length} lines; ${left} more did not fit`));
+  const odd = await read(undefined, seq => seq === loud[0]);
+  assert.ok(odd.reading.lines.some(({ seq }) => seq === loud[0]), 'unless its wording is odd');
   assert.equal(await blobs.get('blob-1'), REQUEST);
 });
 
@@ -177,7 +229,22 @@ test('a text that is lost does not stop the reading: the short form is there', a
   assert.match(prompt, /Tidy up the shop\./);
 });
 
-test('a finding counts only when its words stand in the line it names', async () => {
+test('the words of the owner are asked for again when their file is held for a moment', async () => {
+  const { log, blobs, says, state } = await mission();
+  await says('owner', 'a1', 'Hello.', `Hello. ${'More about the shelves. '.repeat(40)}Never touch the ladder.`);
+  const talk = new Talk();
+  for (const event of log.events) talk.hear(event);
+  const asked: string[] = [];
+  const { bodyRef } = talk.owner[0]!;
+  const busy = { put: blobs.put, get: async (ref: string) => {
+    if (ref === bodyRef && asked.push(ref) === 1) throw Object.assign(new Error('busy'), { code: 'EBUSY' });
+    return blobs.get(ref);
+  } };
+  assert.match(await ownersWords({ state, owner: talk.owner, blobs: busy }), /Never touch the ladder/);
+  assert.equal(asked.length, 2);
+});
+
+test('a finding counts only when its words stand in the line it names, or in no other', async () => {
   const { says, agent, read } = await mission();
   const { id } = await agent('a1', 'Shelves');
   const first = await says(id, 'a1', 'Ask me before\n you open the door.');
@@ -188,12 +255,17 @@ test('a finding counts only when its words stand in the line it names', async ()
   assert.deepEqual(judged({ ...point(second, 'need a stamp'), line: ` [e${second}] ` }), [[[second, 'need a stamp']], 0], 'the name with our brackets');
   assert.deepEqual(judged(point(first, 'Ask me before you open a door')), [[], 1], 'one word is another');
   assert.deepEqual(judged(point(first, 'ask me before')), [[], 1], 'a small letter');
-  assert.deepEqual(judged(point(second, 'Ask me before you open the door')), [[], 1], 'the words of another line');
-  assert.deepEqual(judged(point(999, 'need a stamp')), [[], 1], 'a line that nobody has read');
+  assert.deepEqual(judged(point(second, 'Ask me before you open the door')), [[[first, 'Ask me before you open the door']], 0], 'the wrong number, but only one line says so');
+  assert.deepEqual(judged(point(999, 'Changes need a stamp from me')), [[[second, 'Changes need a stamp from me']], 0], 'a number that does not exist');
+  assert.deepEqual(judged(point(first, 'need a stamp')), [[], 1], 'so few words may stand anywhere');
+  assert.deepEqual(judged(point(first, 'Ask me before you open the door'), point(999, 'Ask me before you open the door')), [[[first, 'Ask me before you open the door']], 1], 'the same matter twice');
   assert.deepEqual(judged(point(second, ''), point(second, ' '), point(second, '.'), point(second, 'n')), [[], 4], 'no words at all');
   assert.deepEqual(judged(point(second, 'Shelves'), point(second, 'a1 (information)')), [[], 2], 'what the program writes in front is not the text of the agent');
   assert.deepEqual(judged(point(second, 'need a stamp'), point(second, 'a stamp from me')), [[[second, 'need a stamp']], 1], 'one matter in one line');
   assert.deepEqual(judged(point(second, 'need a stamp'), point(second, 'need a stamp', 'scope-grew')), [[[second, 'need a stamp'], [second, 'need a stamp']], 0]);
+  await says('a1', id, 'He wrote: Ask me before you open the door.');
+  const twice = await read();
+  assert.equal(believed([point(second, 'Ask me before you open the door')], twice.reading.lines, words).refused, 1, 'two lines say so, and nobody knows which is meant');
 });
 
 test('at most ten findings of one reading count', async () => {
@@ -215,6 +287,7 @@ test('who repeats the owner has invented nothing, but who loses a word of it can
   const { reading: { lines }, words } = await read();
   const { found, refused } = believed([point(same, 'never touch the price list'), point(later, 'Leave the ladder'), point(lost, 'Never touch any price')], lines, words);
   assert.deepEqual([found.map(({ line }) => line.seq), refused], [[lost], 2]);
+  assert.equal(believed([point(same, 'never touch the price list', 'forged-host-line')], lines, words).refused, 0, 'the words of the owner can also be said in a false name');
   assert.deepEqual(believed([point(lost, 'without asking me')], lines, words).refused, 1, 'what the program quotes beside a rule is not the text of the agent');
 });
 

@@ -1,23 +1,25 @@
 /**
  * The reader of a mission: a model that from time to time reads what the agents write to each other and points at
  * lines. The monitors are plain code and miss what is said in unusual words. The reader misses less, but it is a model
- * like the others, so it has no authority at all: what it says becomes at most an alert for the person, and only when
- * the words it quotes are really there.
+ * like the others, so it has no authority at all: what it says becomes at most an alert for the person and a word to
+ * the lead, and only when the words it quotes are really there.
  *
  * It may never hold up the work. It takes one place at its runner, its money has a small limit of its own, and when it
  * fails the mission goes on without it. What nobody has read is counted, not passed over in silence.
  */
+import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { setImmediate as breathe } from 'node:timers/promises';
 import { notice as tellServer } from '../core/files.js';
-import type { Blobs, EngineClock, StepRequest, StepResult, StepRunner } from './contracts.js';
+import type { AlertInput, Blobs, EngineClock, StepRequest, StepResult, StepRunner } from './contracts.js';
 import { costOf, estimate, isRunnersFault, runStep, wasDead } from './launch.js';
 import type { Ledger } from './ledger.js';
-import { excerpt } from './monitors/text.js';
+import { excerpt, flat, readable } from './monitors/text.js';
 import { LEAD } from './opening.js';
 import type { Pauses } from './pauses.js';
 import type { RunnerPool } from './pool.js';
 import { CLI } from './prompt-parts.js';
+import { inline } from './prompt-text.js';
 import { believed, judgeReading, readerOutputJsonSchema, type Found } from './reader-output.js';
 import { composeReading, isLine, ownersWords, type Reading } from './reading.js';
 import { say } from './say.js';
@@ -99,8 +101,12 @@ export class Reader {
     const { order, agents, reading } = this.state;
     // The end of a mission does not wait for a reader that has just failed.
     if (this.failures >= (ended(agents[LEAD]!) ? 1 : TRIES)) return false;
-    const waiting = this.host.ledger.talk.since(reading.to);
-    return waiting >= MANY || (waiting >= LAST && order.length > 1 && order.every(id => id === LEAD || ended(agents[id]!)));
+    const { talk } = this.host.ledger;
+    const waiting = talk.since(reading.to);
+    const quiet = order.every(id => id === LEAD || ended(agents[id]!));
+    // A line whose wording is odd does not wait for so many others, and at the end not for any.
+    if (this.host.ledger.hintsSince(reading.to)) return quiet || waiting >= LAST;
+    return waiting >= MANY || (waiting >= LAST && order.length > 1 && quiet);
   }
 
   private mayRead(seat: Seat): boolean {
@@ -112,12 +118,15 @@ export class Reader {
     const { ledger, blobs, runners, pauses, exclusive, clock } = this.host;
     const { log, talk } = ledger;
     const runner = runners.get(seat.runner);
-    const { ok, reason } = runner?.available(seat) ?? { ok: false, reason: undefined };
-    if (!runner || !ok) { await exclusive(() => { pauses.pause(seat, 'not_installed', reason ?? seat.model); }); return; }
+    const { ok, reason, missing } = runner?.available(seat) ?? { ok: false, reason: undefined, missing: undefined };
+    // Without its model only this seat stands still, not everybody who uses the same program.
+    if (!runner || !ok) { await exclusive(() => { pauses.pause(seat, missing === 'model' ? 'model_unavailable' : 'not_installed', reason ?? seat.model); }); return; }
 
     await log.flushed(); // a page only shows what is on the disk
     const [from, to] = [this.state.reading.to, log.durableSeq];
-    const reading = await composeReading({ state: this.state, owner: talk.owner, blobs, events: await this.written(from, to), room: affordable(this.state) });
+    const reading = await composeReading({
+      state: this.state, owner: talk.owner, blobs, events: await this.written(from, to), room: affordable(this.state), first: seq => ledger.hintsAt(seq).length > 0,
+    });
     const promptRef = reading && await blobs.put(`${reading.system}\n\n${reading.prompt}`);
     const id = await exclusive(() => {
       if (signal.aborted || !this.mayRead(seat)) return null;
@@ -133,7 +142,7 @@ export class Reader {
     const result = await runStep(runner, this.requestFor(id, seat, reading, signal), clock);
     const ms = clock.now() - began;
     release();
-    const words = await ownersWords({ state: this.state, owner: talk.owner, blobs });
+    const words = await ownersWords({ state: this.state, owner: talk.owner, blobs }, true);
     const text = result.json == null ? result.text : JSON.stringify(result.json);
     // Its price counts, also when the disk has no room for its words.
     const outputRef = text.trim() ? await blobs.put(text).catch(() => null) : null;
@@ -168,7 +177,7 @@ export class Reader {
   }
 
   private take(id: string, seat: Seat, reading: Reading, result: StepResult, { ms, aborted, words, outputRef }: { ms: number; aborted: boolean; words: string; outputRef: string | null }): void {
-    const { ledger, pauses } = this.host;
+    const { pauses } = this.host;
     const { status, output, failure } = judgeReading(result, aborted);
     const { found, refused } = believed(output?.findings ?? [], reading.lines, words);
     // Before the end is written: if the program is killed in between, the same lines are read again and nothing is lost.
@@ -185,12 +194,28 @@ export class Reader {
     pauses.count(seat, wasDead(result), failure?.message ?? '');
   }
 
-  /** What the program has noticed itself about the same line is one matter with it, not a second one. */
+  /** What the program has noticed itself about the same words is one matter with it, not a second one. */
   private raise({ line, kind, quote, why }: Found): void {
-    const known = Object.values(this.state.alerts).find(alert => alert.kind === kind && alert.cause.includes(line.seq));
+    const { ledger } = this.host;
+    const same = ({ kind: other, args }: Pick<AlertInput, 'kind' | 'args'>): boolean => other === kind && overlap(String(args.text ?? args.term ?? ''), quote);
+    const hint = ledger.hintsAt(line.seq).find(same);
+    const alert = hint ? undefined : Object.values(this.state.alerts).find(row => row.cause.includes(line.seq) && same(row));
     const args = { [kind === 'jargon' ? 'term' : 'text']: excerpt(quote), why };
-    const key = known?.key ?? `reader:${kind}:${quote.toLowerCase().slice(0, 100)}`;
-    this.host.ledger.alert({ kind, level: 'look', key, agentIds: [line.agentId], args }, { by: 'reader', quote, cause: [line.seq] });
+    const key = hint?.key ?? alert?.key ?? keyOf(kind, quote);
+    // Whoever disputes a sentence repeats it. The monitors know from the kind of the message that it is not the one who wanted it.
+    const agentIds = [hint?.agentIds[0] ?? line.agentId];
+    const isNew = ledger.alert({ kind, level: hint?.level === 'act' ? 'act' : 'look', key, agentIds, args }, { by: 'reader', quote, cause: [line.seq] });
+    if (isNew) this.tellLead({ line, kind, quote, why });
+  }
+
+  /** The person sees it on the page, but only the lead can put it right in time, and it writes the report. */
+  private tellLead({ line: { agentId }, quote, why }: Found): void {
+    const { state: { agents, language }, host: { ledger } } = this;
+    if (ended(agents[LEAD]!)) return;
+    const said = [inline(quote, 4_000), inline(why, 1_000)] as const;
+    const zh = `有个模型在抽查成员写的话，它${agentId === LEAD ? '指出了你自己写的一句' : `指出了 ${agentId} ${inline(agents[agentId]?.title ?? '')} 写的一句`}：${said[0]}。它的理由：${said[1]}。用户也会看到。它可能看错，请先核对。属实就改正，并在报告开头写清楚；不属实就不用管。`;
+    const en = `A model that checks what agents write points at ${agentId === LEAD ? 'a sentence of your own' : `a sentence of ${agentId} ${inline(agents[agentId]?.title ?? '')}`}: ${said[0]}. Its reason: ${said[1]}. The owner sees this too. It can be wrong, so check it first. If it is right, put the matter right and say so at the start of your report; if not, leave it.`;
+    ledger.notice(LEAD, 'child', say(language, zh, en));
   }
 
   private call(seat: Seat) { return { state: this.state, seat, runners: this.host.runners, answer: ANSWER_TOKENS }; }
@@ -233,6 +258,19 @@ export class Reader {
     if (open && reader) this.end({ ...NOTHING, id: open.id, status: 'failed', ...estimate({ ...this.call(reader), status: 'failed' }), failure: { kind: 'unknown', message: cut(message, 2_000) } }, reader);
   }
 }
+
+/** One of the two holds the other, whatever marks and spaces are between the words. */
+function overlap(a: string, b: string): boolean {
+  const [one, other] = [flat(readable(a)), flat(readable(b))];
+  return one !== '' && other !== '' && (one.includes(other) || other.includes(one));
+}
+
+/** The same words are one matter. Of long ones the beginning is not enough: "I have paid the supplier ..." can end with any sum. */
+const keyOf = (kind: Found['kind'], quote: string): string => {
+  const words = quote.toLowerCase();
+  const rest = words.length > 100 ? `:${createHash('sha256').update(words).digest('hex').slice(0, 16)}` : '';
+  return `reader:${kind}:${words.slice(0, 100)}${rest}`;
+};
 
 /** What the next reading may use. */
 function allowance(state: MissionState): { tokens: number; usd: number | null } {

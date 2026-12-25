@@ -219,14 +219,21 @@ export function isSafeHref(raw: string): boolean {
   }
 }
 
-// Combined safe inline tokenizer: code span | link | autolink | bold | strike | italic
+// Combined safe inline tokenizer: code span | link | autolink | bold | strike | italic.
+// A _ belongs to a name far more often than to emphasis: member_list_2025.csv, __init__.py, src/_old_/a.ts. So it only marks
+// words that stand alone: no letter, number or _ beside it, and no path or ending that goes on. And a sign with a space on its
+// inner side marks nothing, as in 2 * 3 * 4. Whatever is not emphasis is shown with all its signs.
+const ALONE = String.raw`(?<![\p{L}\p{N}_/\\.\-])`;
+const ENDS = String.raw`(?![\p{L}\p{N}_]|[/\\.\-][\p{L}\p{N}_])`;
+const inside = (sign: string): string => String.raw`([^\s${sign}](?:[^${sign}\n]*[^\s${sign}])?)`;
 const INLINE_SOURCE =
-  '(`[^`\\n]+`)|(\\[([^\\]\\n]+)\\]\\(([^)\\s]+)\\))|(https?:\\/\\/[^\\s<>()]+)|(\\*\\*([^*\\n]+)\\*\\*|__([^_\\n]+)__)|(~~([^~\\n]+)~~)|(\\*([^*\\n]+)\\*|_([^_\\n]+)_)';
+  String.raw`(\x60[^\x60\n]+\x60)|(\[([^\]\n]+)\]\(([^)\s]+)\))|(https?:\/\/[^\s<>()]+)`
+  + String.raw`|(\*\*${inside('*')}\*\*|${ALONE}__${inside('_')}__${ENDS})|(~~${inside('~')}~~)|(\*${inside('*')}\*|${ALONE}_${inside('_')}_${ENDS})`;
 
 /** Renders safe inline Markdown into React nodes without innerHTML. */
 export function renderInlineRich(text: string, depth = 0): ReactNode[] {
   if (depth > 4) return [<Fragment key="max-depth">{text}</Fragment>];
-  const regex = new RegExp(INLINE_SOURCE, 'g');
+  const regex = new RegExp(INLINE_SOURCE, 'gu');
   const out: ReactNode[] = [];
   let lastIndex = 0;
   let match: RegExpExecArray | null;

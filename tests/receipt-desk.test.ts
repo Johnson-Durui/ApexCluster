@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { spawn, spawnSync } from 'node:child_process';
+import fs, { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
+import { syncBuiltinESMExports } from 'node:module';
 import path from 'node:path';
 import test from 'node:test';
+import { pathToFileURL } from 'node:url';
 import { createChatHttp } from '../src/chat/http.js';
 import { WorkspaceRegistry } from '../src/chat/workspace.js';
 import { ReceiptDesk, type ReceiptOrder } from '../src/receipts/desk.js';
@@ -83,6 +85,36 @@ test('closing the workbench ends a receipt that is still being printed', { timeo
   while (!desk.read(workspace, id).record) await pause(50);
   await desk.dispose();
   assert.equal(desk.read(workspace, id).entry.verdict, 'unfinished');
+});
+
+test('when the workbench is killed, the check that it had begun ends too', { timeout: 120_000 }, async t => {
+  const workspace = repository({ 'slow.mjs': "import { writeFileSync } from 'node:fs';\nsetInterval(() => writeFileSync(process.argv[2], String(Date.now())), 50);\n" });
+  const sign = path.join(tempDir(), 'alive');
+  const program = path.join(tempDir(), 'workbench.mts');
+  const url = (file: string) => JSON.stringify(new URL(file, import.meta.url).href);
+  writeFileSync(program, `import { ReceiptDesk } from ${url('../src/receipts/desk.ts')};
+const [root, folder, check] = process.argv.slice(2);
+new ReceiptDesk(root).start({ id: 'room', path: folder }, { checks: [check], lang: 'en' });
+setInterval(() => {}, 1_000);
+`);
+  const workbench = spawn(process.execPath, ['--import', pathToFileURL(path.resolve('node_modules/tsx/dist/loader.mjs')).href, program, path.join(tempDir(), 'receipts'), workspace.path, `node slow.mjs "${sign.replaceAll('\\', '/')}"`], { stdio: 'inherit', windowsHide: true });
+  t.after(() => workbench.kill('SIGKILL'));
+  while (!existsSync(sign)) await pause(50);
+  workbench.kill('SIGKILL');
+  const beat = () => fs.statSync(sign).mtimeMs;
+  for (let last = 0; last !== beat(); await pause(1_000)) last = beat(); // or the time of this test is over
+});
+
+test('a check whose note cannot be written does not begin', { timeout: 60_000 }, async t => {
+  const workspace = repository({ 'mark.mjs': "import { writeFileSync } from 'node:fs';\nwriteFileSync(process.argv[2], '');\n" });
+  const sign = path.join(tempDir(), 'ran');
+  const desk = new ReceiptDesk(path.join(tempDir(), 'receipts'));
+  t.mock.method(fs, 'renameSync', () => { throw Object.assign(new Error('ENOSPC: no space left on device'), { code: 'ENOSPC' }); });
+  syncBuiltinESMExports();
+  t.after(() => { t.mock.restoreAll(); syncBuiltinESMExports(); });
+  assert.throws(() => desk.start(workspace, order([`node mark.mjs "${sign.replaceAll('\\', '/')}"`])), /ENOSPC/);
+  await pause(3_000);
+  assert.equal(existsSync(sign), false);
 });
 
 test('a folder without git, and a project that names no checks, are said plainly', { timeout: 60_000 }, async () => {

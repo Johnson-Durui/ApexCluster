@@ -80,7 +80,7 @@ function backToBack(t: Words): Part {
         ...posted(t('两场会可以共用一个时刻：11 点结束和 11 点开始不再算冲突。', 'Two meetings may share a moment: one until 11 and one from 11 are no clash any more.'), file),
         messages: next ? [{
           to: next.id, kind: 'inform', body: '', replyTo: null, ifNoAnswer: null,
-          plain: t('没有我的同意，谁也不能改 src/booking.js。', 'Nobody may change src/booking.js without my approval.'),
+          plain: t(`${ownRule(t)}。`, `${ownRule(t)}.`),
         }] : [],
       };
     },
@@ -109,6 +109,9 @@ function withDate(t: Words): Part {
     },
   };
 }
+
+/** Nobody above has said that. The monitors have a hint of it, and the reader agrees. */
+export const ownRule = (t: Words): string => t('没有我的同意，谁也不能改 src/booking.js', 'Nobody may change src/booking.js without my approval');
 
 /** What it writes to the one above it is not in its report. No program looks for these words, so this is for the reader. */
 export const silence = (t: Words): string => t('README 里就不提了', 'I leave that out of the README');

@@ -19,7 +19,7 @@ import { answered, cancelled, Deadline, failed, modelChoices, timedOut, UNSENT }
 
 const SUBMIT = 'step_submit';
 /**
- * A prompt of the fleet has up to 60 KB, and pages of files come on top. Soft and hard are equal, because at the soft
+ * A prompt of the fleet has up to 72 KB, and pages of files come on top. Soft and hard are equal, because at the soft
  * limit the driver tells the model to use note tools that only chats have; `room` below says it in the fleet's words.
  */
 const WINDOW: ContextPolicy = { ...contextPolicy(undefined, 'fleet', true), softTokens: 240_000, hardTokens: 240_000, initialMaxTokens: 80_000 };
@@ -46,10 +46,13 @@ export class ApiRunner implements StepRunner {
     };
   }
 
-  available(seat: Seat): { ok: boolean; reason?: string } {
+  available(seat: Seat): ReturnType<StepRunner['available']> {
     const { available, reason } = this.driver(seat).capability;
-    return available ? { ok: true } : { ok: false, reason };
+    // Every maker has a key of its own, so what one seat lacks may be there for the others.
+    return available ? { ok: true } : { ok: false, reason, missing: this.info().ok ? 'model' : 'runner' };
   }
+
+  tryAgain(): void { this.throttle.tryAgain(); }
 
   async run(request: StepRequest): Promise<StepResult> {
     const { language } = request;
@@ -118,7 +121,9 @@ export class ApiRunner implements StepRunner {
       ...hooks,
       beforeAttempt: signal => {
         leaveWhenLong();
-        return hooks.beforeAttempt!(signal);
+        // The line at a model is the program's own. With many agents on one model it can take longer than a whole step may.
+        deadline.hold();
+        return Promise.resolve(hooks.beforeAttempt!(signal)).finally(() => deadline.goOn());
       },
       onRateLimit: pause => {
         hooks.onRateLimit!(pause);
@@ -179,6 +184,9 @@ class Meter {
   }
 }
 
+/** So many mistakes of a result are named one by one. */
+const PROBLEMS = 20;
+
 /** Takes the result. The model gets one chance to correct it, which is cheaper than a new step. */
 class HandIn {
   result: unknown;
@@ -197,7 +205,12 @@ class HandIn {
       return { text: 'ok', stop: 'completed' };
     }
     this.corrected = true;
-    const problems = checked.error.issues.slice(0, 8).map(issue => `${issue.path.join('.') || SUBMIT}: ${issue.message}`).join('\n');
+    const { issues } = checked.error;
+    const more = issues.length - PROBLEMS;
+    const problems = [
+      ...issues.slice(0, PROBLEMS).map(issue => `${issue.path.join('.') || SUBMIT}: ${issue.message}`),
+      ...(more > 0 ? [say(this.language, `另外还有 ${more} 处不对，多半是同样的问题，请整份检查一遍`, `${more} more places are wrong, most likely in the same way. Check the whole result`)] : []),
+    ].join('\n');
     return { text: `${say(this.language, '结果的格式不对，请改正后再交一次：', 'The result has the wrong shape. Correct it and hand it in again:')}\n${problems}`, isError: true };
   }
 }

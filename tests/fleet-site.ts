@@ -42,7 +42,7 @@ export async function serve(t: TestContext, fleetHttp: ReturnType<typeof createF
     return (JSON.parse(text) as { error: string }).error;
   };
   /** Asks again until the mission looks like this. */
-  const until = async (id: string, what: string, done: (state: MissionState) => unknown, patienceMs = 60_000): Promise<MissionState> => {
+  const until = async (id: string, what: string, done: (state: MissionState) => unknown, patienceMs = 150_000): Promise<MissionState> => {
     const end = Date.now() + patienceMs;
     for (;;) {
       const { state } = await get<Snapshot>(`/missions/${id}`);

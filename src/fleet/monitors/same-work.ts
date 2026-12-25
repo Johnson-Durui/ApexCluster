@@ -35,7 +35,9 @@ export function sameWork(): Monitor {
     const text = likeness(mine.sketch, other.sketch);
     if (text < ALIKE || belongTogether(state, agentId, otherId)) return [];
     const files = [...mine.files].filter(file => other.files.has(file));
-    const sameFiles = Math.min(mine.files.size, other.files.size) >= FILES && shared(mine.files, other.files) >= SAME_FILES && shared(other.files, mine.files) >= SAME_FILES;
+    const [mineInOther, otherInMine] = [shared(mine.files, other.files), shared(other.files, mine.files)];
+    // When both have opened something of their own as well, the rest may be what everybody has to read.
+    const sameFiles = Math.min(mine.files.size, other.files.size) >= FILES && Math.min(mineInOther, otherInMine) >= SAME_FILES && Math.max(mineInOther, otherInMine) === 1;
     return sameFiles || (text >= COPIED && (files.length || !mine.files.size || !other.files.size)) ? [{ otherId, other, files, text }] : [];
   });
   const workOf = (id: string) => works.getOr(id, () => ({ files: new Set(), sketch: [], matter: null }));

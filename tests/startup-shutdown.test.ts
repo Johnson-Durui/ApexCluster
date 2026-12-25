@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { killTree, runProcess } from '../src/adapters/process.js';
 import { emptyMeta, type ModelAdapter } from '../src/adapters/types.js';
 import { Orchestrator } from '../src/orchestrator/orchestrator.js';
-import { createShutdownHandler } from '../src/server/main.js';
+import { createShutdownHandler, stopWorkbench } from '../src/server/main.js';
 import { makeHarness, runInput, tempDir } from './helpers.js';
 
 const fixtures = path.join(path.dirname(fileURLToPath(import.meta.url)), 'fixtures', 'fake-cli');
@@ -52,6 +52,27 @@ test('进程树终止未确认时关闭不得报告成功，已取消的任务�
     assert.equal(server.listening, false);
     assert.ok(h.orch.getRun(run.id).tasks.every(task => task.meta?.terminationWarning === warning));
   });
+});
+
+test('数据文件夹在一切写完以后才放开；停不干净时留到进程结束', { timeout: 10_000 }, async () => {
+  for (const fails of [false, true]) {
+    const server = createServer();
+    await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+    const seen: string[] = [];
+    server.once('close', () => seen.push('port'));
+    const fleet = {
+      activeCount: 0,
+      shutdown: async () => {
+        await new Promise(resolve => setTimeout(resolve, 100));
+        seen.push('fleet');
+        if (fails) throw new Error('这一步没有停下');
+      },
+    };
+    const stopped = stopWorkbench({ server, orchestrator: { shutdown: async () => undefined }, fleet, claim: { close: () => seen.push('claim') } });
+    if (fails) await assert.rejects(stopped, /没有停下/); else await stopped;
+    // 没有打开的页面时，端口立刻关上，而集群还在写。
+    assert.deepEqual(seen, ['port', 'fleet', ...(fails ? [] : ['claim'])]);
+  }
 });
 
 function runStartScript(script: string, cwd: string): Promise<{ code: number | null; stdout: string; stderr: string }> {

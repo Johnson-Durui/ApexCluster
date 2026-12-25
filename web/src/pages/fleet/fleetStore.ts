@@ -133,15 +133,26 @@ export interface EventStream {
 export interface ConnectOptions {
   load?(id: string): Promise<MissionSnapshot>;
   open?(url: string): EventStream;
+  /** Says whether anybody can see this page. */
+  page?: Pick<Document, 'visibilityState' | 'addEventListener' | 'removeEventListener'>;
 }
 /** Events that come close together are applied together, so that a busy mission does not render for each of them. */
 const BATCH_MS = 100;
 const RETRY_MS = 2_500;
+/** A record that cannot be read says so right after the stream has opened. Until then the old trouble stays on the page. */
+const SOUND_MS = 300;
 
-
-/** Fills the store with a mission and keeps it up to date. Returns the teardown. */
-export function connectMission(store: FleetStore, id: string, { load = missionId => fleetApi.mission(missionId), open = url => new EventSource(url) }: ConnectOptions = {}): () => void {
+/**
+ * Fills the store with a mission and keeps it up to date. Returns the teardown.
+ *
+ * A browser keeps at most six connections to one address, all its tabs together. Six pages that listen would leave none for
+ * an order such as "Stop". So a page that nobody sees gives its connection back, and loads the mission again when it is seen.
+ */
+export function connectMission(store: FleetStore, id: string, { load = missionId => fleetApi.mission(missionId), open = url => new EventSource(url), page = globalThis.document }: ConnectOptions = {}): () => void {
   let closed = false;
+  /** The record could not be written or read when it was last looked at. */
+  let failed = false;
+  let sound: ReturnType<typeof setTimeout> | undefined;
   let source: EventStream | null = null;
   let retry: ReturnType<typeof setTimeout> | undefined;
   let flush: ReturnType<typeof setTimeout> | undefined;
@@ -151,35 +162,47 @@ export function connectMission(store: FleetStore, id: string, { load = missionId
     source?.close();
     source = null;
     clearTimeout(flush);
+    clearTimeout(sound);
     flush = undefined;
     queue = [];
   };
+  const hidden = () => page?.visibilityState === 'hidden';
   const again = (delay: number) => {
     drop();
     clearTimeout(retry);
     if (!closed) retry = setTimeout(() => void begin(), delay);
   };
   const take = () => {
+    clearTimeout(flush);
     flush = undefined;
     const events = queue;
     queue = [];
     if (!store.apply(events)) again(0);
     else if (events.some(event => event.type.startsWith('ticket.') || event.type.startsWith('alert.'))) window.dispatchEvent(new Event(FLEET_UPDATED));
   };
+  /** A page that is looked at again begins anew, also while the last beginning still waits for its answer. */
+  let turn = 0;
   const begin = async () => {
+    const mine = ++turn;
     try {
       const snapshot = await load(id);
-      if (closed) return;
+      if (closed || mine !== turn) return;
       store.load(snapshot);
     } catch (cause) {
-      if (closed) return;
+      if (closed || mine !== turn) return;
       store.setConnection('offline', troubleOf(cause));
       again(RETRY_MS);
       return;
     }
+    if (hidden()) return;
     const current = open(fleetApi.streamUrl(id, store.get().seq));
     source = current;
-    current.onopen = () => { if (source === current) store.setConnection('live'); };
+    const live = () => {
+      if (source !== current) return;
+      failed = false;
+      store.setConnection('live');
+    };
+    current.onopen = () => { if (failed) sound = setTimeout(live, SOUND_MS); else live(); };
     current.onerror = () => {
       if (source !== current) return;
       store.setConnection('recovering');
@@ -193,14 +216,23 @@ export function connectMission(store: FleetStore, id: string, { load = missionId
     current.addEventListener('fleet_reset', () => { if (source === current) again(0); });
     current.addEventListener('fleet_failed', raw => {
       if (source !== current) return;
-      drop();
+      // What came before the end still counts. And the mission may go on in another window, so this one looks again.
+      take();
+      again(RETRY_MS);
+      failed = true;
       store.setConnection('offline', (JSON.parse(raw.data) as { reason: string }).reason);
     });
   };
+  const seen = () => {
+    if (!hidden()) again(0);
+    else if (source) drop();
+  };
+  page?.addEventListener('visibilitychange', seen);
   store.setConnection('connecting');
   void begin();
   return () => {
     closed = true;
+    page?.removeEventListener('visibilitychange', seen);
     drop();
     clearTimeout(retry);
   };

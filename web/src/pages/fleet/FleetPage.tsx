@@ -15,7 +15,7 @@ import { FleetInspector } from './FleetInspector';
 import { FleetList } from './FleetList';
 import { connectMission, createFleetStore, useFleet, type FleetView } from './fleetStore';
 import { FleetWire, type WireTab } from './FleetWire';
-import { grouped, openTickets, spent, tokensOf } from './fleetWords';
+import { grouped, openTickets, spent, tokensOf, usd } from './fleetWords';
 import { MissionControls } from './MissionControls';
 import { missionHref, MissionList } from './MissionList';
 import { NewMission } from './NewMission';
@@ -64,7 +64,7 @@ function ShellWords({ mission, connection, narrow }: { mission: MissionState; co
     </StatusCells>
     <StatusUsage>
       <StatusCell wide>{tokensOf(mission.totals, locale)} {t('token', 'tokens')}</StatusCell>
-      {cost.unit ? null : <StatusCell>{cost.value}</StatusCell>}
+      {cost.unit ? null : <StatusCell>{costsNothing(mission) ? t(`真跑的话约 ${usd(mission.totals.usd)}`, `about ${usd(mission.totals.usd)} if run for real`) : cost.value}</StatusCell>}
     </StatusUsage>
   </>;
 }

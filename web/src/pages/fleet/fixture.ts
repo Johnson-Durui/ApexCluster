@@ -433,7 +433,7 @@ export function agentDetail(mission: MissionState, events: readonly FleetEvent[]
   const [may, mayEn] = row.role === 'worker' ? ['可以改', 'May change'] : ['可以分派', 'May hand out'];
   const files = row.grant.paths.map(path => path === '.' ? zh ? '整个项目' : 'the whole project' : path).join(zh ? '、' : ', ');
   return {
-    row, steps, messages, refusals,
+    row, steps, messages, older: 0, refusals,
     brief: `${row.goal}\n\n${files ? zh ? `${may}：${files}` : `${mayEn}: ${files}` : zh ? '只读，不改文件。' : 'Reads only, changes nothing.'}`,
     notes: row.steps ? row.said : null,
     result: row.report && `## ${row.title}\n\n${row.report.plain}`,

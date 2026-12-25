@@ -112,6 +112,26 @@ it('takes the folder that stands in the box, opened or not, and offers separate 
   expect(granted).toHaveLength(3);
 });
 
+it('begins with the project that was used last, names all it knows, and does not mind that the folder is gone', async () => {
+  const grant = (id: string, grantedAt: string, more = {}) => ({ id, path: `C:/${id}`, name: id, version: 1, active: true, grantedAt, ...more });
+  const known = [grant('old', '2026-12-01'), grant('new', '2026-12-20'), grant('closed', '2026-12-24', { active: false })];
+  const looked = () => asked.filter(item => item.call.startsWith('GET /api/workspaces/browse')).map(item => decodeURIComponent(item.call.split('?')[1] ?? ''));
+  const names = () => [...document.querySelectorAll('.fp-projects button')].map(item => item.textContent);
+  answers['GET /api/workspaces/browse?dir=C%3A%2Fnew'] = { currentDir: 'C:/new', parentDir: 'C:/', roots: [], entries: [] };
+  answers['GET /api/workspaces/browse'] = { currentDir: 'C:/program', parentDir: null, roots: [], entries: [] };
+  const taken: string[] = [];
+  await show(<FolderPickerModal key="a" workspaces={known} onGranted={() => {}} onSelectWorkspace={id => taken.push(id)} onClose={() => {}} />);
+  expect([looked(), names()]).toEqual([['dir=C:/new'], ['newC:/new', 'oldC:/old']]);
+  await act(async () => document.querySelectorAll<HTMLButtonElement>('.fp-projects button')[1]!.click());
+  expect(taken).toEqual(['old']);
+  // Used since, so it stands first now. Its folder cannot be opened any more, and the window opens all the same.
+  localStorage.setItem('workbench:last-project', 'old');
+  await show(<FolderPickerModal key="b" workspaces={known} onGranted={() => {}} onSelectWorkspace={() => {}} onClose={() => {}} />);
+  expect([looked().slice(1), names()[0]]).toEqual([['dir=C:/old', ''], 'oldC:/old']);
+  expect(document.querySelector<HTMLInputElement>('.fp-path-bar input')!.value).toBe('C:/program');
+  expect(document.querySelector('.fp-modal [role=alert]')).toBeNull();
+});
+
 it('shows why the list of changes or a new worktree may not be what git shows elsewhere', async () => {
   const filter = '这个仓库的设置要求用它自己指定的程序处理部分文件（lfs）。工作台没有运行这些程序。';
   answers['GET /api/workspaces/w1/git/status'] = { isGitRepo: true, branch: 'main', ahead: 0, behind: 0, totalAdded: 0, totalDeleted: 0, files: [], notices: [filter] };

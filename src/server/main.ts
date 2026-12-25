@@ -37,6 +37,8 @@ export interface WorkbenchRuntime {
   terminals?: Pick<TerminalManager, 'dispose'>;
   receipts?: Pick<ReceiptDesk, 'dispose'>;
   fleet?: Pick<FleetService, 'shutdown' | 'activeCount'>;
+  /** 占住数据文件夹的标记；一切都写完以后才放开。 */
+  claim?: { close(): unknown } | null;
   directoryPicker?: NativeDirectorySelector;
   workspaces?: WorkspaceRegistry;
 }
@@ -73,7 +75,9 @@ export async function stopWorkbench(runtime: WorkbenchRuntime, timeoutMs = 8000)
     runtime.server.closeAllConnections();
   }
   await closed;
+  // 可能还有程序没有结束时不放开：标记会随进程一起消失。
   if (shutdownError) throw shutdownError;
+  runtime.claim?.close();
 }
 
 /** 返回可重复调用的信号处理器；第二次调用复用同一个关闭过程。 */
@@ -163,12 +167,11 @@ export function startWorkbench(options: WorkbenchOptions = {}): WorkbenchRuntime
   return runtime;
 }
 
-/** 正常的启动：先占住数据文件夹，再读写里面的东西；停下时放开。 */
+/** 正常的启动：先占住数据文件夹，再读写里面的东西；全部停好以后放开。 */
 export async function openWorkbench(config = loadConfig()): Promise<WorkbenchRuntime> {
   const claim = await claimDataFolder(config.dataDir, `http://${config.host}:${config.port}`);
-  const runtime = startWorkbench({ config });
-  runtime.server.once('close', () => claim?.close());
-  return runtime;
+  // 不能在监听端口关上时就放开：那以后任务还会写几秒钟，另一个工作台会读到写了一半的记录。
+  return Object.assign(startWorkbench({ config }), { claim });
 }
 
 const entryPath = process.argv[1] ? path.resolve(process.argv[1]) : null;

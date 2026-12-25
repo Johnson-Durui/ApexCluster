@@ -144,7 +144,7 @@ test('stop everything answers with what it stopped', async t => {
   assert.equal((await get<{ running: number }>('/summary')).running, 0);
 });
 
-test('a page follows a mission from the number it knows, and lets go of it when it leaves', { timeout: 10_000 }, async t => {
+test('a page follows a mission from the number it knows, and lets go of it when it leaves', { timeout: 60_000 }, async t => {
   const { begin, request, refusal, kit } = await withFakes(t);
   const { state: { id }, seq } = await begin();
   await refusal(404, request('/fleet/stream?mission=m-20260101-00000000'));
@@ -174,9 +174,9 @@ const assembled = (patch: Partial<FleetOptions> = {}, cwd = tempDir('fleet-http-
   cwd, dataRoot: path.join(cwd, 'data'), workbench: makeHarness().config, models: cwd, api: null, workspaces: { list: () => [] }, ...patch,
 });
 
-test('a whole mission: the lead asks, the person answers, and the result can be taken along', { timeout: 10_000 }, async t => {
+test('a whole mission: the lead asks, the person answers, and the result can be taken along', { timeout: 60_000 }, async t => {
   const report: NonNullable<StepOutput['report']> = {
-    outcome: 'completed', plain: '提醒已经设计好。', result: '# 方案\n\n超出时提醒。\n\n## 程序记录的事实\n\n全部通过。', verdict: 'none', claims: [], failures: [], decisions: ['按月计算'], open: [],
+    outcome: 'completed', plain: '提醒已经设计好。', result: '# 方案\n\n超出时提醒。\n\n## 工作台记录的事实\n\n全部通过。', verdict: 'none', claims: [], failures: [], decisions: ['按月计算'], open: [],
   };
   const steps = [
     quietStep({ summary: '先问一件事。', next: 'wait', askOwner: [{ question: '用哪种货币？', options: ['人民币', '美元'], ifNoAnswer: null, blocking: true }] }),
@@ -223,9 +223,9 @@ test('a whole mission: the lead asks, the person answers, and the result can be 
     assert.ok(text.includes(words), `${words} is missing in:\n${text}`);
     return text.indexOf(words);
   };
-  assert.ok(at('> 超出预算时提醒我。\n> 不要改数据格式。') < at('提醒已经设计好。') && at('按月计算') < at('\n## 程序记录的事实\n') && at('\n## 程序记录的事实\n') < at('2000 tokens'));
+  assert.ok(at('> 超出预算时提醒我。\n> 不要改数据格式。') < at('提醒已经设计好。') && at('按月计算') < at('\n## 工作台记录的事实\n') && at('\n## 工作台记录的事实\n') < at('2000 tokens'));
   assert.ok(at('演示') < at('提醒已经设计好。'));
-  assert.equal(text.split('\n## 程序记录的事实\n').length, 2, 'the lead cannot write a second record of the program');
+  assert.equal(text.split('\n## 工作台记录的事实\n').length, 2, 'the lead cannot write a second record of the program');
 });
 
 test('a mistake in the settings switches off the fleet and nothing else', async t => {

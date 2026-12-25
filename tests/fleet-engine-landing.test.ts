@@ -87,8 +87,11 @@ test('another family looks at a change first: what it finds goes back to the aut
   assert.deepEqual(changes(state), [['Shelf', 'returned', 'review'], ['Shelf', 'landed', null]]);
   assert.deepEqual([state.candidates.c2!.checkedBy, agent('Shelf').steps, state.status], [checkers[1]!.id, 2, 'finished']);
   const look = seen.find(step => step.title.startsWith('Check'))!;
-  assert.deepEqual([look.access, look.cwd], ['read', workspace.folder('a2')]);
+  assert.deepEqual([look.access, look.cwd], ['read', workspace.folder('view')], 'exactly the change, not the folder of its author');
+  assert.deepEqual([workspace.calls.filter(call => call.startsWith('view')).length, workspace.readers], [2, 0]);
   assert.match(look.prompt, /\+change/);
+  const order = workspace.calls.filter(call => /^(test|view|land) /.test(call)).map(call => call.split(' ')[0]);
+  assert.deepEqual(order, ['test', 'view', 'test', 'view', 'land'], 'the checks come before each look');
   assert.match(seen.filter(step => step.title === 'Shelf')[1]!.prompt, /The shelf has no back/);
 });
 
@@ -163,7 +166,7 @@ test('when the budget is not enough for the look the person is asked, and a high
   });
   await run();
   assert.deepEqual([state.status, changes(state).at(-1), state.totals.landed], ['running', ['Shelf', 'held', 'review'], 0]);
-  assert.match(tickets()[0]!.question, /those above them have too little budget left/);
+  assert.match(tickets()[0]!.question, /have too little of their share left for another check/);
   await engine.setLimits({ tokens: 600_000 });
   await engine.settled();
   assert.deepEqual([state.status, changes(state).at(-1), tickets().map(({ kind }) => kind)], ['finished', ['Shelf', 'landed', null], ['final']]);
@@ -203,6 +206,44 @@ test('a held change waits for the person however long it takes, and lands when t
   await engine.settled();
   assert.ok(workspace.calls.includes('accept c1'));
   assert.deepEqual([state.candidates.c1!.state, state.status, state.totals.landed], ['landed', 'finished', 1]);
+});
+
+test('a change that fails its checks never reaches the one who looks, and the notes beside a yes go to the parent', async () => {
+  const workspace = new FakeWorkspace();
+  workspace.tests = [{ state: 'returned', why: 'checks', detail: '2 of 9 tests failed' }];
+  const prompts: Record<string, string[]> = {};
+  const { run, state, agents } = await openMission({
+    workspace, order: { review: 'other-family' },
+    script: step => {
+      (prompts[step.agent.checks ? 'look' : step.title] ??= []).push(step.request.prompt);
+      if (step.agent.checks) return done('Fine.', { verdict: 'pass', open: ['The door squeaks.'] });
+      return play({ Lead: leads(writer('Shelf', ['src'])), Shelf: writes(workspace, 'src/shelf.ts') })(step);
+    },
+  });
+  await run();
+  assert.deepEqual([changes(state), agents().filter(row => row.checks).length], [[['Shelf', 'returned', 'checks'], ['Shelf', 'landed', null]], 1]);
+  assert.match(prompts.Shelf![1]!, /2 of 9 tests failed/);
+  assert.match(prompts.Lead!.at(-1)!, /let it pass\. It also noted this:[\s\S]*The door squeaks\./);
+});
+
+test('a verdict that was written before the checker was stopped still counts', async () => {
+  const workspace = new FakeWorkspace();
+  const script: Script = step => step.agent.checks ? done('Looked at it.', { verdict: 'pass' }) : play({ Lead: leads(writer('Shelf', ['src'])), Shelf: writes(workspace, 'src/shelf.ts') })(step);
+  const whole = await openMission({ workspace, order: { review: 'other-family' }, script });
+  await whole.run();
+  const { events } = whole.log;
+  const checker = whole.agents().find(row => row.checks)!.id;
+  // The program ends right after the answer of the checker has arrived, and then the person stops the checker.
+  const answered = events.findIndex(event => event.type === 'step.ended' && event.data.agentId === checker);
+  assert.ok(answered > 0);
+  const files = new FakeWorkspace();
+  const next = await openMission({ workspace: files, script, before: { events: events.slice(0, answered + 1), blobs: whole.blobs, clock: whole.clock } });
+  files.changed.set('a2', ['src/shelf.ts']);
+  await next.run();
+  await next.engine.control('stop', checker);
+  if (next.state.status === 'interrupted') await next.engine.control('resume');
+  await next.engine.settled();
+  assert.deepEqual([next.state.candidates.c1!.state, next.state.candidates.c1!.checkedBy, Object.values(next.state.tickets).map(({ kind }) => kind)], ['landed', checker, ['final']]);
 });
 
 test('a held change can be sent back or dropped', async () => {
@@ -286,6 +327,41 @@ test('the person takes a landed change back: the lead is told, and a refusal by 
   assert.deepEqual([state.candidates.c1!.state, state.totals.landed], ['taken-back', 0]);
   await assert.rejects(engine.takeBack('c1'), /只有已经落地/);
   await assert.rejects(engine.takeBack('c9'), /没有这份修改/);
+});
+
+test('what the checks find when a change is gone is told to the person, with the order that it is on the record from the first moment', async () => {
+  const workspace = new FakeWorkspace();
+  const { engine, run, state, tickets } = await openMission({ workspace, script: play({ Lead: leads(writer('Shelf', ['src'])), Shelf: writes(workspace, 'src/shelf.ts') }) });
+  await run();
+  workspace.outcomes = [{ state: 'landed', verdict: 'doubt', detail: '3 tests fewer than before' }];
+  await engine.takeBack('c1');
+  assert.deepEqual([state.candidates.c1!.state, state.candidates.c1!.why], ['landed', 'owner'], 'ordered, and not done yet');
+  await engine.settled();
+  assert.deepEqual([state.candidates.c1!.state, state.totals.landed], ['taken-back', 0]);
+  assert.match(tickets().at(-1)!.question, /“Shelf” has been taken back\. Without it the checks leave these questions: 3 tests fewer than before/);
+});
+
+test('an order to take back that the end of the program cut off is brought to its end at the next start', async () => {
+  const script = (workspace: FakeWorkspace) => play({ Lead: leads(writer('Shelf', ['src'])), Shelf: writes(workspace, 'src/shelf.ts') });
+  const first = new FakeWorkspace();
+  const whole = await openMission({ workspace: first, script: script(first) });
+  await whole.run();
+  await whole.engine.takeBack('c1');
+  await whole.engine.settled();
+  const ordered = whole.log.events.findIndex(event => event.type === 'candidate.state' && event.by === 'owner');
+  assert.ok(ordered > 0);
+  for (const done of [true, false]) {
+    const workspace = new FakeWorkspace();
+    workspace.info = { ...workspace.info, tip: done ? 'trunk-2' : 'trunk-1' };
+    if (done) workspace.unwritten = [{ candidateId: 'c1', takenBack: true, landing: { state: 'landed', why: null, files: ['src/shelf.ts'], commit: 'trunk-2', receiptId: null, verdict: 'passed', detail: '' } }];
+    const next = await openMission({ workspace, script: script(workspace), before: { events: whole.log.events.slice(0, ordered + 1), blobs: whole.blobs, clock: whole.clock } });
+    assert.equal(next.state.status, 'finished');
+    await next.run();
+    assert.deepEqual([next.state.candidates.c1!.state, next.state.workspace!.tip], done ? ['taken-back', 'trunk-2'] : ['landed', 'trunk-1']);
+    const told = next.tickets().map(({ kind, question }) => [kind, /closed before it was done.*press “Take back” again/.test(question)]);
+    if (done) assert.deepEqual(told, [], 'nothing of the mission is left on the trunk, so there is no last question');
+    else assert.deepEqual([told.filter(([kind]) => kind === 'landing'), next.state.candidates.c1!.why], [[['landing', true]], null], 'and it can be ordered anew');
+  }
 });
 
 /** A finished mission with one change on the trunk, and the person has committed something of their own meanwhile. */

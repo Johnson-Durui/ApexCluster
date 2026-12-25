@@ -6,7 +6,7 @@ import { minutesBetween, type Monitor, type Raise } from './monitor.js';
 const MOST_AGENTS = 4_000;
 /** Messages between two agents, both ways, since one of them last left something behind. */
 const STORM = 12;
-/** Replies to replies to replies. */
+/** Replies to replies to replies, since one of the two last left something behind. */
 const DEEP = 10;
 /** Steps in a row without a file, a report, a child, an answer or a fact on the board. Reading a big project takes a few. */
 const IDLE_STEPS = 4;
@@ -18,7 +18,7 @@ const STANDSTILL_STEPS = 10;
 export function flow(): Monitor {
   /** When an agent last left something that others can use. */
   const lastWork = new Recent<string, number>(MOST_AGENTS);
-  const talks = new Recent<string, { count: number; since: number }>(MOST_AGENTS);
+  const talks = new Recent<string, { count: number; since: number; hop: number }>(MOST_AGENTS);
   const wasted = new Recent<string, number>(MOST_AGENTS);
   const reported = new Recent<string, true>(MOST_AGENTS);
   /** Since when an agent has been waiting for nothing. */
@@ -42,14 +42,16 @@ export function flow(): Monitor {
     'message.sent'({ from, to, hop }, { event, raise }) {
       if (from === 'owner' || to === 'owner') return;
       const pair = [from, to].sort().join('+');
-      const talk = talks.getOr(pair, () => ({ count: 0, since: event.seq }));
+      const talk = talks.getOr(pair, () => ({ count: 0, since: event.seq, hop: 0 }));
       if (Math.max(lastWork.get(from) ?? 0, lastWork.get(to) ?? 0) > talk.since) {
         talk.count = 0;
         talk.since = event.seq;
+        talk.hop = hop;
       }
       talk.count += 1;
-      if (talk.count < STORM && hop < DEEP) return;
-      raise({ kind: 'message-storm', level: 'look', key: `message-storm:${pair}`, agentIds: [from, to], args: { count: Math.max(talk.count, hop + 1), people: 2 } });
+      const deep = hop - talk.hop;
+      if (talk.count < STORM && deep < DEEP) return;
+      raise({ kind: 'message-storm', level: 'look', key: `message-storm:${pair}`, agentIds: [from, to], args: { count: Math.max(talk.count, deep + 1), people: 2 } });
     },
     'agent.created'({ parentId }, { event }) {
       if (parentId) worked(parentId, event.seq, event.at);

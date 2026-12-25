@@ -10,7 +10,7 @@
 import { RUNNER_FAILURES } from './contracts.js';
 import {
   ENDED, KEEP, type AgentRow, type AlertRow, type CandidateRow, type FleetEvent, type FleetEventData, type FleetEventType, type Limits,
-  type MessageRow, type MissionState, type MissionSummary, type PauseRow, type ReadingRow, type Seat,
+  type MessageRow, type MissionState, type MissionSummary, type Notice, type PauseRow, type ReadingRow, type Seat,
 } from './types.js';
 
 /** Only then can there be time at work. What a step still does after a pause was asked for does not count. */
@@ -19,6 +19,9 @@ const ACTIVE: readonly MissionState['status'][] = ['running', 'finishing'];
 const PORTION = 50;
 /** An alert that is seen again and again keeps the newest numbers. */
 const CAUSES = 20;
+/** Notices that send an agent back after it has handed in. */
+const SENT_BACK: readonly Notice['kind'][] = ['returned', 'gate', 'question', 'retry'];
+const DRAFTS = 12;
 
 export function emptyMission(id: string): MissionState {
   const nobody = { runner: 'scripted', model: '', effort: '', family: '' } as const;
@@ -168,16 +171,30 @@ function moveLead(state: MissionState, before: Limits): void {
 
 /**
  * What a step was shown only counts as read when it ended well. After any other end, or when the program stopped in the
- * middle, the next step sees it again.
+ * middle, the next step sees it again. Between the end of the step and the next status of the agent its answer is carried
+ * out; what it had read is kept until then, in case the program stops there.
  */
 function closeStep(state: MissionState, agent: AgentRow, ok: boolean): void {
   const { shown } = agent;
   delete agent.shown;
   if (!ok || !shown) return;
+  agent.heard = { mail: shown.mail, notices: agent.notices.slice(0, shown.notices) };
   agent.notices = agent.notices.slice(shown.notices);
   if (!shown.mail.length) return;
   agent.unread = agent.unread.filter(id => !shown.mail.includes(id));
   for (const row of messagesOf(state, shown.mail)) row.read = true;
+}
+
+/** The answer to what it had read was not carried out to the end, so it reads that once more. */
+function hearAgain(state: MissionState, agent: AgentRow): void {
+  const { heard } = agent;
+  if (!heard) return;
+  delete agent.heard;
+  const mail = messagesOf(state, heard.mail);
+  for (const row of mail) row.read = false;
+  const known = new Set(mail.map(row => row.id));
+  agent.unread = [...heard.mail.filter(id => known.has(id)), ...agent.unread];
+  agent.notices = [...heard.notices, ...agent.notices];
 }
 
 /** From the newest back, because it is nearly always a late one. */
@@ -214,12 +231,12 @@ function shorten<T>(rows: Record<string, T>, keep: number, mayGo: (row: T) => bo
   }
 }
 
-/** Mail that somebody still has to read stays, and so does a question whose asker may still get an answer. */
+/** What the person said stays: it counts to the end, for everybody below too. So does mail that somebody still has to read, and a question whose asker may still get an answer. */
 function messageMayGo(state: MissionState): (row: MessageRow) => boolean {
   const answered = new Set(state.messages.filter(row => row.kind === 'answer').map(row => row.replyTo));
   return row => {
     const lives = (id: string) => state.agents[id] !== undefined && !ended(state.agents[id]);
-    if (!row.read && lives(row.to)) return false;
+    if (row.from === 'owner' || (!row.read && lives(row.to))) return false;
     return row.kind !== 'question' || answered.has(row.id) || !lives(row.from);
   };
 }
@@ -256,7 +273,8 @@ function charge({ totals }: MissionState, { usage, usd, basis, failure }: FleetE
   return { tokens, usd: usd ?? 0, runnersFault, known };
 }
 
-const SETTLED: readonly CandidateRow['state'][] = ['landed', 'returned', 'dropped', 'taken-back'];
+/** What landed, was taken back or was set aside by the person is counted and named to the end. Only tries that came to nothing may go. */
+const candidateMayGo = ({ state, why }: CandidateRow): boolean => state === 'returned' || (state === 'dropped' && why !== 'review');
 const alertMayGo = (row: AlertRow): boolean => row.closed || row.level !== 'act';
 
 type Handlers = { [T in FleetEventType]: (state: MissionState, data: FleetEventData<T>, event: FleetEvent) => void };
@@ -315,6 +333,7 @@ const handlers: Handlers = {
     const agent = state.agents[id];
     if (!agent || ended(agent)) return;
     if (agent.status === 'running' && status !== 'running') closeStep(state, agent, false);
+    delete agent.heard;
     settle(state, agent, () => { agent.status = status; });
     agent.wait = status === 'waiting' && wait ? { ...wait, since: at } : null;
     agent.why = why ?? null;
@@ -347,11 +366,13 @@ const handlers: Handlers = {
   'agent.notice'(state, { id, notice }, { at }) {
     const agent = state.agents[id];
     if (!agent) return;
+    if (notice.kind === 'interrupted') hearAgain(state, agent);
+    if (SENT_BACK.includes(notice.kind) && agent.answerRef) agent.drafts = [...(agent.drafts ?? []).filter(ref => ref !== agent.answerRef), agent.answerRef].slice(-DRAFTS);
     agent.notices.push({ ...notice });
     agent.updatedAt = at;
   },
 
-  'step.started'(state, { id, agentId, n, read }, { at }) {
+  'step.started'(state, { id, agentId, n, read, notices }, { at }) {
     state.next.step += 1;
     const agent = state.agents[agentId];
     if (!agent) return;
@@ -359,7 +380,7 @@ const handlers: Handlers = {
     agent.wait = null;
     agent.why = null;
     agent.steps = n;
-    agent.shown = { step: id, mail: [...read], notices: agent.notices.length };
+    agent.shown = { step: id, mail: [...read], notices: Math.min(notices ?? agent.notices.length, agent.notices.length) };
     agent.updatedAt = at;
   },
   'step.ended'(state, data, { at }) {
@@ -383,6 +404,8 @@ const handlers: Handlers = {
     if (counts) agent.idle = data.progress ? 0 : agent.idle + 1;
     if (data.said !== null) agent.said = data.said;
     if (ok || data.notesRef !== null) agent.notesRef = data.notesRef;
+    if (ok && data.outputRef !== null) agent.answerRef = data.outputRef;
+    else delete agent.answerRef;
     closeStep(state, agent, ok);
     agent.updatedAt = at;
   },
@@ -411,11 +434,11 @@ const handlers: Handlers = {
     agent.updatedAt = at;
   },
 
-  'message.sent'(state, data, { at }) {
+  'message.sent'(state, data, { at, by }) {
     const reader = state.agents[data.to];
     const sender = state.agents[data.from];
     // The person reads on the page, and no step waits for that.
-    state.messages.push({ ...data, at, read: !reader });
+    state.messages.push({ ...data, at, read: !reader, ...(by === 'program' ? { byProgram: true } : {}) });
     reader?.unread.push(data.id);
     if (sender) sender.sent += 1;
     state.totals.messages += 1;
@@ -452,6 +475,8 @@ const handlers: Handlers = {
   'alert.raised'(state, data, { at }) {
     state.alerts[data.id] = { ...data, agentIds: [...data.agentIds], cause: data.cause.slice(-CAUSES), at, again: 0, closed: false };
     state.next.alert += 1;
+    // Remarks and closed ones go first. A warning that nobody has closed goes only when there is nothing else.
+    shorten(state.alerts, KEEP.alerts, row => row.closed || row.level === 'note');
     shorten(state.alerts, KEEP.alerts, alertMayGo);
   },
   'alert.again'(state, { id, agentIds, cause }) {
@@ -469,11 +494,12 @@ const handlers: Handlers = {
     state.tickets[data.id] = { ...data, at, answer: null, answeredBy: null };
     state.next.ticket += 1;
   },
-  'ticket.answered'(state, { id, answer, by }) {
+  'ticket.answered'(state, { id, answer, by }, { at }) {
     const ticket = state.tickets[id];
     if (!ticket) return;
     ticket.answer = answer;
     ticket.answeredBy = by;
+    ticket.answeredAt = at;
   },
 
   'candidate.made'(state, data, { at }) {
@@ -481,7 +507,7 @@ const handlers: Handlers = {
       ...data, at, state: state.review === 'none' ? 'queued' : 'checking', why: null, checkedBy: null, landed: null, receiptId: null, verdict: null,
     };
     state.next.candidate += 1;
-    shorten(state.candidates, KEEP.candidates, row => SETTLED.includes(row.state));
+    shorten(state.candidates, KEEP.candidates, candidateMayGo);
   },
   'candidate.state'(state, { id, ...change }) {
     const candidate = state.candidates[id];

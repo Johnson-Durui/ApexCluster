@@ -16,6 +16,7 @@ const UNKNOWN_MS = 15 * 60_000;
 /** A service may say "at once" with every refusal. Without a shortest pause the mission would ask it again without end. */
 const SHORTEST_MS = 5_000;
 const LONGEST_MS = 8 * 24 * 3_600_000;
+const SAME_MS = 60_000;
 export const DEAD_LAUNCHES = 4;
 const NAMES: Record<RunnerKind, string> = { 'claude-code': 'Claude Code', codex: 'Codex', api: 'API', scripted: 'scripted' };
 type Reason = StepFailure | 'dead-launches';
@@ -42,7 +43,12 @@ export class Pauses {
     // Steps that were under way fail one after the other for the same reason. The longest pause holds.
     if (before && (before.until === null || (until !== null && until <= before.until))) return;
     this.ledger.write({ type: 'runner.paused', by: 'program', data: { key, ...reach, until, reason } });
-    if (openTickets(state).some(ticket => ticket.kind === 'runner' && ticket.about === key)) return;
+    const asked = openTickets(state).filter(ticket => ticket.kind === 'runner' && ticket.about === key);
+    // Steps that fail together for one reason name the same moment nearly to the second. That is no news for the person.
+    const isSame = before?.reason === reason && before.until !== null && until !== null && Date.parse(until) - Date.parse(before.until) < SAME_MS;
+    if (asked.length && isSame) return;
+    // The question that is open names the shorter pause or the other reason, and the person would go by it.
+    for (const { id } of asked) this.ledger.write({ type: 'ticket.answered', by: 'program', data: { id, answer: say(state.language, '停得更久了，见新的一条', 'the pause has become longer, see the new question'), by: 'nobody' } });
     const why = say(state.language, ...REASONS[reason] ?? [reason, reason]);
     const name = [NAMES[seat.runner], reach.model ?? reach.family].filter(Boolean).join(' · ');
     const lines = [

@@ -8,17 +8,29 @@
  */
 import { existsSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import path from 'node:path';
-import { notice, writeFileAtomicSync } from '../core/files.js';
+import { isHeld, notice, writeFileAtomicSync } from '../core/files.js';
+import { lastOnDisk } from './log.js';
 import type { MissionSummary } from './types.js';
 
 const ID = /^m-\d{8}-[0-9a-f]{8}$/;
 
-export interface MissionEntry { clientRequestId: string | null; summary: MissionSummary }
+/** Another program, usually a virus scanner, holds the file. Everything else goes on meanwhile. */
+const HELD_MS = 2_000;
+const TRIES = 5;
+
+/**
+ * order: what was asked for with this id, as a hash. The same id with another order is not the same order twice.
+ * seq: the event up to which the summary counts. Missing while something of a mission that is over is still to be done.
+ * Entries from before these two were written down have neither.
+ */
+export interface MissionEntry { clientRequestId: string | null; order?: string; summary: MissionSummary; seq?: number }
 
 export class MissionIndex {
   private readonly missions: string;
   private readonly haltedFile: string;
   private read: { entries: Map<string, MissionEntry>; halted: Set<string> } | undefined;
+  /** By file: what is written as soon as nobody holds it any more. */
+  private readonly late = new Map<string, NodeJS.Timeout>();
 
   constructor(private readonly root: string) {
     this.missions = path.join(root, 'missions');
@@ -31,16 +43,38 @@ export class MissionIndex {
 
   folder(id: string): string { return path.join(this.missions, id); }
 
-  save(entry: MissionEntry): void {
+  /** `last`: the program ends, so there is no later. */
+  save(entry: MissionEntry, last = false): void {
     const { id } = entry.summary;
     this.load().entries.set(id, entry);
-    write(path.join(this.folder(id), 'mission.json'), entry);
+    this.write(path.join(this.folder(id), 'mission.json'), entry, last ? 0 : TRIES);
+  }
+
+  /** The record has events that the entry does not know, or it cannot be told: after a crash, or when the entry could not be written. */
+  isBehind(id: string): boolean {
+    return this.entries.get(id)?.seq !== lastOnDisk(this.folder(id));
   }
 
   setHalted(ids: Iterable<string>): void {
     const halted = new Set(ids);
     this.load().halted = halted;
-    write(this.haltedFile, halted.size ? [...halted] : null);
+    this.write(this.haltedFile, halted.size ? [...halted] : null, 0);
+  }
+
+  /**
+   * What was to be written also stands in memory, so a full disk keeps nobody from reading or stopping a mission. null: no file.
+   * later: how often it may be put off. At 0 the whole program waits for the file, for less than two seconds.
+   */
+  private write(file: string, value: unknown, later: number): void {
+    clearTimeout(this.late.get(file)); // this is newer
+    this.late.delete(file);
+    try {
+      if (value === null) rmSync(file, { force: true });
+      else writeFileAtomicSync(file, `${JSON.stringify(value)}\n`, later ? 0 : undefined);
+    } catch (error) {
+      if (later && isHeld(error)) this.late.set(file, setTimeout(() => this.write(file, value, later - 1), HELD_MS).unref());
+      else notice(`集群的 ${path.basename(file)} 没有写成：${(error as Error).message}`);
+    }
   }
 
   private load() {
@@ -74,16 +108,6 @@ export class MissionIndex {
       notice(`“全部停止”的记录读不出来：${(error as Error).message}`);
       return [];
     }
-  }
-}
-
-/** What was to be written also stands in memory, so a full disk keeps nobody from reading or stopping a mission. null: no file. */
-function write(file: string, value: unknown): void {
-  try {
-    if (value === null) rmSync(file, { force: true });
-    else writeFileAtomicSync(file, `${JSON.stringify(value)}\n`);
-  } catch (error) {
-    notice(`集群的 ${path.basename(file)} 没有写成：${(error as Error).message}`);
   }
 }
 

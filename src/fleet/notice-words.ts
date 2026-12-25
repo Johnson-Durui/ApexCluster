@@ -4,7 +4,32 @@ import { say } from './say.js';
 import type { AgentRow, GateProblem, Language, Notice } from './types.js';
 
 export function readFirst(language: Language): Notice {
-  return { kind: 'retry', text: say(language, '你交报告的时候，用户又说了话，你还没有读到，所以这份报告先不算。请先读，改掉该改的，再交一次', 'When you handed in, the owner had said something that you had not read, so that report does not count yet. Read it first, change what has to change, then hand in again') };
+  return { kind: 'retry', text: say(language, '你交报告的时候，用户或你的上级又写了话给你，你还没有读到，所以这份报告先不算。请先读，改掉该改的，再交一次', 'When you handed in, the owner or your parent had written something to you that you had not read, so that report does not count yet. Read it first, change what has to change, then hand in again') };
+}
+
+/** The same for a change that is on its way to the trunk. */
+export const readBeforeLanding = (language: Language): string => say(language, '在它落地之前，用户或你的上级又写了话给你，你还没有读到。请先读，改掉该改的，再交一次。',
+  'Before it could land, the owner or your parent wrote something to you that you have not read. Read it first, change what has to change, then hand in again.');
+
+/** For an agent whose report did not count: the next one takes its place, and what only the first one said would be gone. */
+export const repeatThese = (language: Language, points: string[]): string => [
+  say(language, '你下一份报告会代替这一份。上次写下的选择和没解决的事，现在仍然成立的，要再写一遍：', 'Your next report takes the place of this one. Choices and open points that you had written down and that still hold have to stand in it again:'),
+  ...points.map(point => `- ${inline(point, 1_000)}`),
+].join('\n');
+
+/** For the one who wrote letters to an agent that has ended without reading them. */
+export const neverRead = (language: Language, { id, title }: AgentRow, letters: { id: string; plain: string }[]): string => [
+  say(language, `${id} ${inline(title)} 已经结束，没有读到你写给它的话。要紧的事请另派任务，或写给还在工作的人：`, `${id} ${inline(title)} has ended without reading what you wrote to it. If it still matters, hand it out as a task or write to somebody who is at work:`),
+  ...letters.map(letter => `- ${letter.id}: ${inline(letter.plain, 600)}`),
+].join('\n');
+
+/** What the parent of an author is asked when a change comes back again and again. The program asks, and says so. */
+export function sameAgain(language: Language, { id, title }: AgentRow, times: number, reasons: string[]): { plain: string; body: string; ifNoAnswer: string } {
+  const plain = say(language, `程序代 ${id} 问：它的改动因为同一种原因第 ${times} 次被退回。是不是你任务里的某条要求该改？`, `The program asks for ${id}: its change came back for the same reason, time ${times}. Does something in your task have to change?`);
+  const choices = say(language, '请用 answer 回答，选一样：把某条要求改简单（写明哪一句、改成什么）；去掉某条要求，剩下的写进报告；或者“照旧”，让它按原来的任务再改一次。',
+    'Reply with an answer and choose: make a demand simpler (which sentence, and what it becomes); drop one, and leave the rest to the report; or "as before", and it corrects the change once more as the task stands.');
+  const why = say(language, `${id} ${inline(title)} 被退回的原因：`, `Why ${id} ${inline(title)} was sent back:`);
+  return { plain, body: [plain, choices, why, ...reasons.map(reason => `- ${inline(reason, 2_000)}`)].join('\n'), ifNoAnswer: say(language, '按现在的任务再改一次', 'it corrects the change once more as the task stands') };
 }
 
 export function stillOpen(language: Language, questions: string[]): string {

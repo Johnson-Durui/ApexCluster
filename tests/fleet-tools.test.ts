@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, linkSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, linkSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import type { Blobs } from '../src/fleet/contracts.js';
 import { emptyMission } from '../src/fleet/state.js';
@@ -10,6 +10,7 @@ import { CLOSED_PATTERNS, PAGE_BYTES } from '../src/fleet/tool-files.js';
 import { ToolTally } from '../src/fleet/tool-tally.js';
 import { createHostTools, type HostToolsInput } from '../src/fleet/tools.js';
 import type { AgentRow, MissionState, ReportRow } from '../src/fleet/types.js';
+import { commitAll, repository, write as writeFiles } from './fleet-repository.js';
 import { tempDir } from './helpers.js';
 
 const agent = (id: string, over: Partial<AgentRow> = {}): AgentRow => ({
@@ -286,7 +287,7 @@ test('what others wrote on the board is found, paged and marked', async () => {
 test('a lead reads the reports below it with what the program found', async () => {
   const report = {
     outcome: 'completed', plain: 'All tests pass', ref: await blobs.put('# Result\ndone'), failures: ['Skipped the docs'], decisions: [], open: [], claims: [],
-    facts: { steps: 1, tokens: 5, files: ['src/a.ts'], commit: null, receiptId: null, verdict: 'failed', filesRead: null, refusals: 2, toolFailures: 0, children: { done: 0, failed: 1, stopped: 0 } },
+    facts: { steps: 1, tokens: 5, files: ['src/a.ts'], commit: null, receiptId: null, verdict: 'failed', tests: [{ command: 'npm test', passed: 38, total: 40 }], filesRead: null, refusals: 2, toolFailures: 0, children: { done: 0, failed: 1, stopped: 0 } },
     gate: [{ kind: 'receipt-failed', said: 'All tests pass', fact: '2 of 40 failed' }],
   } as unknown as ReportRow;
   const state = mission(agent('a4', { parentId: 'a2', report, status: 'done' }), agent('a9', { parentId: null }));
@@ -294,7 +295,7 @@ test('a lead reads the reports below it with what the program found', async () =
   const { ok, no } = toolsFor(null, { state, agentId: 'a1' });
   assert.equal(await ok('child_report', { id: 'a4' }), [
     'a4 “Task of a4” · status done', 'Outcome it states: completed',
-    'Found by the program: changed files 1 (“src/a.ts”), receipt failed, refusals 2, children failed or stopped 1',
+    'Found by the program: changed files 1 (“src/a.ts”), receipt failed (“npm test”: 38 of 40 passed), refusals 2, children failed or stopped 1',
     'Does not fit: “All tests pass” / “2 of 40 failed”',
     '> All tests pass', '> ', '> Failed or left out:', '> - Skipped the docs', '> ', '> # Result', '> done',
   ].join('\n'));
@@ -313,6 +314,41 @@ test('the words of the owner can be read in full', async () => {
   for (const page of [1, 2]) read.push(...(await ok('read_request', { page })).split('\n').slice(1));
   assert.deepEqual(read, long);
   assert.deepEqual(digests(), [{ op: 'other', target: 'request', ok: true, times: 2 }]);
+});
+
+test('with the request comes what the owner said later', async () => {
+  const state = mission();
+  state.request = { ...state.request, text: 'All in English', ref: null };
+  state.messages = [{ id: 'm1', at: '2026-01-01T10:00:00.000Z', from: 'owner', to: 'a1', kind: 'answer', plain: 'The menu in French', bodyRef: null }] as unknown as MissionState['messages'];
+  assert.match(await toolsFor(null, { state }).ok('read_request', {}), /^The words of the owner\nAll in English\n\n# What the owner said later\n\n.*to a1:\nThe menu in French$/);
+});
+
+test('a file can be read as it was when the mission began, also one that is gone, and secrets stay closed', async () => {
+  const { folder, base } = repository({ 'src/a.ts': 'one\n', 'src/old.ts': 'old\n', '.env': 'KEY=1\n', 'picture.bin': 'a\0b' });
+  writeFiles(folder, { 'src/a.ts': 'two\n', 'src/new.ts': 'new\n' });
+  rmSync(path.join(folder, 'src/old.ts'));
+  commitAll(folder, 'later');
+  const state = mission();
+  assert.equal(JSON.stringify(toolsFor(folder, { state }).definitions).includes('"before"'), false, 'without a beginning in git nobody is offered it');
+  state.workspace = { id: 'w', label: 'shop', path: folder, base, branch: 'fleet', trunk: 'flt/m/trunk', tip: base };
+  const { ok, no, refused } = toolsFor(folder, { state, access: 'read' });
+  assert.equal(await ok('read_file', { path: 'src/a.ts' }), 'src/a.ts, lines 1-1 of 1\ntwo');
+  assert.equal(await ok('read_file', { path: 'src/a.ts', version: 'before' }), 'As it was when the mission began. src/a.ts, lines 1-1 of 1\none');
+  assert.match(await ok('read_file', { path: 'src/old.ts', version: 'before' }), /\nold$/);
+  for (const name of ['src/new.ts', 'src']) assert.match(await no('read_file', { path: name, version: 'before' }), /There was no file src.* when the mission began/);
+  assert.match(await no('read_file', { path: 'picture.bin', version: 'before' }), /not UTF-8 text/);
+  assert.match(await no('read_file', { path: '.env', version: 'before' }), PROTECTED);
+  assert.deepEqual(refused().map(({ class: kind }) => kind), ['protected']);
+});
+
+test('the old version is also found when the project is a folder inside its repository', async () => {
+  const { folder, base } = repository({ 'shop/src/a.ts': 'one\n', 'src/a.ts': 'of somebody else\n' });
+  writeFiles(folder, { 'shop/src/a.ts': 'two\n' });
+  const state = mission();
+  const inside = path.join(folder, 'shop');
+  state.workspace = { id: 'w', label: 'shop', path: inside, base, branch: 'fleet', trunk: 'flt/m/trunk', tip: base };
+  const { ok } = toolsFor(inside, { state, access: 'read' });
+  assert.match(await ok('read_file', { path: 'src/a.ts', version: 'before' }), /\none$/);
 });
 
 test('the list of calls stays small, whatever a step does', () => {

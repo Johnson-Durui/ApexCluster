@@ -227,7 +227,7 @@ test('what the person has said or answered stays their word, however much is sai
   for (let count = 0; count < 500; count++) {
     log.append({ type: 'message.sent', by: 'a1', data: { id: `m${state.next.message}`, from: 'a1', to: 'owner', kind: 'inform', plain: 'Still at it.', bodyRef: null, replyTo: null, ifNoAnswer: null, hop: 0 } });
   }
-  assert.ok(!state.messages.some(row => row.from === 'owner'), 'the state does not keep it any more');
+  assert.deepEqual(state.messages.filter(row => row.from === 'owner').map(({ plain }) => plain), ['Please keep the lights on.'], 'what others wrote goes, and this stays');
   await engine.answer(tickets()[0]!.id, 'The dark blue one.');
   await engine.settled();
   assert.deepEqual(Object.values(state.rules).map(({ origin }) => origin.kind !== 'program' && origin.quote), [quotes[0], quotes[1], null]);

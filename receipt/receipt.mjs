@@ -20,7 +20,7 @@ const texts = { type: 'string', multiple: true, default: [] };
 const flag = { type: 'boolean', default: false };
 const OPTIONS = {
   check: { ...texts, short: 'c' }, claim: text, by: text, setup: { type: 'string', multiple: true }, 'no-setup': flag, with: texts, link: texts, env: texts,
-  timeout: { ...text, default: '10m' }, base: text, out: text, 'max-file': { ...text, default: '100MB' }, 'accept-notes': flag, keep: flag,
+  timeout: { ...text, default: '10m' }, base: text, tree: text, out: text, 'max-file': { ...text, default: '100MB' }, 'accept-notes': flag, keep: flag,
   lang: text, 'no-animation': flag, html: text, yes: { ...flag, short: 'y' }, 'no-run': flag, help: { ...flag, short: 'h' }, version: { ...flag, short: 'v' },
 };
 
@@ -48,9 +48,10 @@ async function main() {
   const printer = new Printer(process.stdout, { animate: !values['no-animation'] });
   const options = {
     cwd: process.cwd(), checks: values.check, claim: values.claim, by: values.by, setup: values['no-setup'] ? [] : values.setup, withFiles: values.with, link: values.link, env: values.env,
-    timeoutMs: measure('timeout', values.timeout, TIME), maxFile: measure('max-file', values['max-file'], SIZE), base: values.base, out: values.out && path.resolve(values.out),
+    timeoutMs: measure('timeout', values.timeout, TIME), maxFile: measure('max-file', values['max-file'], SIZE), base: values.base, code: values.tree, out: values.out && path.resolve(values.out),
     acceptNotes: values['accept-notes'], keep: values.keep, yes: values.yes, noRun: values['no-run'],
   };
+  if (values.tree && (command !== 'make' || !/^[0-9a-f]{40,64}$/.test(values.tree))) throw usage(`--tree ${values.tree}`);
   if (command === 'hook') return hook(options, words);
   if (command === 'make') {
     const { record, out, hints } = await make(options, words, printer);

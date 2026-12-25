@@ -19,7 +19,7 @@ import { say } from '../say.js';
 import { CLOSED_PATTERNS } from '../tool-files.js';
 import { ToolTally } from '../tool-tally.js';
 import type { Seat, StepUsage, ToolDigest } from '../types.js';
-import { Cli, cliFailure, exitKnown, projectPath, runCli, stoppedEarly } from './cli.js';
+import { Cli, cliFailure, exitKnown, ownWords, projectPath, runCli, stoppedEarly } from './cli.js';
 import { answered, failed, UNSENT } from './common.js';
 
 const FILE_TOOLS = { none: [], read: ['Read', 'Glob', 'Grep'], write: ['Read', 'Glob', 'Grep', 'Edit', 'Write'] } as const;
@@ -44,7 +44,7 @@ export class ClaudeCodeRunner implements StepRunner {
   }
 
   info(): RunnerInfo { return this.cli.info(this.kind, this.concurrency); }
-  available(seat: Seat): { ok: boolean; reason?: string } { return this.cli.available(seat); }
+  available(seat: Seat): ReturnType<StepRunner['available']> { return this.cli.available(seat); }
 
   async run(request: StepRequest): Promise<StepResult> {
     const { language, seat, logDir } = request;
@@ -68,10 +68,12 @@ export class ClaudeCodeRunner implements StepRunner {
     const misfit = this.cli.misfit(run, language);
     if (misfit) return misfit;
     if (run.exitCode !== 0 || end?.subtype !== 'success' || end.is_error) {
+      // The words of the agent are no reason of the program: they must not decide what went wrong, and nobody may read them as its own.
+      const own = stream.complaint;
       const failure = end?.api_error_status === 429
-        ? { kind: 'rate_limited' as const, message: base.text.slice(0, 300) || 'HTTP 429' }
-        : classifyClaudeFailure({ spawnError: run.spawnError, exitCode: run.exitCode, stderr: run.stderrTail, result: stream.state.result, lastRetryError: stream.state.lastRetryError });
-      return cliFailure(base, failure, base.text || run.spawnError || run.stderrTail, language, failure.kind === 'rate_limited' ? stream.pause() : undefined);
+        ? { kind: 'rate_limited' as const, message: ownWords(own) || 'HTTP 429' }
+        : classifyClaudeFailure({ spawnError: run.spawnError, exitCode: run.exitCode, stderr: run.stderrTail, result: end && { ...end, result: own }, lastRetryError: stream.state.lastRetryError });
+      return cliFailure(base, failure, own || run.spawnError || run.stderrTail, language, failure.kind === 'rate_limited' ? stream.pause() : undefined);
     }
     const model = stream.answeredBy();
     if (!model || !modelReported(seat.model, [model])) {
@@ -107,7 +109,7 @@ export function claudeArgs(request: Pick<StepRequest, 'seat' | 'access' | 'web'>
 
 interface ModelUsage { inputTokens?: number; outputTokens?: number; thinkingTokens?: number; cacheReadInputTokens?: number; cacheCreationInputTokens?: number }
 interface ResultEvent {
-  subtype?: string; is_error?: boolean; api_error_status?: number | null; result?: unknown; structured_output?: unknown;
+  subtype?: string; is_error?: boolean; api_error_status?: number | null; result?: unknown; errors?: unknown; structured_output?: unknown;
   total_cost_usd?: number; modelUsage?: Record<string, ModelUsage>;
 }
 interface Block { type?: string; id?: string; name?: string; input?: Record<string, unknown>; tool_use_id?: string; is_error?: boolean }
@@ -136,6 +138,13 @@ export class ClaudeStream {
   get text(): string {
     const result = this.end?.result;
     return typeof result === 'string' ? result : this.state.lastAssistantText ?? '';
+  }
+
+  /** What the program itself says about a failure. When it reports none, the result is what the agent wrote. */
+  get complaint(): string {
+    const { is_error: failed, result, errors } = this.end ?? {};
+    if (failed && typeof result === 'string') return result;
+    return Array.isArray(errors) ? errors.filter(text => typeof text === 'string').join('; ') : '';
   }
 
   read(line: string): void {
@@ -186,7 +195,10 @@ export class ClaudeStream {
 
   private reply({ id, model, usage }: NonNullable<StreamEvent['message']>): void {
     // Messages that the program makes up itself, for example about an error, carry no real model.
-    if (model?.startsWith('claude-')) this.model = model;
+    if (model?.startsWith('claude-')) {
+      this.model = model;
+      this.state.lastRetryError = null; // the service has answered, so whatever it turned away before is over
+    }
     if (id && usage) this.replies.set(id, usageOf(usage.input_tokens, usage.cache_read_input_tokens, usage.cache_creation_input_tokens, usage.output_tokens));
   }
 

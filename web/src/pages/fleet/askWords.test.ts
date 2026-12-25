@@ -26,8 +26,10 @@ describe('the question before a mission is stopped', () => {
     const { workspace, ...rest } = mission();
     expect(stopAsk({ ...rest, workspace }).question[0]).toBe('所有成员马上停下，不能再继续。落地的改动和记录留着，没落地的留在各自的分支上。');
     expect(stopAsk({ ...rest, workspace: null }).question).toEqual(['所有成员马上停下，不能再继续。记录留着。', 'Every agent stops at once, and the mission cannot go on. The record stays.']);
-    expect(haltAsk(false).question[1]).not.toContain('Interrupted');
-    expect(haltAsk(true).question[1]).toContain('cannot go on. Interrupted ones still can. Landed');
+    expect(haltAsk(['One'], false).question[1]).toBe('This stops 1 mission: “One”. At once, and for good. Landed changes and the record stay; the rest stays on its branches.');
+    expect(haltAsk(['One'], true).question[1]).toContain('for good. Interrupted ones are left as they are and can still go on. Landed');
+    // Whoever is not named is counted.
+    expect(haltAsk(['一', '二', '三', '四', '五', '六', '七'], false).question[0]).toContain('停止 7 个任务：「一」、「二」、「三」、「四」、「五」，还有 2 个。');
   });
 });
 

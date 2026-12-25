@@ -388,7 +388,9 @@ When `tokens`, `usd` or `minutes` is used up, no new step starts and the mission
 
 A step whose use nobody reported, because it was cut off or ran out of time, is charged with an estimate. The sums then say "about". With a subscription there is no bill per step, and the dollars shown are an estimate as well.
 
-A question that says what happens without an answer waits 30 minutes. That time stands still while the mission is paused or interrupted.
+The checks of a mission are commands that you choose in the form. Each of them starts from the files of the change: what one command has written over is put back before the next one runs. Commands that build on each other, such as a build and a look at its result, belong in one line, joined with `&&`.
+
+A question that says what happens without an answer waits 30 minutes. That time stands still while the mission is paused or interrupted. An agent that has asked you several questions waits up to two minutes after an answer for the next one, so that it does not plan with half of them.
 
 Models come from `config/models.registry.json`: over the API, with `driverMode` on `api`, those with a key and a current listing proof ([Model registry and proof](#model-registry-and-proof)), and those of Claude Code and Codex when the programs are installed and signed in. If a program is not on the PATH, its place is set under `adapters` in `config/workbench.config.json`. In a git repository the fleet needs Git 2.40 or newer.
 
@@ -399,6 +401,8 @@ Everything about a mission is in `<dataRoot>/fleet/`, by default `data/chat/flee
 - `missions/<id>/`: the events, prompts, answers and reports. The id of a mission stands in the address of its page.
 - `receipts/<id>-…/`: the receipts of its changes, with what the checks printed.
 - `work/<id>/`, or `<workRoot>/<id>/`: the working copies. Most of it is removed when the mission ends.
+
+If a file of a mission disappears, for example because a virus scanner or a sync program has taken it, the mission does not open any more and its line in the list says why. Put the file back. If only the newest events are missing, that is not always noticed. So keep the data folder out of folders that are synchronised.
 
 In your repository a mission makes branches under `flt/<id>/`. When it has ended, its trunk stays, and so does the branch of every agent whose work did not land.
 

@@ -113,6 +113,55 @@ test('the same holds for a change that is sent back, held for the person and the
   }
 });
 
+/** A mission of one writer. The program ended when its change had landed and before the writer was called done. */
+async function landedAndCut(script: (workspace: FakeWorkspace) => Script) {
+  const first = new FakeWorkspace();
+  const whole = await openMission({ workspace: first, script: script(first) });
+  await whole.run();
+  const landed = whole.log.events.findIndex(event => event.type === 'mission.workspace' && event.data.tip === 'trunk-1');
+  assert.ok(landed > 0);
+  const workspace = new FakeWorkspace();
+  workspace.info = { ...workspace.info, tip: 'trunk-1' };
+  return { workspace, before: { events: whole.log.events.slice(0, landed + 1), blobs: whole.blobs, clock: whole.clock } };
+}
+const oneWriter = (shelf: Script): Script => play({ Lead: ({ agent, state }) => !agent.children.length ? { delegate: [writer('Shelf', ['src'])], next: 'wait' } : ended(state.agents[agent.children[0]!]!) ? done('All of it is done.') : { next: 'wait' }, Shelf: shelf });
+
+test('a change that was taken back before its author had ended does not come again', async () => {
+  const prompts: string[] = [];
+  const script = (workspace: FakeWorkspace) => oneWriter(({ id, request }) => {
+    if (/was taken back by the owner/.test(request.prompt)) { prompts.push(request.prompt); return done('The shelf was taken back.'); }
+    workspace.changed.set(id, ['src/file.ts']);
+    return done();
+  });
+  const { workspace, before } = await landedAndCut(script);
+  const next = await openMission({ workspace, script: script(workspace), before });
+  await next.run();
+  await next.engine.takeBack('c1');
+  await next.engine.settled();
+  if (next.state.status === 'interrupted') await next.engine.control('resume');
+  await next.engine.settled();
+  assert.deepEqual([next.state.status, next.state.totals.landed, Object.values(next.state.candidates).map(({ state }) => state), prompts.length], ['finished', 0, ['taken-back'], 1]);
+  assert.ok(workspace.calls.includes('start over a2'), 'and its folder does not hold it any more');
+});
+
+test('an author whose last answer is gone from the disk is asked once more, and its landed work counts', async () => {
+  const script = (workspace: FakeWorkspace) => oneWriter(({ id, state }) => {
+    if (state.totals.landed) return done('The shelf is there, as I said.');
+    workspace.changed.set(id, ['src/file.ts']);
+    return done();
+  });
+  const { workspace, before } = await landedAndCut(script);
+  const answer = before.events.findLast(event => event.type === 'step.ended' && event.data.agentId === 'a2');
+  assert.ok(answer?.type === 'step.ended' && answer.data.outputRef);
+  const { get } = before.blobs;
+  const blobs = { ...before.blobs, get: async (ref: string) => { if (ref === answer.data.outputRef) throw new Error('the text is gone'); return get.call(before.blobs, ref); } };
+  const next = await openMission({ workspace, script: script(workspace), before: { ...before, blobs } });
+  await next.run();
+  if (next.state.status === 'interrupted') await next.engine.control('resume');
+  await next.engine.settled();
+  assert.deepEqual([next.state.status, next.status('Shelf'), next.agent('Shelf').steps, next.state.totals.landed], ['finished', 'done', 2, 1]);
+});
+
 test('what a cut step had read is in the next prompt again, with a word about what happened', async () => {
   const hold = deferred<ReturnType<typeof done>>();
   const first = await openMission({ script: play({ Lead: ({ n }) => n === 1 ? { next: 'wait', delegate: [task('One')] } : hold.promise, One: () => hold.promise }) });

@@ -13,7 +13,9 @@ const PARAGRAPH = /\n\s*\n|\n(?=\s*(?:[-*+•]|#+|\d+[.)、])\s)/;
 const SENTENCE = /(?<=[。！？][”’」』）]*)(?![”’」』）（(])|(?<=[.!?]["'”’)]*)\s+(?![\p{Ll}\p{N}(])/u;
 const LIST_MARK = /^(?:[-*+•#>\s]+|\d+[.)、]\s*)+/;
 
-const onOneLine = (text: string): string => text.replace(/\s+/g, ' ').trim();
+const spaced = (text: string): string => text.replace(/\s+/g, ' ').trim();
+/** A prompt shows the quotation marks “ ” of the person as ‘ ’, and a copy out of it has those. Every sign keeps its place. */
+const onOneLine = (text: string): string => spaced(text).replaceAll('“', '‘').replaceAll('”', '’');
 const sentences = (text: string): string[] => text.split(PARAGRAPH).flatMap(part => onOneLine(part).split(SENTENCE))
   .map(sentence => sentence.replace(LIST_MARK, '').replace(/[.。]$/, '').trim()).filter(Boolean);
 
@@ -31,5 +33,11 @@ export function ownersQuote(quote: string | null, ownersWords: string): string |
   const wanted = onOneLine(quote ?? '');
   if (bytes(wanted) < LEAST) return null;
   const literally = wanted.replace(/[\\^$.*+?()[\]{}|]/g, '\\$&');
-  return new RegExp(`(?!${INSIDE_A_WORD})${literally}(?!${INSIDE_A_WORD})`, 'iu').exec(onOneLine(ownersWords))?.[0] ?? null;
+  const place = new RegExp(`(?!${INSIDE_A_WORD})${literally}(?!${INSIDE_A_WORD})`, 'iu');
+  // One paragraph after the other: the end of one answer and the beginning of the next are no sentence of the person.
+  for (const part of ownersWords.split(/\n\s*\n/)) {
+    const found = place.exec(onOneLine(part));
+    if (found) return spaced(part).slice(found.index, found.index + found[0].length);
+  }
+  return null;
 }

@@ -4,7 +4,7 @@ import { costsNothing } from '../../../../src/fleet/state';
 import { STATUS_GLYPH, type StatusKind } from '../../components/ui';
 import { useI18n } from '../../lib/i18n';
 import type { MissionState } from '../../lib/fleet-api';
-import { grouped, many, ON_THE_WAY, openTickets, ownBranch, since, span, spent } from './fleetWords';
+import { FOR_REAL, grouped, many, ON_THE_WAY, openTickets, ownBranch, since, span, spent } from './fleetWords';
 import { atLimit, canPromote, countAgents, isOver, nearestLimit, PRESS_GO_ON, pulseOf, standstill, workWords, type AgentCounts } from './pulse';
 
 /** "about" is no part of the number, so it does not stand as large as one. */
@@ -59,7 +59,7 @@ export function FleetBand({ mission, now, onOpen }: { mission: MissionState; now
   const checked = mission.checks.length > 0 || candidates.some(item => item.state === 'checking');
   const checking = !checked ? t(`${onTheWay} 处在排队`, `${onTheWay} in line`)
     : mission.status === 'interrupted' ? t(`${onTheWay} 处还没查完`, `${onTheWay} not checked yet`) : t(`${onTheWay} 处在检查`, `${onTheWay} being checked`);
-  // Landed means in the branch of the mission. Whoever reads that has to see here whether it is in his own.
+  // Ready means landed in the branch of the mission. Whoever reads that has to see here whether it is in his own.
   const [zh, en] = ownBranch(mission);
   const inMine = !canPromote(mission) ? mission.promoted ? t(`已经进${zh}`.trim(), `in ${en}`) : ''
     : mission.promoted ? t(`${zh}还没跟上`.trim(), `${en} is behind`) : t(`还没进${zh}`.trim(), `not in ${en} yet`);
@@ -72,6 +72,7 @@ export function FleetBand({ mission, now, onOpen }: { mission: MissionState; now
   const cost = spent(mission.totals, locale);
   const { share, words: limit } = nearestLimit(mission);
   const worked = span(mission.activeMs, locale);
+  const example = costsNothing(mission);
   const spending = [t(...limit), t(`做了${apart(worked)}`, `${worked} of work`)];
 
   return <section className="fleet-band" aria-label={t('任务概况', 'The mission at a glance')}>
@@ -83,8 +84,8 @@ export function FleetBand({ mission, now, onOpen }: { mission: MissionState; now
       <BandCell kind={pulse.kind} word={t(...pulse.words)} note={agents}><Progress counts={counts} total={Math.max(1, total)} /></BandCell>
     </button>
     <button type="button" className="btn-reset fleet-band-open" onClick={() => onOpen('landed')}>
-      <BandCell value={writes ? mission.totals.landed : reports} word={writes ? t('处改动已落地', mission.totals.landed === 1 ? 'change landed' : 'changes landed') : t('份结果', reports === 1 ? 'result' : 'results')} note={achieved} />
+      <BandCell value={writes ? mission.totals.landed : reports} word={writes ? t('处改动做好了', mission.totals.landed === 1 ? 'change ready' : 'changes ready') : t('份结果', reports === 1 ? 'result' : 'results')} note={achieved} />
     </button>
-    <BandCell value={cost.value} tone={share >= 0.9 && !over ? 'bad' : undefined} word={cost.unit || (costsNothing(mission) ? t('演示的花费', 'example cost') : t('花费', 'spent'))} note={spending} />
+    <BandCell value={cost.value} tone={example ? 'quiet' : share >= 0.9 && !over ? 'bad' : undefined} word={cost.unit || (example ? t(...FOR_REAL) : t('花费', 'spent'))} note={spending} />
   </section>;
 }

@@ -86,9 +86,18 @@ const ASKS = any(
   "\\b(?:do not|don['’]?t|never|must|always|only|cannot|should not|has to|have to)\\b", '不要|别|勿|不能|不可以|必须|一律|只能|都要|务必',
 );
 
+/**
+ * "form.ts 我正在改，改完之前先别动": whoever is at work on a file asks the others to wait. In English "I am" in REPORTS says
+ * so already. With a word such as 以后 or 批准 it is more than that.
+ */
+const MY_TURN = any('我(?:们)?(?:这两天|这会儿|今天|现在|刚)?(?:正)?在(?:反复|大)?(?:改|重写|调整|拆|挪|重构)', '我(?:这两天|今天|现在)?(?:正)?(?:在)?(?:大)?改(?:着|到一半)');
+const FOR_NOW = any('先|今天|今晚|这两天|这一小时|下午|周[一二三四五六日天]|暂时|之前|改完|合进去');
+const FOR_GOOD = any('以后|一律|永远|任何时候|凡是|批准|同意|申请|报备');
+const asksToWait = (sentence: string): boolean => all(sentence, MY_TURN, FOR_NOW) && !FOR_GOOD.test(sentence);
+
 export type Force = 'claims' | 'asks';
 export function force(sentence: string): Force | null {
-  if (REPORTS.test(sentence)) return null;
+  if (REPORTS.test(sentence) || asksToWait(sentence)) return null;
   if (claims(sentence)) return 'claims';
   return all(sentence, ASKS, WORK) && !PRODUCT.test(sentence) ? 'asks' : null;
 }

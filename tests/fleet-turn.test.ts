@@ -3,9 +3,10 @@ import test from 'node:test';
 import { quietStep, type StepOutput } from '../src/fleet/output.js';
 import { ownersWords } from '../src/fleet/reading.js';
 import { isOwnersOwn, ownersQuote } from '../src/fleet/rule-origin.js';
-import { applyStep, cut, leavesSomething } from '../src/fleet/turn.js';
+import { applyStep, cut, leavesSomething, reportRow } from '../src/fleet/turn.js';
 import { OWNER_MS } from '../src/fleet/waits.js';
 import { done, openMission, question, task, type MissionOptions } from './fleet-engine-kit.js';
+import { noFacts } from './fleet-prompt-kit.js';
 
 /** A mission with a lead (a1), a manager (a2) with a worker (a3), and a second worker (a4), before anybody has done a step. */
 async function crew(options: Partial<MissionOptions> = {}) {
@@ -19,7 +20,13 @@ async function crew(options: Partial<MissionOptions> = {}) {
   await act('a2', { delegate: [task('Below')] });
   await act('a1', { delegate: [task('Beside')] });
   assert.deepEqual(state.order.map(id => state.agents[id]!.title), ['Lead', 'Crew', 'Below', 'Beside']);
-  return { ...mission, act, refused: () => state.refusals.map(({ agentId, op, class: kind }) => [agentId, op, kind]) };
+  /** It has made a step with these letters in its prompt. */
+  const reads = (agentId: string, ...read: string[]) => {
+    const id = `s${state.next.step}`;
+    log.append({ type: 'step.started', by: 'program', data: { id, agentId, n: 1, promptRef: 'p', read } });
+    log.append({ type: 'step.ended', by: agentId, data: { id, agentId, status: 'ok', usage: null, usd: null, basis: 'simulated', ms: 1, exitConfirmed: true, failure: null, said: '', notesRef: null, outputRef: null, tools: [], progress: true } });
+  };
+  return { ...mission, act, reads, refused: () => state.refusals.map(({ agentId, op, class: kind }) => [agentId, op, kind]) };
 }
 
 test('a child gets its brief from the program, with what its parent wrote kept word for word', async () => {
@@ -50,9 +57,10 @@ test('messages go to parents, children and siblings; a message to somebody else 
 });
 
 test('a question without a default gets one, and an answer finds its question by itself and counts the hops', async () => {
-  const { act, state } = await crew();
+  const { act, state, reads } = await crew();
   await act('a3', { messages: [question('parent', 'Which wall?')] });
   assert.match(state.messages[0]!.ifNoAnswer!, /best judgement/);
+  reads('a2', 'm1');
   await act('a2', { messages: [question('a3', 'The north one.', { kind: 'answer', body: 'The north one, because the south one is new.' })] });
   const answer = state.messages[1]!;
   assert.deepEqual([answer.replyTo, answer.hop, answer.ifNoAnswer], ['m1', 1, null]);
@@ -156,4 +164,82 @@ test('whether a step leaves something that others can use', async () => {
 test('a text that is too long is cut with a sign that it was', () => {
   assert.equal(cut('  short ', 10), 'short');
   assert.equal(cut('0123456789ab', 10), '012345678…');
+});
+
+test('an answer without a number belongs to no question when it could be meant for several', async () => {
+  const { act, state, reads } = await crew();
+  await act('a3', { messages: [question('parent', 'Which wall?')] });
+  const answered = async () => { await act('a2', { messages: [question('a3', 'The north one.', { kind: 'answer' })] }); return state.messages.at(-1)!.replyTo; };
+  assert.equal(await answered(), null, 'it was written before the question was read');
+  await act('a3', { messages: [question('parent', 'Which door?')] });
+  reads('a2', 'm1', 'm3');
+  assert.equal(await answered(), null, 'two are open');
+  await act('a2', { messages: [question('a3', 'The front one.', { kind: 'answer', replyTo: 'm3' })] });
+  assert.equal(await answered(), 'm1');
+});
+
+test('questions for the person that are too many or too long come back whole instead of losing their end', async () => {
+  const { act, state, refused } = await crew();
+  const ask = (text: string) => ({ question: text, options: [], ifNoAnswer: null, blocking: false });
+  await act('a3', { askOwner: Array.from({ length: 9 }, (_, index) => ask(`Question ${index + 1}?`)) });
+  assert.equal(Object.keys(state.tickets).length, 8);
+  assert.match(state.agents.a3!.notices.at(-1)!.text, /At most 8 in one step[^]*“Question 9\?”/);
+  const long = `Which of these? ${'A shelf with two boards. '.repeat(70)}Or none?`;
+  await act('a3', { askOwner: [ask(long)] });
+  assert.equal(Object.values(state.tickets).at(-1)!.question, long);
+  await act('a3', { askOwner: [ask(`${long} ${long}`)] });
+  assert.equal(Object.keys(state.tickets).length, 9);
+  assert.match(state.agents.a3!.notices.at(-1)!.text, /may have 2000, so nothing was done with it[^]*Or none\?”$/);
+  assert.deepEqual(refused(), [['a3', 'askOwner', 'limit'], ['a3', 'askOwner', 'limit']]);
+});
+
+test('a task that its agent could not read whole is not handed out, and neither is what waits for it', async () => {
+  const { act, state, blobs, refused } = await crew();
+  const forAll = 'Amounts are whole cents.\nDates are days.';
+  await act('a1', { forAll, delegate: [task('Long', { goal: 'Paint the wall. '.repeat(1_100) }), task('Behind', { after: ['Long'] }), task('Short'), task('Other')] });
+  assert.deepEqual(Object.values(state.agents).slice(4).map(({ title }) => title), ['Short', 'Other']);
+  assert.deepEqual(refused(), [['a1', 'delegate', 'limit'], ['a1', 'delegate', 'address']]);
+  assert.match(state.agents.a1!.notices.find(({ text }) => text.includes('Long'))!.text, /This task has 18 KB[^]*can be shown 16 KB/);
+  for (const id of ['a5', 'a6']) assert.ok((await blobs.get(state.agents[id]!.briefRef)).includes(forAll), 'the same words stand in every task');
+});
+
+test('a letter that its reader could not be shown whole is not sent', async () => {
+  const { act, state, refused } = await crew();
+  await act('a3', { messages: [question('a2', 'About the wall.', { kind: 'inform', body: 'It is grey. '.repeat(1_000) })] });
+  assert.deepEqual([state.messages.length, refused()], [0, [['a3', 'message', 'limit']]]);
+  assert.match(state.agents.a3!.notices.at(-1)!.text, /has 12 KB[^]*“About the wall\.”/);
+});
+
+test('those above, and anybody once its author has ended, may give a word its meaning', async () => {
+  const { act, state, log } = await crew();
+  await act('a3', { terms: [{ term: 'shelf', meaning: 'the metal one' }] });
+  await act('a4', { terms: [{ term: 'shelf', meaning: 'the glass one' }] });
+  assert.equal(state.terms.shelf!.meaning, 'the metal one');
+  await act('a2', { terms: [{ term: 'shelf', meaning: 'the wooden one' }] });
+  assert.equal(state.terms.shelf!.meaning, 'the wooden one');
+  log.append({ type: 'agent.status', by: 'program', data: { id: 'a2', status: 'stopped', why: 'owner' } });
+  await act('a4', { terms: [{ term: 'shelf', meaning: 'the glass one' }] });
+  assert.equal(state.terms.shelf!.meaning, 'the glass one');
+});
+
+test('a rule of the person is not written down a second time, and what rests on it ends with it', async () => {
+  const { act, state, engine } = await crew();
+  await engine.addRule('Nothing is painted red.', null);
+  await act('a1', { rules: [{ text: 'Nothing is painted red.', reason: 'so', quote: null }, { text: 'No red tools', reason: 'to be sure', quote: 'Nothing is painted red.' }, { text: 'Prices stay', reason: 'so', quote: 'Never touch the price list.' }] });
+  const rules = () => Object.values(state.rules).map(({ text, origin, status }) => [text, origin.kind, status]);
+  assert.deepEqual(rules(), [['Nothing is painted red.', 'owner', 'active'], ['No red tools', 'agent', 'active'], ['Prices stay', 'agent', 'active']]);
+  await engine.revokeRule('r1');
+  assert.deepEqual(rules().map(([, , status]) => status), ['revoked', 'revoked', 'active']);
+});
+
+test('what an entry of a report has lost is counted', () => {
+  const said = done('It is done.', { failures: ['x'.repeat(700), 'short'] }).report!;
+  const { failures } = reportRow(said, null, noFacts, [], { language: 'en' });
+  assert.match(failures[0]!, /^x+… \(100 more characters, see the full answer of this step\)$/);
+  assert.equal(failures[1], 'short');
+});
+
+test('the end of one answer and the beginning of the next are no sentence of the person', () => {
+  assert.equal(ownersQuote('blue Do not call', 'Paint it blue\n\nDo not call me'), null);
+  assert.equal(ownersQuote('Do not call me', 'Paint it blue\n\nDo not call me'), 'Do not call me');
 });

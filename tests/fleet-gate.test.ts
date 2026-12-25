@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { checkReport, factsOf } from '../src/fleet/gate.js';
+import { checkReport, factsOf, mayBeCut, someNames } from '../src/fleet/gate.js';
 import type { GateProblem, HostFacts, ReportRow } from '../src/fleet/types.js';
 import { noFacts, TestMission } from './fleet-prompt-kit.js';
 
@@ -131,6 +131,21 @@ test('a failure that the program knows has to be in the report', () => {
   assert.deepEqual(kinds({ plain: 'All parts are finished.', outcome: 'partial' }, failed), [], 'it does not say that all is well');
   assert.deepEqual(kinds({ plain: 'All parts are finished.' }, { children: { done: 2, failed: 0, stopped: 1 } }), [], 'stopping somebody is a decision');
   assert.deepEqual(kinds({ plain: 'The reader is written.' }, { ...landed, verdict: 'failed' }), ['left-out']);
+});
+
+test('a list of files that had to be cut is at least this long, and nothing is concluded from what is not in it', () => {
+  const many = Array.from({ length: 900 }, (_, index) => `src/shelf-${index}.ts`);
+  const long = Array.from({ length: 400 }, (_, index) => `src/${'架'.repeat(400)}-${index}.ts`);
+  for (const files of [many, long]) {
+    const kept = someNames(files);
+    assert.ok(kept.length < files.length && mayBeCut(kept));
+    assert.ok(Buffer.byteLength(JSON.stringify(kept)) < 200 * 1024, 'it fits into an event');
+    assert.deepEqual(kinds({ plain: `I changed ${files.length} files.` }, { ...landed, files: kept }), []);
+  }
+  const few = many.slice(0, 450);
+  assert.deepEqual([someNames(few), mayBeCut(few)], [few, false]);
+  assert.deepEqual(kinds({ plain: 'I changed 450 files.' }, { ...landed, files: few }), []);
+  assert.deepEqual(kinds({ plain: 'I changed 460 files.' }, { ...landed, files: few }), ['count'], 'a whole list still counts');
 });
 
 test('whole honest reports pass without a word', () => {

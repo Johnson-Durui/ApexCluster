@@ -48,13 +48,16 @@ test('a limit reaches one vendor behind the API and nobody else, and a missing m
 
 test('the longest pause holds, a limit without an end lasts a quarter of an hour, and the person can try sooner', async () => {
   let kind: 'rate_limited' | null = 'rate_limited';
-  const { engine, run, state, clock, tickets } = await openMission({ script: () => kind ? failure(kind) : done() });
+  const { engine, run, state, runner, clock, tickets } = await openMission({ script: () => kind ? failure(kind) : done() });
   await run();
   assert.equal(Date.parse(state.pauses.scripted!.until!) - clock.now(), 15 * MINUTE);
+  await engine.resumeRunner('scripted');
+  await engine.settled();
+  assert.equal(runner.told, 1, 'what the runner itself remembers of the limit is over, too');
   kind = null;
   await engine.answer(tickets()[0]!.id, 'resume');
   await engine.settled();
-  assert.deepEqual([state.status, tickets().length], ['finished', 0]);
+  assert.deepEqual([state.status, tickets().length, runner.told], ['finished', 0, 2]);
 });
 
 test('a service that says "at once" is still not asked without end, and a strange number does no harm', async () => {

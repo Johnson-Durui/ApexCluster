@@ -7,13 +7,20 @@ import { rm, rmdir } from 'node:fs/promises';
 import path from 'node:path';
 import type { FleetGit } from './git.js';
 import { say } from './say.js';
+import { clearAway, plain } from './slots.js';
 import type { Language } from './types.js';
 
-/** commit: the branch stands there now. ahead: it has commits up to this one that the trunk does not have; nothing was touched. */
-export type Promotion = { commit: string } | { ahead: string };
+/**
+ * commit: the branch stands there now. left: files that had to go and are still in the folder, because another program
+ * holds them; git knows nothing of them any more. ahead: it has commits up to this one that the trunk does not have; nothing
+ * was touched.
+ */
+export type Promotion = { commit: string; left?: string[] } | { ahead: string };
 export interface PromotionOrder {
   /** The branch the mission began on. null: there was none. */
   branch: string | null;
+  /** The commit the mission began on. */
+  base: string;
   trunk: string; tip: string;
   language: Language;
 }
@@ -21,11 +28,11 @@ export interface PromotionOrder {
 /** What one file is on both sides, as `git diff-tree` tells it. null: it is not there. */
 interface Change { file: string; mode: string; from: string | null; to: string | null }
 
-export async function moveForward(git: FleetGit, { branch, trunk, tip, language }: PromotionOrder): Promise<Promotion> {
+export async function moveForward(git: FleetGit, { branch, base, trunk, tip, language }: PromotionOrder): Promise<Promotion> {
   const t = (chinese: string, english: string) => say(language, chinese, english);
   const myself = t(`需要时可以自己合并：git merge ${trunk}`, `You can also merge it yourself: git merge ${trunk}`);
   if (!branch) throw new Error(t(`任务开始时，你的文件夹不在任何分支上，所以没有可以前进的分支。${myself}`, `Your folder was on no branch when the mission began, so there is none to move forward. ${myself}`));
-  const standing = async () => await git.value(['symbolic-ref', '--quiet', '--short', 'HEAD'], { ok: [0, 1] }) || t('没有分支（游离状态）', 'no branch (detached)');
+  const standing = async () => await git.branch() ?? t('没有分支（游离状态）', 'no branch (detached)');
   const assertStanding = async () => {
     const now = await standing();
     if (now !== branch) throw new Error(t(`任务是从分支 ${branch} 开始的，你的文件夹现在在：${now}。请先切换回去。${myself}`, `The mission began on the branch ${branch}, and your folder is now on: ${now}. Switch back first. ${myself}`));
@@ -39,6 +46,13 @@ export async function moveForward(git: FleetGit, { branch, trunk, tip, language 
   }
   const head = (await git.commitOf('HEAD'))!;
   if (await git.holds(['merge-base', '--is-ancestor', tip, head])) return { commit: tip };
+  // The trunk was built on them. Whoever has thrown them out would get them back with the work of the mission.
+  const gone = await git.holds(['merge-base', '--is-ancestor', base, head]) ? []
+    : await git.names(['log', '-z', '--format=%h %s', '--cherry-pick', '--right-only', '--no-merges', `${head}...${base}`]);
+  if (gone.length) {
+    throw new Error(t(`任务开始时，${branch} 上有这些提交，现在没有了：${few(gone)}。任务的分支是在它们之上做的，合进来会把它们一起带回来，所以没有合并。只要任务的改动，可以运行：git cherry-pick ${base.slice(0, 12)}..${trunk}`,
+      `When the mission began, ${branch} had these commits, and now it does not: ${few(gone)}. The branch of the mission stands on them, so they would come back with it, and nothing was merged. If you want only the changes of the mission, run: git cherry-pick ${base.slice(0, 12)}..${trunk}`));
+  }
   if (!await git.holds(['merge-base', '--is-ancestor', head, tip])) return { ahead: head };
 
   const changes = await changesBetween(git, head, tip);
@@ -60,10 +74,21 @@ export async function moveForward(git: FleetGit, { branch, trunk, tip, language 
       `The branch ${branch} has not moved to ${trunk}. Your folder is now on: ${now}. It was probably switched at this very moment, and that branch moved instead. Look at git status, switch back to ${branch}, then press again.`));
   }
   await git.fillLargeFiles();
-  return { commit: tip };
+  const left = await heldFiles(git, changes.filter(({ to }) => to === null), tip);
+  return { commit: tip, ...(left.length ? { left } : {}) };
 }
 
 const few = (files: string[]): string => `${files.slice(0, 5).join(', ')}${files.length > 5 ? ' …' : ''}`;
+
+/** Git calls it done although a file that had to go could not be deleted. What is not the old text any more was written by somebody just now, and stays. */
+async function heldFiles(git: FleetGit, gone: Change[], tip: string): Promise<string[]> {
+  const there = gone.filter(({ file }) => kindOf(git.folder, file) === 'file');
+  if (!there.length) return [];
+  // Only the case of a name has changed: then it is the new file that is found under the old name.
+  const names = new Set((await git.names(['ls-tree', '-r', '-z', '--name-only', tip])).map(plain));
+  const old = await holding(git, there.filter(({ file }) => !names.has(plain(file))), 'from');
+  return clearAway(git.folder, old.map(({ file }) => file));
+}
 
 /** Repositories inside the repository are left out: git does not write into them here. */
 async function changesBetween(git: FleetGit, head: string, tip: string): Promise<Change[]> {
@@ -101,7 +126,7 @@ function kindOf(top: string, name: string): 'file' | 'folder' | null {
  */
 async function putBack(git: FleetGit, changes: Change[], fresh: ReturnType<typeof notThere>): Promise<string[]> {
   const { folder } = git;
-  const staged = new Set(await git.names(['diff', '--cached', '--name-only', '--no-renames', '-z', 'HEAD']));
+  const staged = new Set(await git.names(['diff', '--cached', '--name-only', '--no-renames', '-z', 'HEAD', '--']));
   const moved = changes.filter(({ file }) => staged.has(file)).sort((a, b) => Number(a.from !== null) - Number(b.from !== null));
   if (moved.length) {
     const lines = moved.map(({ file, mode, from }) => `${from ? `${mode} ${from}` : `0 ${'0'.repeat(40)}`}\t${file}\0`);
@@ -114,7 +139,7 @@ async function putBack(git: FleetGit, changes: Change[], fresh: ReturnType<typeo
   };
   const first = await changed();
   if (!first.length) return [];
-  const written = await holdTheTrunk(git, first);
+  const written = await holding(git, first, 'to');
   for (const { file } of written.filter(change => !change.from)) await rm(path.join(folder, file), { force: true }).catch(() => undefined);
   for (const made of fresh.folders) await rmdir(path.join(folder, made)).catch(() => undefined); // somebody else has put something there
   // Git would delete a folder that stands in the way, with everything in it.
@@ -124,10 +149,10 @@ async function putBack(git: FleetGit, changes: Change[], fresh: ReturnType<typeo
   return (await changed()).map(({ file }) => file);
 }
 
-/** Those that now hold exactly what the trunk has there. */
-async function holdTheTrunk(git: FleetGit, changes: Change[]): Promise<Change[]> {
+/** Those that now hold exactly what stood there before (`from`), or what the trunk has there (`to`). */
+async function holding(git: FleetGit, changes: Change[], side: 'from' | 'to'): Promise<Change[]> {
   // Git takes one name in a line here. A name with a line break is left to the person.
-  const files = changes.filter(({ file, to }) => to && !file.includes('\n') && kindOf(git.folder, file) === 'file');
+  const files = changes.filter(change => change[side] && !change.file.includes('\n') && kindOf(git.folder, change.file) === 'file');
   const ids = (await git.text(['hash-object', '--stdin-paths'], { input: files.map(({ file }) => `${file}\n`).join(''), ok: [0, 128] })).split('\n');
-  return files.filter(({ to }, index) => ids[index] === to);
+  return files.filter((change, index) => ids[index] === change[side]);
 }

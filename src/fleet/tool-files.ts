@@ -10,6 +10,7 @@ import { readdir, readFile, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { PRIVATE_PATTERNS, sameName, sensitivePath, unsafeWindowsSegment } from '../chat/private-paths.js';
 import { writeFileAtomicSync } from '../core/files.js';
+import { FleetGit } from './git.js';
 import { bytes, clean, clip, inline } from './prompt-text.js';
 import { say } from './say.js';
 import type { Language } from './types.js';
@@ -46,6 +47,14 @@ export class ProtectedPath extends ToolProblem {
 /** One way to write a path: "./src\\app/" becomes "src/app", and nothing becomes ".". */
 export const tidy = (input: string): string => path.posix.normalize(input.trim().replaceAll('\\', '/') || '.').replace(/(?<=.)\/+$/, '');
 
+/** Whether anything has this name. Below a file there is nothing, and only Windows calls that "not found". */
+function standsAt(file: string): boolean {
+  try { return !!lstatSync(file); } catch (error) {
+    if (['ENOENT', 'ENOTDIR'].includes((error as NodeJS.ErrnoException).code ?? '')) return false;
+    throw error;
+  }
+}
+
 /** A checked path. `info` is missing when there is nothing there yet. */
 export interface Place { name: string; full: string; info: Stats | undefined }
 
@@ -68,7 +77,7 @@ export class ProjectFiles {
     }
     // What does not exist yet is only as real as the folder that it will be in.
     let known = parts.length;
-    while (known > 0 && !lstatSync(path.join(this.root, ...parts.slice(0, known)), { throwIfNoEntry: false })) known--;
+    while (known > 0 && !standsAt(path.join(this.root, ...parts.slice(0, known)))) known--;
     const real = this.realName(parts.slice(0, known), input);
     const name = [...real, ...parts.slice(known)];
     const full = path.join(this.root, ...name);
@@ -102,9 +111,22 @@ export class ProjectFiles {
     return `${title}${this.say('，太多，只列这一层：', ', too many, so this is one level:')}\n${shown}${rest}`;
   }
 
+  /** The file as it was in a commit. What is closed now was closed then: `place` comes from locate(). */
+  async readAt(commit: string, place: Place, from?: number, count?: number): Promise<string> {
+    const git = await FleetGit.open(this.root);
+    // "./": without it git looks from the top of the repository, and the project may be a folder in it.
+    const name = `${commit}:./${place.name}`;
+    const size = await git.run(['cat-file', '-s', name], { ok: [0, 128] });
+    const kind = size.code ? '' : await git.value(['cat-file', '-t', name]);
+    if (kind !== 'blob') throw this.problem(`任务开始时没有 ${place.name} 这个文件。`, `There was no file ${place.name} when the mission began.`);
+    if (Number(size.stdout) > MAX_READ) throw this.tooLarge(place.name, Number(size.stdout));
+    const text = this.decoded(place.name, (await git.run(['cat-file', 'blob', name])).stdout);
+    return `${this.say('任务开始时的内容。', 'As it was when the mission began. ')}${this.read(place, from, count, text)}`;
+  }
+
   /** Lines `from` and following, as many as were asked for and fit on a page. */
-  read(place: Place, from = 1, count = Infinity): string {
-    const lines = this.text(place).replace(/\r\n/g, '\n').split('\n');
+  read(place: Place, from = 1, count = Infinity, text = this.text(place)): string {
+    const lines = text.replace(/\r\n/g, '\n').split('\n');
     if (lines.length > 1 && lines.at(-1) === '') lines.pop();
     const first = Math.max(1, Math.trunc(from));
     if (first > lines.length) throw this.problem(`${place.name} 只有 ${lines.length} 行。`, `${place.name} has only ${lines.length} lines.`);
@@ -239,12 +261,19 @@ export class ProjectFiles {
   private text(place: Place): string {
     if (!place.info) throw this.missing(place);
     if (!place.info.isFile()) throw this.problem(`${place.name} 是文件夹，用 list_files 查看。`, `${place.name} is a folder. Use list_files.`);
-    if (place.info.size > MAX_READ) throw this.problem(`${place.name} 太大（${place.info.size} 字节）。用 search_files 找需要的部分。`, `${place.name} is too large (${place.info.size} bytes). Use search_files to find the part you need.`);
-    const data = readFileSync(place.full);
+    if (place.info.size > MAX_READ) throw this.tooLarge(place.name, place.info.size);
+    return this.decoded(place.name, readFileSync(place.full));
+  }
+
+  private tooLarge(name: string, size: number): ToolProblem {
+    return this.problem(`${name} 太大（${size} 字节）。用 search_files 找需要的部分。`, `${name} is too large (${size} bytes). Use search_files to find the part you need.`);
+  }
+
+  private decoded(name: string, data: Buffer): string {
     try {
       if (!data.includes(0)) return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(data);
     } catch { /* Said below. */ }
-    throw this.problem(`${place.name} 不是 UTF-8 文本。`, `${place.name} is not UTF-8 text.`);
+    throw this.problem(`${name} 不是 UTF-8 文本。`, `${name} is not UTF-8 text.`);
   }
 
   private changeable(place: Place): void {

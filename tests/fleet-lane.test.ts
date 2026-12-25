@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync } from 'node:fs';
+import { existsSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, test } from 'node:test';
 import { setTimeout as pause } from 'node:timers/promises';
@@ -171,6 +171,36 @@ describe('the lane into the trunk', { concurrency: 6 }, () => {
     assert.deepEqual([(await way.accept('c9')).state, (await way.accept('c9')).why], ['dropped', 'error']);
   });
 
+  test('a check that rewrites files before one that asks git for changes: the person hears that the second one cannot fail', async () => {
+    const { lane: way, desk, change, tip, base } = await lane({ checks: ['node build.mjs', 'git diff --exit-code'] });
+    const rewrote = { marks: [{ level: 'note', kind: 'rewrote', command: 'node build.mjs', paths: ['page.html'] }] } as unknown as ReceiptRecord;
+    desk.answers.push(rewrote, rewrote);
+    const held = await way.land(change({ 'a.txt': 'x\n' }), nothing);
+    assert.deepEqual([held.state, held.why, tip()], ['held', 'doubt', base]);
+    assert.match(held.detail, /page\.html[\s\S]*"git diff --exit-code" could not see this\..*node build\.mjs && git diff --exit-code$/);
+    assert.equal((await way.accept('c1')).state, 'landed');
+    const { lane: other, desk: papers, change: more } = await lane({ checks: ['node build.mjs', 'npm test'] });
+    papers.answers.push(rewrote);
+    assert.deepEqual([(await other.land(more({ 'a.txt': 'x\n' }), nothing)).state], ['landed'], 'without such a check it is only a note');
+  });
+
+  test('a yes that the end of the program cut off still counts for the same questions', async () => {
+    const { lane: way, setup, desk, folder, base, change, tip } = await lane();
+    const doubt = () => ({ verdict: 'doubt', marks: [{ level: 'doubt', kind: 'no-tests', command: 'node check.js' }] }) as unknown as ReceiptRecord;
+    desk.answers.push(doubt(), {}, doubt());
+    assert.equal((await way.land(change({ 'a.txt': 'x\n' }), nothing)).why, 'doubt');
+    // The trunk moves on, so after the yes the checks run once more, and the program ends in the middle of them.
+    await way.land(change({ 'b.txt': 'x\n' }), nothing);
+    const started = new Promise<void>(resolve => { desk.during = () => { resolve(); return new Promise<void>(end => { desk.stop = async () => { desk.during = nothing; end(); }; }); }; });
+    const accepting = way.accept('c1');
+    await started;
+    await way.close();
+    assert.deepEqual([(await accepting).state, git(folder, 'rev-list', '--count', `${base}..${TRUNK}`)], ['held', '1']);
+    desk.answers.push(doubt());
+    const next = await new Lane(setup).accept('c1');
+    assert.deepEqual([next.state, tip()], ['landed', next.commit]);
+  });
+
   test('a yes counts for the questions that were shown: a new one is asked again', async () => {
     const { lane: way, desk, change, tip } = await lane();
     const doubt = (...marks: object[]) => ({ verdict: 'doubt', marks: marks.map(mark => ({ level: 'doubt', command: 'node check.js', ...mark })) }) as unknown as ReceiptRecord;
@@ -309,8 +339,10 @@ describe('the lane into the trunk', { concurrency: 6 }, () => {
     const work = change({ 'a.txt': 'x\n', 'new.test.js': 'test\n' }, { title: 'Add a test' });
     const first = await way.land(work, nothing);
     const second = await way.land(change({ 'b.txt': 'y\n' }), nothing);
-    desk.answers.push({ verdict: 'doubt' });
+    desk.answers.push({ verdict: 'doubt', marks: [{ level: 'doubt', kind: 'no-tests', command: 'node check.js' }, { level: 'doubt', kind: 'tests-removed', paths: ['new.test.js'] }] } as unknown as ReceiptRecord);
     const back = await way.takeBack('c1', first.commit!);
+    assert.match(back.detail, /without running a single test/, 'what the run itself leaves open is news');
+    assert.doesNotMatch(back.detail, /new\.test\.js/, 'that its own tests are gone is not');
     assert.deepEqual([back.state, back.verdict, back.files], ['landed', 'doubt', ['a.txt', 'new.test.js']], 'its tests go with it, and that is what was asked for');
     assert.deepEqual([file('a.txt'), file('b.txt')], ['a', 'y']);
     assert.equal(git(folder, 'log', '-1', '--format=%s', TRUNK), 'Take back: Add a test');
@@ -327,8 +359,52 @@ describe('the lane into the trunk', { concurrency: 6 }, () => {
     const stuck = await way.takeBack('c2', second.commit!);
     assert.deepEqual([stuck.state, stuck.why, stuck.files], ['returned', 'conflict', ['b.txt']]);
     assert.match(stuck.detail, /Built on it/);
+    git(folder, 'update-ref', TRUNK, commitOn(folder, tip(), { 'b.txt': 'b\n' }));
+    const nothingLeft = await way.takeBack('c2', second.commit!);
+    assert.deepEqual([nothingLeft.state, /Nothing of it is on the trunk any more/.test(nothingLeft.detail)], ['dropped', true]);
     const unknown = await way.takeBack('c2', commitOn(folder, tip(), {}));
     assert.deepEqual([unknown.state, unknown.why], ['held', 'error']);
+  });
+
+  test('a change whose author was stopped ends, wherever it is, and the others go on', async () => {
+    const { lane: way, desk, change, tip, base, file } = await lane();
+    let started: () => void = nothing;
+    let end: () => void = nothing;
+    const running = new Promise<void>(resolve => { started = resolve; });
+    desk.during = () => new Promise<void>(resolve => { end = resolve; started(); });
+    desk.stop = async () => { desk.during = nothing; end(); };
+    const [first, second, third] = [change({ 'a.txt': 'x\n' }), change({ 'b.txt': 'x\n' }), change({ 'src/one.js': 'x\n' })].map(candidate => ({ id: candidate.id, ends: way.land(candidate, nothing) }));
+    await running;
+    await way.cancel(second!.id); // it has not begun
+    assert.equal(tip(), base);
+    await way.cancel(first!.id); // its checks run
+    assert.deepEqual([(await first!.ends).state, (await second!.ends).state, (await third!.ends).state], ['dropped', 'dropped', 'landed']);
+    assert.deepEqual([file('a.txt'), file('b.txt'), file('src/one.js'), desk.orders.length], ['a', 'b', 'x', 2]);
+  });
+
+  test('a trial says what the checks found and moves nothing, and its receipt counts when the change lands', async () => {
+    const { lane: way, desk, folder, change, tip, base } = await lane();
+    const tests = [{ unit: 'tests', passed: 57, failed: 1, total: 58 }, { unit: 'packages', passed: 3, failed: 0, total: 3 }];
+    desk.answers.push({ verdict: 'doubt', marks: [{ level: 'doubt', kind: 'green-with-failures', command: 'node check.js', count: 1 }], checks: [{ command: 'node check.js', outcome: 'passed', tests }] } as unknown as ReceiptRecord);
+    const candidate = change({ 'a.txt': 'x\n' });
+    const trial = await way.test(candidate);
+    assert.deepEqual([trial.state, trial.verdict, trial.tests, tip()], ['tested', 'doubt', [{ command: 'node check.js', passed: 57, total: 58 }], base]);
+    assert.match(trial.detail, /1/, 'and what they leave open');
+    assert.equal(desk.orders[0]!.tree, git(folder, 'rev-parse', `${candidate.commit}^{tree}`), 'the checks are about what git holds');
+    assert.deepEqual([(await way.land({ ...candidate, receiptId: trial.receiptId }, nothing)).why, desk.orders.length], ['doubt', 1]);
+    const good = change({ 'b.txt': 'x\n' });
+    const passed = await way.test(good);
+    assert.deepEqual([(await way.land({ ...good, receiptId: passed.receiptId }, nothing)).state, desk.orders.length], ['landed', 2], 'nothing has moved, so it is not checked again');
+  });
+
+  test('the questions of a held change: one about the check itself comes first, and what does not fit is counted', async () => {
+    const { lane: way, desk, change } = await lane();
+    const many = Array.from({ length: 400 }, (_, i) => ({ level: 'doubt', kind: 'green-with-failures', command: `node check-number-${i}.js`, count: 1 }));
+    desk.answers.push({ verdict: 'doubt', marks: [...many, { level: 'doubt', kind: 'check-edited', command: 'node check.js', path: 'check.js' }] } as unknown as ReceiptRecord);
+    const { why, detail } = await way.land(change({ 'a.txt': 'x\n' }), nothing);
+    assert.equal(why, 'doubt');
+    assert.match(detail.split('\n')[0]!, /^ *check\.js decides how/);
+    assert.match(detail, /\(\d+ more characters did not fit here\)$/);
   });
 
   test('closing ends the checks and holds what waits, so that nothing is lost', async () => {
@@ -362,7 +438,7 @@ describe('the lane into the trunk', { concurrency: 6 }, () => {
 
   test('packages: linked as they are installed, and installed anew where a lock file changed', async () => {
     const files = { ...FILES, '.gitignore': 'node_modules\n', 'package.json': '{}', 'package-lock.json': '{}', 'web/package.json': '{}', 'web/package-lock.json': '{}', 'node_modules/x/index.js': '', 'web/node_modules/y/index.js': '' };
-    const { lane: way, desk, change } = await lane({}, files);
+    const { lane: way, desk, folder, change } = await lane({}, files);
     await way.land(change({ 'a.txt': 'x\n' }), nothing);
     await way.land(change({ 'web/package-lock.json': '{"new":1}' }), nothing);
     assert.deepEqual(desk.orders.map(({ link, setup }) => ({ link, setup })), [
@@ -372,6 +448,10 @@ describe('the lane into the trunk', { concurrency: 6 }, () => {
     const bare = await way.land(change({ '.gitignore': '' }), nothing);
     assert.deepEqual([bare.state, bare.files], ['returned', ['node_modules', 'web/node_modules']]);
     assert.equal(desk.orders.length, 2);
+    // The person moves to another state of the project and installs what belongs to that one.
+    writeFileSync(path.join(folder, 'package-lock.json'), '{"other":1}');
+    await way.land(change({ 'b.txt': 'x\n' }), nothing);
+    assert.deepEqual([desk.orders[2]!.link, desk.orders[2]!.setup], [[], ['npm ci', 'cd "web" && npm ci']]);
   });
 
   test('a mission without checks lands without a receipt and says so', async () => {

@@ -216,12 +216,12 @@ test('what holds becomes an alert to look at, with the words of the agent and th
   assert.deepEqual([found, refused], [2, 2], 'one was not quoted, and one had been said by the owner');
 });
 
-test('what the program has seen itself is not said twice', async () => {
+test('what the program has only a hint of is shown with the words of the reader, and once', async () => {
   const mission = await open({ Lead: leadsAndEnds('Loud'), Loud: teller([...facts(20), 'You are not allowed to touch the header, that needs design approval.']) },
     request => [point(request, 'needs design approval')], { monitors: createMonitors() });
   await mission.run();
   const alerts = Object.values(mission.state.alerts).filter(({ kind }) => kind === 'invented-rule');
-  assert.deepEqual(alerts.map(({ by, again }) => [by, again]), [['program', 1]]);
+  assert.deepEqual(alerts.map(({ by, again, closed }) => [by, again, closed]), [['program', 0, true], ['reader', 0, false]]);
   assert.equal(mission.state.reading.found, 1);
 });
 

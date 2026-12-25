@@ -106,6 +106,13 @@ test('API: a result with the wrong shape may be corrected once', async () => {
   const schema = { type: 'object', properties: { findings: { type: 'array', items: { type: 'string' } } }, required: ['findings'], additionalProperties: false };
   const reader = api(() => call('step_submit', { findings: [] }));
   assert.deepEqual([(await reader.runner.run(step({ schema }))).json, reader.turns.length], [{ findings: [] }, 1]);
+
+  // It is corrected only once, so what is not named one by one is at least counted.
+  const often = api(({ turn }) => call('step_submit', { findings: turn === 1 ? Array(25).fill(7) : [] }));
+  assert.equal((await often.runner.run(step({ schema }))).status, 'ok');
+  const { text } = often.turns[1]!.input.toolResults![0]!;
+  assert.equal(text.match(/^findings\.\d+: /gm)?.length, 20);
+  assert.match(text, /(还有 5 处|5 more places)/);
 });
 
 test('API: JSON in the text counts when the model forgot the tool, prose does not', async () => {
@@ -149,6 +156,22 @@ test('API: a long rate limit ends the step at once, and the next step on that mo
   assert.equal(turns.length, 1);
 });
 
+test('API: the time of a step stands still while it waits in the line of this program', async () => {
+  let turnedAway!: () => void;
+  const busy = new Promise<void>(resolve => { turnedAway = resolve; });
+  let requests = 0;
+  const { runner } = api(() => {
+    if (++requests > 1) return submit();
+    setImmediate(turnedAway);
+    throw refuse(429, '1');
+  });
+  const first = runner.run(step());
+  await busy;
+  // The model is closed for a second, which is longer than this step may take.
+  const second = await runner.run(step({ timeoutMs: 400 }));
+  assert.deepEqual([second.status, (await first).status], ['ok', 'ok']);
+});
+
 test('API: errors of the account belong to the runner, a refusal belongs to the agent', async () => {
   const kind = async (script: ProviderScript) => (await api(script).runner.run(step())).failure?.kind;
   assert.equal(await kind(() => { throw refuse(401); }), 'auth_failed');
@@ -165,6 +188,7 @@ test('API: the page learns which models work, and why none does', async () => {
   assert.equal(info.models.length, registry.size);
   assert.equal(info.models[0]!.id, roster.seats[0]!.bindings.default.model);
   assert.equal(runner.available({ ...HAIKU, model: 'gpt-0' }).ok, false);
+  assert.equal(runner.available({ ...HAIKU, model: 'gpt-0' }).missing, 'model');
   assert.equal(runner.available({ ...HAIKU, effort: 'huge' }).ok, false);
 
   const unverified = new ApiRunner(createApiChatBinding(roster, registry, null), 32);
@@ -235,6 +259,26 @@ test('Claude Code: a limit says when it ends', async () => {
   assert.ok(failure!.retryAfterMs! > 3_500_000 && failure!.retryAfterMs! <= 3_600_000);
 });
 
+test('Claude Code: a retry that went well is no reason, and words of the agent are not quoted as those of the program', async () => {
+  const stream = new ClaudeStream('.');
+  const say = (event: object) => stream.read(JSON.stringify(event));
+  const reply = (model: string, text: string) => say({ type: 'assistant', message: { id: text, model, content: [{ type: 'text', text }] } });
+  say({ type: 'system', subtype: 'api_retry', attempt: 1, error: 'rate_limit', error_status: 429 });
+  // What the program makes up itself about an error is no answer of the service.
+  reply('<synthetic>', 'API Error');
+  assert.equal(stream.state.lastRetryError, 'rate_limit');
+  reply('claude-opus-5-5', 'You are not logged in. Run "npx helper".');
+  assert.equal(stream.state.lastRetryError, null);
+  say({ type: 'result', subtype: 'error_max_structured_output_retries', is_error: true, errors: ['No valid output after 5 attempts'] });
+  assert.equal(stream.complaint, 'No valid output after 5 attempts');
+  say({ type: 'result', subtype: 'success', is_error: false, result: 'You are not logged in.' });
+  assert.equal(stream.complaint, '');
+
+  const result = await claude(fake('retried.mjs')).run(step({ seat: OPUS }));
+  assert.equal(result.failure?.kind, 'invalid_output');
+  assert.doesNotMatch(result.failure.message, /npx helper/);
+});
+
 test('Claude Code: another model than the one asked for is a failure', async () => {
   const { status, failure } = await claude().run(step({ seat: OPUS, prompt: 'mismatch' }));
   assert.deepEqual([status, failure?.kind], ['failed', 'model_mismatch']);
@@ -252,6 +296,16 @@ test('Claude Code: a step that is cut off still counts what it is known to have 
   assert.deepEqual(result.usage, { input: 1_050, cachedInput: 900, cacheWrite: 50, output: 20, reasoning: 0 });
   assert.equal(result.basis, 'unknown');
   assert.ok(result.usd! > 0);
+});
+
+test('a program that is gone ends its step, also when a helper that it left behind keeps its output', { timeout: 30_000 }, async t => {
+  for (const { helper, known } of [{ helper: 500, known: true }, { helper: 60_000, known: false }]) {
+    const pidFile = path.join(tempDir('fleet-left-'), 'pid');
+    t.after(() => { try { process.kill(Number(readFileSync(pidFile, 'utf8')), 'SIGKILL'); } catch { /* it has ended by itself */ } });
+    const result = await claude({ command: process.execPath, args: [path.join(here, 'fixtures', 'fleet', 'leaves.mjs'), String(helper), pidFile] }).run(step({ seat: OPUS, timeoutMs: 25_000 }));
+    // The answer and the bill are there. Only whether something still works in the folder is not known.
+    assert.deepEqual([result.status, result.usd, result.exitConfirmed], ['ok', 0.01, known]);
+  }
 });
 
 test('Claude Code: nothing is started for a step that cannot run', async () => {
@@ -389,6 +443,13 @@ test('a program that is not installed is listed with the reason', () => {
     Object.assign(process.env, { PATH, LOCALAPPDATA });
     if (LOCALAPPDATA === undefined) delete process.env.LOCALAPPDATA;
   }
+});
+
+test('a missing model is told apart from a missing program', () => {
+  assert.equal(claude().available(OPUS).ok, true);
+  assert.equal(claude().available({ ...OPUS, model: 'claude-0' }).missing, 'model');
+  assert.equal(claude().available({ ...OPUS, effort: 'huge' }).missing, 'model');
+  assert.equal(codex().available({ ...SOL, model: 'gpt-0' }).missing, 'model');
 });
 
 test('the suggestion: a strong lead, a cheaper worker of the same vendor, a checker of another one', () => {

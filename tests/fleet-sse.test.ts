@@ -218,6 +218,21 @@ test('a quiet stream is kept open by pings, a page that is gone costs nothing mo
   assert.equal(readers, 0, 'the log forgets them');
 });
 
+test('a window that is asleep when its stream ends is cut off, so that the mission does not stay in use because of it', async t => {
+  stopTime(t);
+  const log = await logOf(t, 1);
+  const page = follow(t, log, 1);
+  let gone = false;
+  page.once('close', () => { gone = true; });
+  page.end = () => { page.ended = true; }; // nobody takes it
+  page.reading = false;
+  await log.close();
+  t.mock.timers.tick(100);
+  assert.ok(page.ended && !gone);
+  t.mock.timers.tick(90_000);
+  assert.ok(gone);
+});
+
 test('over a real connection: a page that stops reading does not fill the memory, and later gets everything', { timeout: 20_000 }, async t => {
   const log = await logOf(t, 1);
   let response: ServerResponse | undefined;

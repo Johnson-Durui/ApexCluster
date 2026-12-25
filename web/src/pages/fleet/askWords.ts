@@ -21,13 +21,23 @@ export const stopAsk = (mission: MissionState): Ask => ({
   yes: FOR_GOOD,
 });
 
-/** interrupted: there are missions that this leaves as they are. */
-export const haltAsk = (interrupted: boolean): Ask => ({
-  button: ['全部停止', 'Stop everything'],
-  question: joined(['进行中的和暂停的任务马上停止，不能再继续。', 'Running and paused missions stop at once and cannot go on.'],
-    ...(interrupted ? [['中断了的以后还能继续。', 'Interrupted ones still can.'] as const] : []), KEPT),
-  yes: ['全部停止', 'Stop everything'],
-});
+const NAMED = 5;
+/** "3 missions: ...". Of a long list the first few by name, and how many more there are. */
+export function missionsByName(titles: readonly string[]): Pair {
+  const [shown, more] = [titles.slice(0, NAMED), Math.max(0, titles.length - NAMED)];
+  return [`${titles.length} 个任务：${shown.map(title => `「${title}」`).join('、')}${more ? `，还有 ${more} 个` : ''}`,
+    `${many(titles.length, 'mission')}: ${shown.map(title => `“${title}”`).join(', ')}${more ? ` and ${more} more` : ''}`];
+}
+/** titles: what it stops. interrupted: there are missions that this leaves as they are. */
+export function haltAsk(titles: readonly string[], interrupted: boolean): Ask {
+  const [zh, en] = missionsByName(titles);
+  return {
+    button: ['全部停止', 'Stop everything'],
+    question: joined([`停止 ${zh}。马上停，不能再继续。`, `This stops ${en}. At once, and for good.`],
+      ...(interrupted ? [['中断了的不算，以后还能继续。', 'Interrupted ones are left as they are and can still go on.'] as const] : []), KEPT),
+    yes: ['全部停止', 'Stop everything'],
+  };
+}
 
 export const WRAP_UP: Ask = {
   button: ['收尾并结束', 'Wrap up and end'],

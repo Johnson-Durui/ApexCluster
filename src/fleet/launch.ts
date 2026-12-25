@@ -11,7 +11,7 @@ import { left } from './state.js';
 import type { HostTools } from './tools.js';
 import type { AgentRow, MissionState, RunnerKind, Seat, StepStatus, ToolDigest } from './types.js';
 
-export interface Folder { path: string | null; access: StepRequest['access']; release(): void }
+export interface Folder { path: string | null; access: StepRequest['access']; /** Spoiled: a program may still be at work in it, so nobody else may get it. */ release(spoiled?: boolean): void }
 export interface Launch {
   stepId: string; tools: HostTools; request: StepRequest;
   /** Why this is the last step of the agent, or null. */
@@ -20,11 +20,24 @@ export interface Launch {
   afterRefusal: boolean;
 }
 
+/**
+ * What an agent may use now: what is left of its own, and never more than the mission has. A limit that the person has
+ * lowered does not take back what was handed down before, but it holds for everybody at once.
+ */
+export function mayUse(state: MissionState, id: string): { tokens: number; usd: number | null; /** The mission has less than the agent would. */ isShort: boolean } {
+  const { limits, totals } = state;
+  const own = left(state, id);
+  const tokens = Math.max(0, limits.tokens - totals.tokens);
+  const usd = limits.usd === null ? null : Math.max(0, limits.usd - totals.usd);
+  const lessMoney = usd !== null && (own.usd === null || usd < own.usd);
+  return { tokens: Math.min(own.tokens, tokens), usd: lessMoney ? usd : own.usd, isShort: tokens < own.tokens || lessMoney };
+}
+
 const STEP_MS = 20 * 60_000;
 /** What one step may use while the mission is wrapping up, whatever is left. Enough for the longest prompt, a look at a file and the whole answer. */
 export const FINISH_TOKENS = 60_000;
 /** In bytes: as long as prompts.ts lets one become. */
-const LONGEST_PROMPT = 60 * 1024;
+const LONGEST_PROMPT = 72 * 1024;
 /** A program that was told to end gets this long. After that nobody waits for it any more. */
 export const DEAF_MS = 60_000;
 
@@ -49,15 +62,14 @@ export async function renew(workspace: FleetWorkspace, agentId: string): ReturnT
   }
 }
 
-/** Writers have a folder of their own. A checker looks at the folder of the one it checks, everybody else at what has landed. */
+/** Writers have a folder of their own. A checker looks at exactly the change that is to land, everybody else at what has landed. */
 export async function folderFor(state: MissionState, agent: AgentRow, workspace: FleetWorkspace | null): Promise<Folder> {
   const release = () => undefined;
   if (!workspace) return { path: null, access: 'none', release };
   if (isWriter(agent)) return { path: (await workspace.slot(agent.id)).folder, access: 'write', release };
-  const author = agent.checks && state.candidates[agent.checks]?.agentId;
-  if (author) return { path: (await workspace.slot(author)).folder, access: 'read', release };
-  const reading = await workspace.reading();
-  return { path: reading.folder, access: 'read', release: () => reading.release() };
+  const change = agent.checks && state.candidates[agent.checks];
+  const room = change ? await workspace.viewing(change.commit) : await workspace.reading();
+  return { path: room.folder, access: 'read', release: spoiled => { room.release(spoiled); } };
 }
 
 export const isWriter = (agent: AgentRow): boolean => agent.role === 'worker' && agent.grant.write;
@@ -69,14 +81,14 @@ export function requestFor(input: {
   const { state, agent, stepId, folder, system, prompt, tools, signal } = input;
   const logDir = path.join(input.stepRoot, stepId);
   const finishing = state.status === 'finishing';
-  const room = Math.floor(left(state, agent.id).tokens - (system.length + prompt.length) / 3);
+  const room = Math.floor(mayUse(state, agent.id).tokens - (system.length + prompt.length) / 3);
   return {
     missionId: state.id, agentId: agent.id, stepId, role: agent.role, language: state.language, seat: agent.seat,
     system, prompt, schema: stepOutputJsonSchema(), access: folder.access, web: agent.grant.web,
     tools: tools.definitions, callTool: (name, args) => tools.call(name, args), cwd: folder.path ?? logDir, logDir,
     timeoutMs: STEP_MS, maxOutputTokens: finishing ? MAX_OUTPUT : Math.min(MAX_OUTPUT, Math.max(LAST_WORDS / 4, room)),
     mayspend: (tokens, usd) => {
-      const rest = left(state, agent.id);
+      const rest = mayUse(state, agent.id);
       if (finishing) return tokens <= FINISH_TOKENS;
       return tokens <= rest.tokens && (usd === null || rest.usd === null || usd <= rest.usd);
     },

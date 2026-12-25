@@ -20,6 +20,8 @@ export interface AgentView {
   result: string | null;
   steps: StepView[];
   messages: (MessageRow & { body: string | null })[];
+  /** How many messages came before these. */
+  older: number;
   refusals: RefusalRow[];
 }
 
@@ -38,7 +40,7 @@ export async function agentView(log: MissionLog, blobs: Blobs, agentId: string):
   }
   const messages = await Promise.all(past.messages.slice(-MESSAGES).map(async message => ({ ...message, body: await text(message.bodyRef) })));
   const [brief, notes, result] = await Promise.all([blobs.get(row.briefRef), text(row.notesRef), text(row.report?.ref ?? null)]);
-  return { row, brief, notes, result, steps: past.steps, messages, refusals: past.refusals };
+  return { row, brief, notes, result, steps: past.steps, messages, older: past.messages.length - messages.length, refusals: past.refusals };
 }
 
 class Past {

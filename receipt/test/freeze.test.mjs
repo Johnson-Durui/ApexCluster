@@ -28,6 +28,16 @@ test('the fingerprint is the tree git would commit: edited, new and deleted file
   assert.equal(repo.git('rev-parse', 'HEAD^{tree}'), expected);
 });
 
+test('a folder that has become a file, and a file that has become a folder, are frozen as they are now', t => {
+  const repo = lab(t, { ...OK, 'desk/a.txt': 'one\n', room: 'one\n' });
+  repo.write({ desk: null, room: null });
+  repo.write({ desk: 'a file now\n', 'room/b.txt': 'two\n' });
+  const expected = wouldCommit(repo);
+  const result = repo.run(['--check', 'node ok.mjs']);
+  assert.equal(result.status, 0, result.all);
+  assert.equal(repo.receipt().code.tree, expected);
+});
+
 test('making a receipt leaves no trace in the repository: index, HEAD, stash, objects and files are untouched', t => {
   const repo = lab(t, { ...OK, 'a.txt': 'one\n' });
   repo.write({ 'a.txt': 'stashed\n' });
@@ -96,6 +106,28 @@ test('line endings: a CRLF checkout of LF content is unchanged, and the copy has
   assert.deepEqual(repo.receipt().code.changed, []);
   assert.equal(repo.receipt().code.tree, repo.git('rev-parse', 'HEAD^{tree}'));
   assert.match(readFileSync(repo.file('1.log'), 'utf8'), /one\\r\\ntwo\\r\\n/);
+});
+
+test('--tree with line endings that .gitattributes asks for and the repository never got: the copy still is that tree', t => {
+  const repo = lab(t, { ...OK, 'start.bat': 'one\r\ntwo\r\n' }, { config: { 'core.autocrlf': 'false' } });
+  repo.write({ '.gitattributes': '*.bat text eol=crlf\n' });
+  repo.commit('line ends of scripts');
+  utimesSync(path.join(repo.dir, 'start.bat'), new Date(), new Date());
+  const tree = repo.git('rev-parse', 'HEAD^{tree}');
+  const given = repo.run(['--check', 'node ok.mjs', '--base', 'HEAD', '--tree', tree]);
+  assert.equal(given.status, 0, given.all);
+  assert.deepEqual([repo.receipt().code.tree, repo.receipt().code.changed], [tree, []]);
+});
+
+test('--tree checks what git holds, whatever lies in the folder, and nothing but a tree', t => {
+  const repo = lab(t, { 'look.mjs': "import { readFileSync } from 'node:fs';\nconsole.log(readFileSync('a.txt', 'utf8'));\n", 'a.txt': 'in git\n' });
+  const tree = repo.git('rev-parse', 'HEAD^{tree}');
+  repo.write({ 'a.txt': 'in the folder\n' });
+  const result = repo.run(['--check', 'node look.mjs', '--base', 'HEAD', '--tree', tree]);
+  assert.equal(result.status, 0, result.all);
+  assert.equal(repo.receipt().code.tree, tree);
+  assert.match(readFileSync(repo.file('1.log'), 'utf8'), /in git/);
+  for (const wrong of ['HEAD', 'abc', '--help']) assert.notEqual(repo.run(['--check', 'node look.mjs', `--tree=${wrong}`]).status, 0, wrong);
 });
 
 test('works in a linked worktree, before the first commit, and from inside a git hook', t => {

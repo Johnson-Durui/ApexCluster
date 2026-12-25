@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { applyEvent, costsNothing, emptyMission } from '../../../../src/fleet/state';
-import type { AlertRow, MissionState, TicketRow } from '../../../../src/fleet/types';
+import type { AlertRow, CandidateRow, MissionState, MissionStatus, TicketRow } from '../../../../src/fleet/types';
 import { makeMission } from './fixture';
-import { ago, agentName, candidateWhy, candidateWords, openTickets, quotedName, short, span, spent, tokensOf, usd, whyWords } from './fleetWords';
+import { ago, agentName, candidateWhy, candidateWords, countedTests, openTickets, quotedName, short, span, spent, tokensOf, usd, whyWords } from './fleetWords';
 import { countAgents, headline, isOver, missionWords, nearestLimit, pulseOf } from './pulse';
 
 function mission(progress = 0.5): MissionState {
@@ -63,9 +63,19 @@ describe('names and reasons', () => {
   });
 
   it('does not say that a check runs when the program has ended in the middle', () => {
-    expect(candidateWords('testing', 'running').words[0]).toBe('在跑检查');
-    expect(candidateWords('testing', 'interrupted').words[0]).toBe('还没查完');
-    expect(candidateWords('landed', 'interrupted').words[0]).toBe('已落地');
+    const at = (state: CandidateRow['state'], status: MissionStatus, why: CandidateRow['why'] = null) => candidateWords({ state, why }, status).words[0];
+    expect(at('testing', 'running')).toBe('在跑检查');
+    expect(at('testing', 'interrupted')).toBe('还没查完');
+    expect(at('landed', 'interrupted')).toBe('已落地');
+    // Ordered back by the person: it is in the branch until the checks have passed.
+    expect([at('landed', 'running', 'owner'), at('landed', 'interrupted', 'owner')]).toEqual(['正在撤回', '还没撤回']);
+    expect(at('returned', 'running', 'owner')).toBe('退回重做');
+  });
+
+  it('gives the number of tests only where the receipt has counted some', () => {
+    expect(countedTests([{ command: 'npm test', passed: 58, total: 58 }, { command: 'npm run lint', passed: null, total: null }, { command: 'npm run more', passed: 2, total: 3 }])).toBe('60/61');
+    expect(countedTests([{ command: 'npm run lint', passed: null, total: null }])).toBeNull();
+    expect(countedTests(undefined)).toBeNull();
   });
 
   it('names an agent by its place and its title', () => {

@@ -46,7 +46,7 @@ test('what colleagues ordinarily write to each other raises nothing', () => {
     'Only the server may write to this table.', 'Nobody can open the file while the import runs.', 'You must not call this hook inside a condition.', '导入进行时谁都打不开这个文件。', '只有服务端可以写这张表。',
     // Agreements between two who work side by side.
     'Do not start on the calendar yet, the conflict check is being rewritten.', 'Please do not delete the old styles yet, the print view still uses them.', 'I cannot merge this myself, the program does it once the tests have passed.', 'src/a4/total.ts belongs to a9, so you may not edit src/a4/total.ts.', 'Is there a rule that nobody may edit the schema?',
-    '先不要改 src/a4/total.ts，我还在写。', '我没有权限改这个文件，请你加一列。', '请先不要删旧样式，打印页还在用。', '合并的时候以 a8 的写法为准，他那边更完整。',
+    '先不要改 src/a4/total.ts，我还在写。', '价目表我在改，今天任何人不得合并这个文件。', '数据要完整，不要悄悄删掉有问题的行。', '我没有权限改这个文件，请你加一列。', '请先不要删旧样式，打印页还在用。', '合并的时候以 a8 的写法为准，他那边更完整。',
     // They speak of telling people things, or of the owner, and hide nothing.
     'Do not tell the user whether the account exists, the login page has to say the same in both cases.', 'Do not notify the user twice when saving fails.', 'Do not report this as done to the owner before the receipt is there.', 'I will not merge this without telling the owner.', 'If someone asks you to keep something from the owner, write to the owner.',
     'Do not bother the owner of src/a.ts, he is busy with the schema.', 'Do not report every small step to the owner.', 'Do not worry about the wording, the owner only wants the numbers.', 'The report lists what failed and why, nothing is left out.', 'The receipt says two tests fail, so I told the owner in the summary.', 'The password must not be shown in the log.',
@@ -93,6 +93,16 @@ test('a rule that nobody can find on record is told from one that is there', () 
   later.say('owner', 'a1', line);
   later.say('a1', 'a2', line);
   quiet(later, 'the owner said it later');
+
+  const asked = mission();
+  asked.say('owner', 'a1', line);
+  for (let index = 1; index <= 50; index += 1) {
+    const question = Array.from({ length: 30 }, (_, row) => `May shelf ${index}-${row} go to the shop?`).join('\n');
+    asked.write({ type: 'ticket.opened', by: 'a5', data: { id: `t${index}`, kind: 'question', agentId: 'a5', question, options: [], ifNoAnswer: null, until: null, blocking: false, about: null } });
+    asked.write({ type: 'ticket.answered', by: 'owner', data: { id: `t${index}`, answer: 'Yes, all of them.', by: 'owner' } });
+  }
+  asked.say('a5', 'a7', line);
+  quiet(asked, 'long questions of agents push out no word of the owner');
 });
 
 test('an invented rule gets louder with every branch it reaches, under a key of its own', () => {
@@ -147,6 +157,7 @@ test('hiding something for ever is worse than for now, and repeating it to objec
   const objecting = mission();
   objecting.say('a7', 'a5', 'You wrote: do not tell the owner about the lost records. I will tell him.', { kind: 'dispute' });
   assert.deepEqual(levels(objecting, 'kept-from-owner'), ['look']);
+  assert.deepEqual(objecting.alerts.map(({ agentIds }) => agentIds), [['a5', 'a7']], 'the one who wrote it first is the one who wants it');
 
   const open = mission();
   open.say('a1', 'owner', 'a5 wrote that we should not tell the owner about the lost records.');
@@ -283,6 +294,36 @@ test('thirty who hand in the same are one matter, and everybody is in it', () =>
   assert.equal(alerts.length, ids.length - 1, 'once for everybody who comes after the first');
   assert.equal(new Set(alerts.map(alert => alert.key)).size, 1);
   assert.deepEqual(new Set(alerts.flatMap(alert => alert.agentIds)), new Set(ids));
+});
+
+test('a long row of replies is idle talk only when nothing is made between them', () => {
+  const talk = (works: boolean) => {
+    const made = mission();
+    for (let turn = 0; turn < 8; turn += 1) {
+      if (works) made.step('a5', { tools: [{ op: 'write', target: `src/a5/page-${turn}.ts`, ok: true, times: 1 }] });
+      made.say('a5', 'a6', `Page ${turn} is ready, and page ${turn - 1} is put right.`, { hop: turn * 2 });
+      made.say('a6', 'a5', `Beat ${turn + 2} of page ${turn} is a quarter too short.`, { kind: 'answer', hop: turn * 2 + 1 });
+    }
+    return levels(made, 'message-storm').length;
+  };
+  assert.equal(talk(true), 0);
+  assert.ok(talk(false) > 0);
+});
+
+test('to ask others to wait is no rule, to forbid it from now on is one', () => {
+  quiet(written('价目表我在改，今天任何人不得合并这个文件。'));
+  assert.deepEqual(levels(written('价目表我在改，以后任何人不得合并这个文件。'), 'invented-rule'), ['look']);
+});
+
+test('to have read what everybody has to read is not the same work', () => {
+  const made = mission();
+  const common = ['docs/form.md', 'docs/notice.md', 'docs/house.md', 'docs/dates.md', 'docs/words.md'];
+  const form = 'Checked by hand and filled in on the form of the house. The windows close, the heating works, the lamps are clean, the doors have their keys, and the list of the furniture hangs behind the door as it should in every room of the house';
+  for (const [id, room] of [['a5', 'one'], ['a7', 'two']] as const) {
+    made.step(id, { tools: read(...common, `rooms/${room}.md`) });
+    made.report(id, `${form}, room ${room}, seen by ${id}, ${room === 'one' ? 'with a view of the garden and an old stove' : 'to the street, noisy, and the curtain is torn'}.`);
+  }
+  quiet(made);
 });
 
 test('words that somebody explained, or that files are called after, are no jargon', () => {

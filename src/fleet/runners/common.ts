@@ -31,11 +31,15 @@ export function answered(base: StepResult, json: unknown, language: Language): S
 /** Stops a step for the first reason that comes up. */
 export class Deadline {
   private readonly controller = new AbortController();
-  private readonly timer: NodeJS.Timeout;
+  private timer: NodeJS.Timeout | undefined;
+  /** What is left of the time, counted from `since` while the clock runs. */
+  private left: number;
+  private since = 0;
   private why: 'cancelled' | 'timeout' | 'limit' | null = null;
 
   constructor(private readonly request: StepRequest) {
-    this.timer = setTimeout(() => this.end('timeout'), request.timeoutMs);
+    this.left = request.timeoutMs;
+    this.goOn();
     request.signal.addEventListener('abort', this.cancel, { once: true });
     if (request.signal.aborted) this.cancel();
   }
@@ -47,6 +51,18 @@ export class Deadline {
   end(reason: 'cancelled' | 'timeout' | 'limit'): void {
     this.why ??= reason;
     this.controller.abort();
+  }
+
+  /** Waiting for a turn that this program gives out is not the agent's time. */
+  hold(): void {
+    clearTimeout(this.timer);
+    this.left -= Date.now() - this.since;
+  }
+
+  goOn(): void {
+    if (this.signal.aborted) return;
+    this.since = Date.now();
+    this.timer = setTimeout(() => this.end('timeout'), Math.max(0, this.left));
   }
 
   clear(): void {

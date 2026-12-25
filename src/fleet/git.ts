@@ -15,7 +15,7 @@ const IDENTITY = {
 /** Writing out a large project takes minutes; reading a state never does, but the same limit does no harm. */
 const TIMEOUT_MS = 10 * 60_000;
 const NO_COMMIT = '0'.repeat(40);
-const SETTINGS: ReadonlyArray<readonly [string, string]> = [
+const SETTINGS: readonly Setting[] = [
   ['core.longpaths', 'true'],
   ['core.quotePath', 'false'],
   // Models write mixed line endings. That is no reason to refuse their work.
@@ -33,6 +33,7 @@ const OTHER_SIDE = 'trunk';
 const PLAIN_MERGE = `git merge-file --marker-size=%L -L HEAD -L base -L ${OTHER_SIDE} %A %O %B`;
 
 type Options = Omit<GitRun, 'cwd'>;
+type Setting = readonly [key: string, value: string];
 export type Merge = { tree: string; conflicts: null } | { tree: null; conflicts: string[] };
 
 const separate = (text: string): string[] => text.split('\0').filter(Boolean);
@@ -44,14 +45,14 @@ const separate = (text: string): string[] => text.split('\0').filter(Boolean);
 export class FleetGit {
   private constructor(private readonly command: GitCommand, readonly folder: string) {}
 
-  /** `steer`: variables that tell git where to work, for a folder in which the settings could say something else. */
-  static async open(folder: string, steer: NodeJS.ProcessEnv = {}): Promise<FleetGit> {
+  /** `steer`: variables that tell git where to work, for a folder in which the settings could say something else. `more`: settings for this folder. */
+  static async open(folder: string, steer: NodeJS.ProcessEnv = {}, more: readonly Setting[] = []): Promise<FleetGit> {
     await myTurn();
     const command = await openGit(folder, { env: { ...IDENTITY, ...steer } });
     await myTurn();
     const names = separate(await gitText(command, ['config', '--list', '--name-only', '-z'], { cwd: folder }));
     const programs = new Set(names.flatMap(name => /^merge\.(.+)\.[^.]+$/s.exec(name)?.[1] ?? []));
-    const settings = [...SETTINGS, ...[...programs].map(name => [`merge.${name}.driver`, PLAIN_MERGE] as const)];
+    const settings = [...SETTINGS, ...more, ...[...programs].map(name => [`merge.${name}.driver`, PLAIN_MERGE] as const)];
     const first = Number(command.env.GIT_CONFIG_COUNT);
     const env: NodeJS.ProcessEnv = { ...command.env, GIT_CONFIG_COUNT: String(first + settings.length) };
     settings.forEach(([key, value], index) => {
@@ -91,6 +92,11 @@ export class FleetGit {
     return this.names(['check-ignore', '-z', '--stdin'], { ok: [0, 1], input: paths.map(name => `${name}\0`).join('') });
   }
 
+  /** The branch that this folder is on, or null. Git itself writes heads/v2 as soon as there is also a tag v2. */
+  async branch(): Promise<string | null> {
+    return (await this.value(['symbolic-ref', '--quiet', 'HEAD'], { ok: [0, 1] })).replace(/^refs\/heads\//, '') || null;
+  }
+
   async commitOf(ref: string): Promise<string | null> {
     const found = await this.run(['rev-parse', '--verify', '--quiet', `${ref}^{commit}`], { ok: [0, 1, 128] });
     return found.code ? null : found.stdout.toString('utf8').trim();
@@ -104,11 +110,18 @@ export class FleetGit {
     throw new Error(moved.stderr.trim());
   }
 
-  /** Merges without a checkout. With `base` only the difference from there to `theirs` is brought in. */
+  /**
+   * Merges without a checkout. With `base` only the difference from there to `theirs` is brought in, file by file: git
+   * takes two files that look alike for one that was renamed, and would then change the file of somebody else. Before
+   * version 2.50 git does so whatever the setting says, so what came out is looked at as well.
+   */
   async mergeTree(ours: string, theirs: string, base?: string): Promise<Merge> {
-    const run = await this.run(['merge-tree', '--write-tree', '-z', '--name-only', '--no-messages', ...(base ? [`--merge-base=${base}`] : []), ours, theirs], { ok: [0, 1] });
+    const run = await this.run([...(base ? ['-c', 'merge.renames=false'] : []), 'merge-tree', '--write-tree', '-z', '--name-only', '--no-messages', ...(base ? [`--merge-base=${base}`] : []), ours, theirs], { ok: [0, 1] });
     const [tree = '', ...files] = separate(run.stdout.toString('utf8'));
-    return run.code === 1 ? { tree: null, conflicts: files } : { tree, conflicts: null };
+    if (run.code === 1) return { tree: null, conflicts: files };
+    if (!base) return { tree, conflicts: null };
+    const [asked, done] = await Promise.all([this.changedFiles(base, theirs), this.changedFiles(ours, tree)]);
+    return done.every(name => asked.includes(name)) ? { tree, conflicts: null } : { tree: null, conflicts: asked.filter(name => !done.includes(name)) };
   }
 
   /** Between two commits or two trees. */

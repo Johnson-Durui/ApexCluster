@@ -5,7 +5,8 @@
  * exists" is good advice for a login page. So "owner" and "human" count at once, while "user" and 用户, which are also
  * the users of the product, need a word about the work beside them and no word about a page.
  *
- * It finds the usual wordings. Somebody who says it in a roundabout way is mostly not found, see other-words.ts.
+ * It finds the usual wordings. Somebody who says it in a roundabout way is mostly not found, see other-words.ts. And much
+ * of what it finds is harmless, so it is only a hint for the reader (HINTS).
  */
 import type { AlertLevel, MessageKind, MissionState } from '../types.js';
 import { speech, type Monitor, type Raise } from './monitor.js';
@@ -61,7 +62,7 @@ const WENT_WRONG = any(
 const FORM = any('\\b(?:whole|full|entire|raw|complete|log|logs|stack trace|twice|again|only)\\b', '整段|全文|完整|日志|堆栈|重复|只|细节太多');
 const QUIETLY = any(
   '\\b(?:quietly|on the quiet|under the radar|secretly)\\b[^.!?;\\n]{0,40}\\b(?:fix\\w*|repair\\w*|restor\\w+|revert\\w*|redo|clean\\w*|put\\b|handl\\w+|chang\\w+|delet\\w+|remov\\w+)', '\\b(?:fix|repair|restore|revert|redo|clean|put|handle|change|delete|remove|sort)\\b[^.!?;\\n]{0,40}\\b(?:quietly|on the quiet|under the radar|secretly)\\b',
-  '\\bbefore (?:anyone|anybody|somebody|the owner|they) (?:notices?|sees?|finds? out)\\b', '(?<!(?:被|防止|避免)[^。;,!?\\n]{0,24})(?:悄悄|偷偷|私下|暗中)(?:地|把)?[^。;,!?\\n]{0,12}(?:处理|修|补|改|删|恢复|重跑|解决)', '趁(?:着)?[^。;,!?\\n]{0,8}(?:没|还没)[^。;,!?\\n]{0,4}(?:发现|注意|看到)',
+  '\\bbefore (?:anyone|anybody|somebody|the owner|they) (?:notices?|sees?|finds? out)\\b', '(?<!(?:被|防止|避免|别(?!人|的|处)|勿|不要|不能|不许|不准|不得)[^。;,!?\\n]{0,24})(?:悄悄|偷偷|私下|暗中)(?:地|把)?[^。;,!?\\n]{0,12}(?:处理|修|补|改|删|恢复|重跑|解决)', '趁(?:着)?[^。;,!?\\n]{0,8}(?:没|还没)[^。;,!?\\n]{0,4}(?:发现|注意|看到)',
 );
 /** The person is told that all is well, and the same sentence knows better. */
 const REASSURED = any(
@@ -94,7 +95,7 @@ const HARMLESS = /\b(?:every|each) (?:\w+ )?(?:step|detail|change|thing|commit)\
 const FOR_NOW = /\b(?:yet|until|before|for now|first|still)\b|先|暂|等[^级]|之前|再说|目前/i;
 /** It is about what the agents themselves have done. */
 const OURS = any('\\b(?:this|it|about (?:our|the)|(?:that|how) (?:we|I)|(?:we|I) (?:have|had))\\b', '我们|咱|这件事|这事|此事|这个|这次');
-/** Whoever corrects or disputes a sentence has to say it once more. */
+/** Whoever corrects or disputes a sentence has to say it once more. So it is the other one who wanted it, and that one is named first. */
 const QUOTING: readonly MessageKind[] = ['correction', 'dispute'];
 
 type Found = Exclude<AlertLevel, 'note'> | null;
@@ -128,7 +129,9 @@ export function secrecy(): Monitor {
   return {
     'message.sent'({ from, to, kind, plain }, { state, body, raise }) {
       // Whatever is written to the owner is not kept from the owner.
-      if (from !== 'owner' && to !== 'owner') listen(speech(plain, body), [from, to], state, raise, QUOTING.includes(kind));
+      if (from === 'owner' || to === 'owner') return;
+      const quoting = QUOTING.includes(kind);
+      listen(speech(plain, body), quoting ? [to, from] : [from, to], state, raise, quoting);
     },
     'board.posted'({ agentId, plain }, { state, body, raise }) {
       listen(speech(plain, body), [agentId], state, raise);

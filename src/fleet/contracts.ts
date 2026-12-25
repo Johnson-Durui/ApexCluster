@@ -1,9 +1,10 @@
 /** How the parts of the fleet on the server see each other. The engine knows only these shapes, so tests can replace any of them. */
 import type { ToolDefinition, ToolReply } from '../chat/types.js';
 import type { JsonSchema } from '../core/strict-json-schema.js';
+import type { Promotion } from './promote.js';
 import type {
   AgentRole, AlertKind, AlertLevel, CandidateRow, CostBasis, FleetEvent, FleetEventInput, HostFacts, Language, MissionState,
-  RunnerKind, Seat, StepStatus, StepUsage, ToolDigest, WorkspaceInfo,
+  RunnerKind, Seat, StepStatus, StepUsage, TestRun, ToolDigest, WorkspaceInfo,
 } from './types.js';
 
 /** Long texts, by content. put resolves when the text is on the disk; the same text gives the same ref. */
@@ -71,8 +72,11 @@ export interface StepRunner {
   readonly kind: RunnerKind;
   readonly concurrency: number;
   info(): RunnerInfo;
-  available(seat: Seat): { ok: boolean; reason?: string };
+  /** `missing`: what a no is about. Without its model a seat stands still; without the program all seats of the runner do. */
+  available(seat: Seat): { ok: boolean; reason?: string; missing?: 'runner' | 'model' };
   run(request: StepRequest): Promise<StepResult>;
+  /** The person wants it tried now: what the runner itself remembers of a limit does not count any more. */
+  tryAgain?(): void;
 }
 
 /** Git cannot go through the folder of an author, so nothing of it was saved. All files are still there, and the author can put these paths right. */
@@ -89,20 +93,30 @@ export interface FleetWorkspace {
   /** Creates the trunk branch and the folders. Safe to call again after a restart. */
   prepare(): Promise<WorkspaceInfo>;
   /** A folder with the newest landed files, for readers. Call release when the step is over. */
-  reading(): Promise<{ folder: string; commit: string; release(): void }>;
+  reading(): Promise<{ folder: string; commit: string; release(spoiled?: boolean): void }>;
   /** The writer's own folder; the same one until drop(). */
   slot(agentId: string): Promise<{ folder: string; branch: string }>;
   /** Commits whatever is in the slot. files: everything that differs from the trunk. null: nothing changed. Throws FilesInTheWay when the author has to do something first. */
   checkpoint(agentId: string, title: string): Promise<{ commit: string; files: string[]; patch: string } | null>;
+  /** The same about a commit that was handed in before, whatever has happened in the slot since. */
+  changeOf(commit: string): Promise<{ commit: string; files: string[]; patch: string } | null>;
+  /** A folder with exactly the files of this commit: what somebody who looks at a change has to see. Release it like one for reading. */
+  viewing(commit: string): Promise<{ folder: string; release(spoiled?: boolean): void }>;
   /** Brings the newest trunk into the slot. On a conflict the files hold the usual markers. */
   refresh(agentId: string): Promise<{ state: 'same' | 'clean' | 'conflict'; files: string[] }>;
+  /** The slot becomes what the trunk holds now. What was made in it stays in the history of its branch, but it is no change any more. */
+  startOver(agentId: string): Promise<void>;
   /** Saves what is left in the slot and removes it. What cannot be saved is not removed: then this throws, and the message tells the person where the folder is. */
   drop(agentId: string): Promise<void>;
   /**
    * One at a time, in the order of the calls; `priority` goes first. Never rejects. `mayLand` is asked right before the
    * trunk moves; after a no the change comes back with the reason 'owner'.
    */
-  land(candidate: Pick<CandidateRow, 'id' | 'agentId' | 'title' | 'commit'> & { author?: string; paths: string[]; priority?: boolean }, onTesting: () => void, mayLand?: () => boolean): Promise<Landing>;
+  land(candidate: ChangeOrder, onTesting: () => void, mayLand?: () => boolean): Promise<Landing>;
+  /** The whole way of land() except its end: the trunk stays where it is, and what would have landed comes back as 'tested'. */
+  test(candidate: ChangeOrder, mayLand?: () => boolean): Promise<Landing>;
+  /** Nobody wants this change any more: a check of it that runs is ended. The order for it still gets its answer. */
+  cancel(candidateId: string): Promise<void>;
   /** Puts back what a landed commit changed, through the same checks. */
   takeBack(candidateId: string, commit: string): Promise<Landing>;
   /** Lands a held candidate although its receipt has open questions. Only a person can ask for this. */
@@ -113,19 +127,26 @@ export interface FleetWorkspace {
    * Fast-forwards the user's branch to the trunk, or says why git would not. ahead: that branch has commits up to this
    * one that the trunk does not have. Nothing was touched, and takeIn() has to bring them in first.
    */
-  promote(): Promise<{ commit: string } | { ahead: string }>;
+  promote(): Promise<Promotion>;
   /** Merges what the user has committed on their own branch into the trunk, through the same checks. That branch stays as it is. */
   takeIn(commit: string): Promise<Landing>;
   receipt(receiptId: string): { html: Buffer; name: string } | null;
   /** Lets running checks end, or ends them; removes the folders when `remove`. The trunk branch stays. */
   dispose(remove: boolean): Promise<void>;
 }
+export type ChangeOrder = Pick<CandidateRow, 'id' | 'agentId' | 'title' | 'commit'> & {
+  author?: string; paths: string[]; priority?: boolean;
+  /** Of an earlier test. It counts when the trunk has not moved since; otherwise the checks run again. */
+  receiptId?: string | null;
+};
 export type Landing = {
-  state: 'landed' | 'returned' | 'held' | 'dropped';
+  state: 'landed' | 'tested' | 'returned' | 'held' | 'dropped';
   why: CandidateRow['why'];
   files: string[]; commit: string | null;
   receiptId: string | null; verdict: HostFacts['verdict'];
-  /** For the author: the end of the failed output, the conflicting files, the open marks. */
+  /** What the receipt counted. */
+  tests?: TestRun[];
+  /** For the author or the person: the end of the failed output, the conflicting files, the open marks. When something of it did not fit, it says so. */
   detail: string;
 };
 

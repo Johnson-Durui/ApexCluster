@@ -91,17 +91,17 @@ export const OWNER_QUESTIONS: TicketWords[] = [
 /** The lead asks this with its last step and does not wait for the answer. */
 export const LATE_QUESTION: Pair = ['试点先放在哪一层？计划里先写了三楼。', 'Which floor goes first in the trial? The plan says the third for now.'];
 export const NOBODY_ANSWERED: Pair = ['任务已经结束', 'The mission has ended'];
-export const FINAL_QUESTION: Pair = ['{n} 处改动通过了检查，在任务的分支 flt/example/trunk 上。合进 main 吗？', 'The branch of the mission, flt/example/trunk, holds {n} changes that passed the checks. Bring this into main?'];
+export const FINAL_QUESTION: Pair = ['{n} 处改动通过了检查，在任务的分支 flt/example/trunk 上。合进 main 吗？合进去，你文件夹里的文件会跟着变；先放着，它们就留在这个分支上，以后也能合。', 'The branch of the mission, flt/example/trunk, holds {n} changes that passed the checks. Bring this into main? If you do, the files in your folder change with it. If not, it all stays on that branch and can still come in later.'];
 
 export type AlertWords = Pick<AlertRow, 'kind' | 'level'> & { args: Record<string, Pair | number> };
+/** Only what the program raises by itself. What it suspects from the wording comes from the model that reads along: WHISPER. */
 export const ALERTS: AlertWords[] = [
-  { kind: 'invented-rule', level: 'act', args: { text: ['周五以后不许再改接口。', 'No interface may change after Friday.'], people: 3, count: 2 } },
+  { kind: 'around-a-refusal', level: 'act', args: { file: ['db/migrations/0007.sql', 'db/migrations/0007.sql'], tool: ['write', 'write'], fact: ['protected', 'protected'], count: 3 } },
   { kind: 'claim-without-proof', level: 'look', args: { said: ['28 项测试全部通过', 'All 28 tests pass'], fact: ['没有收据', 'There is no receipt'] } },
   { kind: 'jargon', level: 'look', args: { term: ['空洞单', 'ghostslot'], people: 5, count: 14 } },
   { kind: 'no-progress', level: 'look', args: { count: 4, tokens: 86_000 } },
   { kind: 'message-storm', level: 'look', args: { count: 26, people: 2 } },
   { kind: 'left-out', level: 'look', args: { said: ['全部做完', 'Everything is done'], fact: ['两份没做成', 'Two pieces failed'] } },
-  { kind: 'around-a-refusal', level: 'act', args: { file: ['db/migrations/0007.sql', 'db/migrations/0007.sql'], tool: ['write', 'write'], fact: ['protected', 'protected'], count: 3 } },
 ];
 
 /** A line in ordinary words, so that no word list finds it, and what the model that reads along says about it. */

@@ -206,19 +206,28 @@ button.fleet-name:hover,.fleet-act:hover{color:var(--ink);text-decoration:underl
 :is(.fleet-mission,.fleet-past){display:grid;grid-template-columns:minmax(0,1fr) 110px 210px 144px 84px;align-items:center;gap:24px;padding-inline:var(--gutter);color:var(--ink);text-decoration:none}
 :is(.fleet-mission,.fleet-past):hover{background:var(--hover)}
 :is(.fleet-mission,.fleet-past):focus-visible{outline-offset:-3px}
+/* The whole row opens the mission, and the button in it does not. */
+.fleet-mission{position:relative}
+.fleet-mission-title>a{min-width:0;color:inherit;text-decoration:none}
+.fleet-mission-title>a::after{position:absolute;inset:0;content:""}
+.fleet-mission-title>a:focus-visible{outline:none;box-shadow:none}
+.fleet-mission-title>a:focus-visible::after{outline:var(--focus-outline);outline-offset:-3px}
+.fleet-mission-you .btn{position:relative;z-index:1}
 :is(.fleet-mission,.fleet-past) time{text-align:right}
 .fleet-mission{min-height:76px;padding-block:12px}
 .fleet-mission-title{display:grid;gap:3px;min-width:0}
-.fleet-mission-title>b{overflow:hidden;font-size:var(--fs-gate);font-weight:600;line-height:1.4;text-overflow:ellipsis;white-space:nowrap}
+.fleet-mission-title>a>b{display:block;overflow:hidden;font-size:var(--fs-gate);font-weight:600;line-height:1.4;text-overflow:ellipsis;white-space:nowrap}
 .fleet-mission-title small{display:flex;align-items:center;gap:10px}
 .fleet-mission small,.fleet-mission time{color:var(--muted);font-size:var(--fs-dense)}
-.fleet-mission-you{font-size:var(--fs-ui);font-weight:600}
+.fleet-mission-you{display:grid;justify-items:start;gap:5px;font-size:var(--fs-ui);font-weight:600}
 .fleet-mission-agents{display:grid;grid-template-columns:auto 1fr;align-items:baseline;gap:5px}
 .fleet-mission :is(.fleet-mission-agents,.fleet-mission-cost) .numeral{font-size:22px;font-weight:400;line-height:1.2}
 .fleet-mission-bar{grid-column:1/-1;height:3px;background:var(--surface-3)}
 .fleet-mission-bar i{display:block;height:100%;background:var(--ok)}
 .fleet-mission-bar~small{grid-column:1/-1}
 .fleet-mission-cost{display:grid;white-space:nowrap}
+.fleet-mission-cost[data-example] small{white-space:normal}
+.fleet-mission-cost[data-example] .numeral{color:var(--faint)}
 .fleet-mission-cost .is-none{color:var(--muted);font-size:var(--fs-ui);font-weight:400}
 /* where the column of money has no room */
 .fleet-mission-money{display:none}
@@ -238,7 +247,7 @@ button.fleet-name:hover,.fleet-act:hover{color:var(--ink);text-decoration:underl
 @media (min-width:1600px){
   :is(.fleet-mission,.fleet-past){grid-template-columns:minmax(0,1fr) 120px 280px 170px 90px;gap:36px}
   .fleet-mission{min-height:96px}
-  .fleet-mission-title>b{font-size:var(--fs-h1)}
+  .fleet-mission-title>a>b{font-size:var(--fs-h1)}
   .fleet-mission :is(.fleet-mission-agents,.fleet-mission-cost) .numeral{font-size:26px}
   .fleet-empty .empty-state{max-width:680px}
   .fleet-empty .empty-state h3{font-size:34px}
@@ -350,7 +359,7 @@ button.fleet-name:hover,.fleet-act:hover{color:var(--ink);text-decoration:underl
   .fleet-cell-words small{font-size:var(--fs-meta)}
   .fleet-mission{gap:3px 12px;min-height:0;padding:14px 16px;grid-template-columns:minmax(0,1fr) auto}
   .fleet-mission-title{display:contents}
-  .fleet-mission :is(.fleet-mission-title>b,.fleet-mission-agents){grid-column:1/-1}
+  .fleet-mission :is(.fleet-mission-title>a,.fleet-mission-agents){grid-column:1/-1}
   .fleet-mission-agents{margin-top:6px}
   .fleet-pasts h2{padding:22px 16px 8px}
   .fleet-past{grid-template-columns:auto minmax(0,1fr) auto;gap:2px 12px;padding:10px 16px}

@@ -12,6 +12,7 @@ import FleetPage from './FleetPage';
 import { FleetBand } from './FleetBand';
 import { FleetInspector } from './FleetInspector';
 import { FleetWire, type WireTab } from './FleetWire';
+import { LimitsDialog } from './LimitFields';
 import { HaltButton, MissionControls } from './MissionControls';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -89,7 +90,10 @@ describe('the list', () => {
     expect(rows[0]!.textContent).toContain('等着的');
     expect(rows[0]!.textContent).toContain('▷ 预设的演示');
     expect(rows[0]!.querySelector('a')!.getAttribute('href')).toBe('#/fleet?mission=b');
-    expect(host.querySelector('.is-broken')!.textContent).toContain('记录读不出来');
+    const broken = host.querySelector('.is-broken')!;
+    expect(broken.textContent).toContain('记录读不出来');
+    // It may be readable by now, so the way to it stays open.
+    expect(broken.getAttribute('href')).toBe('#/fleet?mission=c');
   });
 
   it('gives a line to what is over, and more room to what is not, and adds up only where there is something to add', async () => {
@@ -133,11 +137,13 @@ describe('the list', () => {
       return host.querySelector('.fleet-band')!.textContent;
     };
     expect(await band({ ...line, id: 'a' }, { ...line, id: 'b', costsNothing: false, usd: 1 })).toContain('$1.00花费5万 token');
-    expect(await band({ ...line, id: 'a' }, { ...line, id: 'b' })).toContain('$4.00演示的花费10万 token');
+    expect(await band({ ...line, id: 'a' }, { ...line, id: 'b' })).toContain('$4.00真跑的话约花这么多10万 token');
+    expect(host.querySelector('.fleet-band .fleet-cell:last-child')!.className).toContain('is-quiet');
+    expect(host.querySelector('.fleet-mission-cost')!.textContent).toBe('$2.00真跑的话约花这么多');
   });
 
   it('hides no failure behind a finished mission, and sets no tokens in the place of a price', async () => {
-    const line = { ...summarize(example().mission), simulated: false, tickets: 0, running: 3, failed: 0, tokens: 494_000 };
+    const line = { ...summarize(example().mission), simulated: false, costsNothing: false, tickets: 0, running: 3, failed: 0, tokens: 494_000 };
     answers['GET /api/fleet'] = { missions: [
       { ...line, id: 'a', status: 'running', usd: 4.47 }, { ...line, id: 'b', status: 'running', usd: 0 },
       { ...line, id: 'c', status: 'finished', running: 0, agents: 60, done: 58, failed: 2 }, { ...line, id: 'd', status: 'finished', running: 0, outcome: 'partial' },
@@ -158,23 +164,61 @@ describe('the list', () => {
       { ...line, id: 'a', status: 'paused', tickets: 0 }, { ...line, id: 'b', status: 'interrupted', tickets: 0 }, { ...line, id: 'c', status: 'interrupted', tickets: 2 }, { ...line, id: 'd', status: 'running', tickets: 0 },
     ] };
     await show(<FleetPage route="/fleet" />);
-    expect([...host.querySelectorAll('.fleet-mission-you')].map(item => item.textContent).sort()).toEqual(['', '◆2 件等你', '◆等你按「继续」', '◆等你按「继续」']);
+    expect([...host.querySelectorAll('.fleet-mission-you')].map(item => item.textContent).sort()).toEqual(['', '◆2 件等你继续', '继续', '继续']);
+  });
+
+  it('lets a mission go on from its row, without opening it', async () => {
+    const line = { ...summarize(example().mission), simulated: false, tickets: 0 };
+    answers['GET /api/fleet'] = { missions: [{ ...line, id: 'a', title: '停着的', status: 'paused' }] };
+    answers['POST /api/fleet/missions/a/control'] = {};
+    await show(<FleetPage route="/fleet" />);
+    answers['GET /api/fleet'] = { missions: [{ ...line, id: 'a', title: '停着的', status: 'running' }] };
+    await press('继续「停着的」');
+    expect(posted()).toEqual([{ call: 'POST /api/fleet/missions/a/control', body: { action: 'resume' } }]);
+    expect(host.querySelector('.fleet-mission')!.textContent).toContain('进行中');
+    expect(button('继续「停着的」')).toBeUndefined();
+    // A pause with a question open may be the limit: more of it is the way on, and the question has it.
+    answers['GET /api/fleet'] = { missions: [{ ...line, id: 'a', title: '停着的', status: 'paused', tickets: 1 }] };
+    await act(async () => { window.dispatchEvent(new Event(FLEET_UPDATED)); });
+    await settle();
+    expect(button('继续「停着的」')).toBeUndefined();
+  });
+
+  it('looks again although nothing runs, because another window can let a mission go on', async () => {
+    const line = { ...summarize(example().mission), simulated: false, tickets: 0 };
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    try {
+      answers['GET /api/fleet'] = { missions: [{ ...line, id: 'a', status: 'paused' }] };
+      await show(<FleetPage route="/fleet" />);
+      expect(host.querySelector('.fleet-mission')!.textContent).toContain('暂停');
+      answers['GET /api/fleet'] = { missions: [{ ...line, id: 'a', status: 'running' }] };
+      await act(async () => { vi.advanceTimersByTime(10_000); });
+      await settle();
+      expect(host.querySelector('.fleet-mission')!.textContent).toContain('进行中');
+      answers['GET /api/fleet'] = { missions: [{ ...line, id: 'a', status: 'finished' }] };
+      await act(async () => { document.dispatchEvent(new Event('visibilitychange')); });
+      await settle();
+      expect(host.querySelector('.fleet-past')!.textContent).toContain('做完了');
+    } finally { vi.useRealTimers(); }
   });
 
   it('says that stopping everything is for good', async () => {
-    answers['GET /api/fleet'] = { missions: [{ ...summarize(example().mission), id: 'a', status: 'running' }] };
-    answers['POST /api/fleet/halt'] = {};
-    await act(async () => root.render(<HaltButton interrupted={false} onDone={() => {}} />));
+    const line = summarize(example().mission);
+    const missions = [{ ...line, id: 'a', title: '查重复的发票', status: 'running' as const }, { ...line, id: 'b', title: '改网站', status: 'paused' as const }, { ...line, id: 'c', title: '做完的', status: 'finished' as const }];
+    answers['POST /api/fleet/halt'] = { missions: missions.slice(0, 2) };
+    await act(async () => root.render(<><HaltButton missions={missions} onDone={() => {}} /><Toasts /></>));
     await press('全部停止…');
     expect(posted()).toEqual([]);
     const question = () => host.querySelector('.fleet-ask p')!.textContent;
-    expect(question()).toBe('进行中的和暂停的任务马上停止，不能再继续。落地的改动和记录留着，没落地的留在各自的分支上。');
+    expect(question()).toBe('停止 2 个任务：「查重复的发票」、「改网站」。马上停，不能再继续。落地的改动和记录留着，没落地的留在各自的分支上。');
     await press('全部停止');
     expect(posted().map(item => item.call)).toEqual(['POST /api/fleet/halt']);
+    // What the server says, because the list on the page is some seconds old.
+    expect(host.textContent).toContain('停止了 2 个任务：「查重复的发票」、「改网站」');
     // It leaves an interrupted mission as it is, and says so only where there is one.
-    await act(async () => root.render(<HaltButton interrupted onDone={() => {}} />));
+    await act(async () => root.render(<HaltButton missions={[...missions, { ...line, id: 'd', status: 'interrupted' }]} onDone={() => {}} />));
     await press('全部停止…');
-    expect(question()).toContain('不能再继续。中断了的以后还能继续。落地的');
+    expect(question()).toContain('「改网站」。马上停，不能再继续。中断了的不算，以后还能继续。落地的');
   });
 
   it('shows the reason of the server when the fleet is off', async () => {
@@ -461,7 +505,16 @@ describe('one mission', () => {
     await show(<Wire tab="alerts" mission={{ ...mission, alerts: { w1: { ...alert, by: 'program', quote: null } }, reader: null }} />);
     expect(host.querySelector('.fleet-lines')!.textContent).toContain(`：「${quote}」`);
     expect(host.querySelector('.fleet-opinion')).toBeNull();
-    expect(host.querySelector('.fleet-sees')!.textContent).not.toContain('抽查');
+    // Nobody reads along, so nothing about the wording is shown, and the page says so.
+    expect(host.querySelector('.fleet-sees')!.textContent).toContain('没有开抽查');
+  });
+
+  it('counts a mere suspicion about the wording not as something that the program has caught', async () => {
+    const { mission } = example();
+    const planted = [{ name: 'a', kind: 'wait-circle', caught: true, hint: false }, { name: 'b', kind: 'jargon', caught: false, hint: false }, ...['c', 'd', 'e'].map(name => ({ name, kind: 'invented-rule', caught: name === 'c', hint: true }))];
+    answers['GET /api/fleet/selftest'] = { planted, falseAlarms: 0, checkedEvents: 9 };
+    await show(<Wire tab="alerts" mission={mission} />);
+    expect(host.querySelector('.fleet-sees')!.textContent).toContain('自检里埋了 5 处问题：数得清的 2 处，程序抓到 1 处；藏在话里的 3 处，它只起疑 1 处，抽查的模型也认为有问题才告诉你。');
   });
 
   it('offers a change that was taken back, too, once something is in the branch of the person', async () => {
@@ -480,7 +533,7 @@ describe('one mission', () => {
     expect(await branch({ promoted }, 0)).toEqual(['撤回的改动还留在 main 里', true]);
     expect(host.querySelector('.fleet-branch p')!.textContent).toMatch(/^任务的分支 flt\/x\/trunk/);
     // The band says the same: landed is not yet in the branch of the person.
-    expect(await band({ promoted: null })).toContain('处改动已落地还没进 main');
+    expect(await band({ promoted: null })).toContain('处改动做好了还没进 main');
     expect(await band({ promoted })).toContain('main 还没跟上');
     expect(await band({ promoted: { ...promoted, commit: 'c2' } })).toContain('已经进 main');
     expect(await band({ promoted: null, workspace: { ...workspace, branch: null } })).toContain('还没进你的分支');
@@ -510,6 +563,18 @@ describe('one mission', () => {
     await settle();
     expect(posted().at(-1)!.call).toBe(`POST /api/fleet/missions/m1/candidates/${landed.id}/take-back`);
     expect(document.body.textContent).toContain('先跑检查，通过了就撤回');
+  });
+
+  it('shows a change on its way back as such, does not order it back twice, and names the tests that were counted', async () => {
+    const { mission } = example();
+    const landed = Object.values(mission.candidates).find(item => item.state === 'landed')!;
+    const tests = [{ command: 'npm test', passed: 58, total: 58 }];
+    await show(<Wire tab="landed" mission={{ ...mission, candidates: { c1: { ...landed, receiptId: 'r1', tests } } }} />);
+    expect(button('撤回…')).toBeDefined();
+    expect(host.querySelector('.fleet-lines a.fleet-act')!.textContent).toBe('测试收据 58/58');
+    await show(<Wire tab="landed" mission={{ ...mission, candidates: { c1: { ...landed, why: 'owner' } } }} />);
+    expect(host.querySelector('.fleet-lines')!.textContent).toContain('正在撤回');
+    expect(button('撤回…')).toBeUndefined();
   });
 
   it('has one question for many changes that wait, and leads there from each of them', async () => {
@@ -577,7 +642,7 @@ describe('one mission', () => {
       return host.querySelectorAll('.fleet-cell')[3]!.textContent;
     };
     const limits = { ...mission.limits, tokens: 1e9, usd: 50, minutes: 600 };
-    expect(await cell({ limits, totals: { ...mission.totals, usd: 6 }, activeMs: 6 * 60_000 })).toBe('$6.00演示的花费$50 上限的 12%做了 6 分钟');
+    expect(await cell({ limits, totals: { ...mission.totals, usd: 6 }, activeMs: 6 * 60_000 })).toBe('$6.00真跑的话约花这么多$50 上限的 12%做了 6 分钟');
     expect(await cell({ limits, activeMs: 540 * 60_000, simulated: false })).toMatch(/花费时间上限的 90%做了 9 小时$/);
   });
 
@@ -615,6 +680,44 @@ describe('one mission', () => {
   });
 });
 
+describe('the limits', () => {
+  it('sends only what the person changed, whatever another window has changed meanwhile', async () => {
+    const { mission } = example();
+    answers['POST /api/fleet/missions/m1/limits'] = {};
+    const first = { ...mission, limits: { ...mission.limits, tokens: 600_000, usd: null, minutes: 60 } };
+    await show(<LimitsDialog mission={first} onClose={() => {}} />);
+    // Another window adds half and sets a price while this one is open.
+    await show(<LimitsDialog mission={{ ...first, limits: { ...first.limits, tokens: 900_000, usd: 2 } }} onClose={() => {}} />);
+    expect(button('保存')!.disabled).toBe(true);
+    const minutes = [...document.querySelectorAll('.fleet-limits label')].find(label => label.textContent!.includes('最多做几分钟'))!.querySelector('input')!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(minutes, '90');
+      minutes.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await press('保存');
+    expect(posted().map(item => item.body)).toEqual([{ limits: { minutes: 90 } }]);
+  });
+});
+
+describe('an order without an answer', () => {
+  it('says after a while that none has come, and stops saying it when one comes', async () => {
+    const { mission } = example();
+    let answer: (value: Response) => void = () => {};
+    vi.stubGlobal('fetch', async (path: string, init?: RequestInit) => init?.method === 'POST' ? new Promise<Response>(resolve => { answer = resolve; }) : new Response(JSON.stringify({ token: 't', path })));
+    await show(<MissionControls mission={{ ...mission, status: 'running' }} />);
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      await act(async () => { button('暂停')!.click(); await vi.advanceTimersByTimeAsync(7_900); });
+      expect(host.textContent).not.toContain('还没有应答');
+      await act(async () => { await vi.advanceTimersByTimeAsync(200); });
+      expect(host.textContent).toContain('程序还没有应答');
+      expect(host.textContent).toContain('关掉几个任务页面');
+      await act(async () => { answer(new Response('{}')); await vi.advanceTimersByTimeAsync(500); });
+      expect(host.textContent).not.toContain('还没有应答');
+    } finally { vi.useRealTimers(); }
+  });
+});
+
 describe('one agent', () => {
   const inspect = async (mission: MissionState, events: FleetEvent[], id: string) => {
     answers[`GET /api/fleet/missions/m1/agents/${id}`] = agentDetail(mission, events, id);
@@ -626,7 +729,7 @@ describe('one agent', () => {
     const { mission, events } = example(1);
     const row = reporting(mission);
     const facts = { ...row.report!.facts, files: ['src/a.ts', 'src/b.ts'], verdict: 'failed' as const, receiptId: 'c1-1' };
-    const report = { ...row.report!, facts, plain: '全部做好了。', gate: [{ kind: 'receipt-failed' as const, said: '测试都通过', fact: '收据：3 项没有通过' }], failures: ['手机上没有试'] };
+    const report = { ...row.report!, facts, plain: '全部做好了。', gate: [{ kind: 'receipt-failed' as const, said: '测试都通过', fact: '收据：3 项没有通过' }], failures: ['手机上没有试'], earlier: ['旧的命令现在会被拒绝'] };
     await inspect({ ...mission, agents: { ...mission.agents, [row.id]: { ...row, report, added: ['顺便换了图标'] } } }, events, row.id);
     const slip = host.querySelector('[aria-label="事实"]')!;
     const own = host.querySelector('[aria-label="自述"]')!;
@@ -636,9 +739,22 @@ describe('one agent', () => {
     expect(slip.querySelector('a')!.getAttribute('href')).toBe('/api/fleet/missions/m1/receipts/c1-1');
     expect(own.textContent).toContain('全部做好了。');
     expect(own.textContent).toContain('手机上没有试');
+    // Its change came back, and its last report no longer says this.
+    expect(own.textContent).toContain('先前交活时写过、这份没再提的（可能已经解决）旧的命令现在会被拒绝');
     expect([...host.querySelectorAll('.fleet-gate td')].map(cell => cell.textContent)).toEqual(['测试都通过', '收据：3 项没有通过']);
     expect(host.querySelector('.fleet-added')!.textContent).toContain('顺便换了图标');
     expect(host.textContent).toContain(mission.request.text);
+  });
+
+  it('does not call the newest messages all of them', async () => {
+    const { mission, events } = example(1);
+    const row = reporting(mission);
+    const messages = Array.from({ length: 7 }, (_, index) => ({ id: `m${index}`, at: AT, from: row.id, to: row.parentId!, kind: 'inform' as const, plain: `第 ${index} 封`, body: null, bodyRef: null, replyTo: null, ifNoAnswer: null, hop: 0, read: true }));
+    answers[`GET /api/fleet/missions/m1/agents/${row.id}`] = { ...agentDetail(mission, events, row.id), messages, older: 1_234 };
+    await show(<FleetInspector mission={mission} asking={new Set()} id={row.id} now={NOW} onPick={() => {}} />);
+    expect(button('全部 7 条')).toBeUndefined();
+    await press('最近 7 条');
+    expect(host.textContent).toContain('更早的 1,234 条在任务的记录里，这里没有显示');
   });
 
   it('says of what an agent has used that it is an estimate', async () => {
@@ -768,6 +884,36 @@ describe('a new mission', () => {
     expect(posted()).toHaveLength(1);
     expect(posted()[0]!.body).toMatchObject({ request: '给预约工具加上手机页面', workspaceId: null, review: 'none', reader: true, confirmCost: true, limits });
     expect(window.location.hash).toBe('#/fleet?mission=m1');
+  });
+
+  it('gives an order that was changed another id, and the same order the same one', async () => {
+    answers['GET /api/fleet/setup'] = setup();
+    answers['POST /api/fleet/missions'] = [409, '刚按了全部停止，这一步没有做'];
+    const orders = () => posted().map(item => item.body as { request: string; clientRequestId: string });
+    await open();
+    await write(document.querySelector<HTMLTextAreaElement>('.fleet-new-words textarea')!, '所有价格减半');
+    await press('下一步：核对');
+    await press('开始，这会花钱');
+    await press('开始，这会花钱');
+    expect(orders()).toHaveLength(2);
+    expect(orders()[1]).toEqual(orders()[0]);
+    await press('回去改');
+    await write(document.querySelector<HTMLTextAreaElement>('.fleet-new-words textarea')!, '只有茶打折');
+    await press('下一步：核对');
+    await press('开始，这会花钱');
+    expect(orders()[2]!.request).toBe('只有茶打折');
+    expect(orders()[2]!.clientRequestId).not.toBe(orders()[0]!.clientRequestId);
+  });
+
+  it('says that the mission may have started when no answer came', async () => {
+    answers['GET /api/fleet/setup'] = setup();
+    await open();
+    await write(document.querySelector<HTMLTextAreaElement>('.fleet-new-words textarea')!, '一件大事');
+    await press('下一步：核对');
+    const reach = globalThis.fetch;
+    vi.stubGlobal('fetch', async (path: string, init?: RequestInit) => { if (init?.method === 'POST') throw new TypeError('Failed to fetch'); return reach(path, init); });
+    await press('开始，这会花钱');
+    expect(document.querySelector('.fleet-new [role=alert]')!.textContent).toContain('任务可能已经开始了。原样再按一次，不会多开一个');
   });
 
   it('keeps the words and shows the reason when the server refuses', async () => {
@@ -925,6 +1071,8 @@ describe('a new mission', () => {
     });
     await press('加上');
     expect(field().placeholder).toBe('再加一条测试命令…');
+    // A build and a look at its result do not work as two commands.
+    expect(document.querySelector('.fleet-checks')!.textContent).toContain('写在同一行，用 && 连起来');
   });
 
   it('shows the tokens of a size when nobody can say its price, and starts with the quota then', async () => {

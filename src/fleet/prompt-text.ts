@@ -11,6 +11,11 @@ import { plain } from '../../receipt/src/claim.mjs';
 const LINE_END = /\r\n|[\n\r\v\f\u0085\u2028\u2029]/;
 const EVERY_LINE_END = new RegExp(LINE_END, 'g');
 const DOUBLE_QUOTES = /["“”„‟«»＂]/g;
+/** Nobody sees these, or takes them for an ordinary space. The wide space of Chinese and Japanese is wide enough to be seen. */
+const UNSEEN = /[^\n\t\P{C}]|\p{Default_Ignorable_Code_Point}|[\u2028\u2029]|[^ \u3000\P{Zs}]/gu;
+/** Joiners belong to the spelling of some scripts, and they hold an emoji of several parts together. Anywhere else they only hide something. */
+const LETTER = '[\\p{Script=Arabic}\\p{Script=Syriac}\\p{Script=Mongolian}\\p{Script=Nko}\\p{Script=Devanagari}\\p{Script=Bengali}\\p{Script=Gurmukhi}\\p{Script=Gujarati}\\p{Script=Oriya}\\p{Script=Tamil}\\p{Script=Telugu}\\p{Script=Kannada}\\p{Script=Malayalam}\\p{Script=Sinhala}\\p{Script=Khmer}\\p{Script=Myanmar}\\p{Script=Tibetan}]';
+const JOINER = new RegExp(`(?<=${LETTER}\\p{M}*)([\\u200c\\u200d])(?=${LETTER})|(?<=\\p{Extended_Pictographic}[\\ufe0f\\u{1f3fb}-\\u{1f3ff}]?)(\\u200d)(?=\\p{Extended_Pictographic})`, 'u');
 
 export const bytes = (text: string): number => Buffer.byteLength(text, 'utf8');
 
@@ -26,7 +31,17 @@ export function clip(text: string, limit: number): string {
 }
 
 /** Without escape codes, control, direction and zero-width characters: words are what they look like. */
-export const clean = (text: string): string => plain(text.replace(EVERY_LINE_END, '\n'));
+export function clean(text: string): string {
+  const lines = text.replace(EVERY_LINE_END, '\n');
+  // What split() cuts at comes back between the parts: the joiners that belong where they stand.
+  return /[\u200c\u200d]/.test(lines) ? lines.split(JOINER).map(part => part === '\u200c' || part === '\u200d' ? part : plain(part ?? '')).join('') : plain(lines);
+}
+
+/**
+ * For code that somebody has to judge. Nothing is taken out: what nobody would see is written as <U+200B>. A change that
+ * was cleaned first would be another one than the one that lands.
+ */
+export const laidOpen = (text: string): string => text.replace(/\r\n/g, '\n').replace(UNSEEN, char => `<U+${char.codePointAt(0)!.toString(16).toUpperCase().padStart(4, '0')}>`);
 
 /** Quoted lines, together at most `limit` bytes. `cut` says that something is missing. */
 export function quote(text: string, limit: number): { text: string; cut: boolean } {
@@ -45,9 +60,23 @@ export function quote(text: string, limit: number): { text: string; cut: boolean
   return { text: lines.join('\n'), cut: text.length > limit || bytes(text) > limit };
 }
 
+/** How much room a text takes in a prompt, where every line of it is quoted. */
+export const quotedBytes = (text: string): number => bytes(quote(text, Infinity).text);
+
+/** The beginning of a text that takes at most this room once it is quoted. Whoever is given the same text gets the same beginning. */
+export function beginning(text: string, room: number): { text: string; cut: boolean } {
+  if (quotedBytes(text) <= room) return { text, cut: false };
+  return { text: quote(text, room).text.split('\n').map(line => line.slice(2)).join('\n'), cut: true };
+}
+
 /** One short piece of somebody else's text inside a line of the program. */
-export function inline(text: string, limit = 300): string {
-  const line = clean(text).replace(/\s+/g, ' ').trim().replace(DOUBLE_QUOTES, "'");
+export const inline = (text: string, limit = 300): string => piece(onOneLine(text).replace(DOUBLE_QUOTES, "'"), limit);
+
+/** Words of the person inside a line. They stay as they were said; only the two marks that would end the piece are changed. */
+export const inlineOwner = (text: string, limit: number): string => piece(onOneLine(text).replaceAll('“', '‘').replaceAll('”', '’'), limit);
+
+const onOneLine = (text: string): string => clean(text).replace(/\s+/g, ' ').trim();
+function piece(line: string, limit: number): string {
   const head = clip(line, limit);
   return `“${head}${head.length < line.length ? '…' : ''}”`;
 }
@@ -93,6 +122,19 @@ export function passage({ head, text }: Passage, limit: number, note: string): s
   if (quoted.cut) quoted = quote(text, room - bytes(note) - 1);
   if (!quoted.text) return '';
   return [head, quoted.text, ...(quoted.cut ? [note] : [])].join('\n');
+}
+
+/** As many texts as fit whole, from the first one. Only when that one alone is too long it is cut, and `note` says so. */
+export function whole(passages: readonly Passage[], limit: number, note: string): string[] {
+  const texts: string[] = [];
+  let room = limit;
+  for (const item of passages) {
+    const text = passage(item, texts.length ? Infinity : room, note);
+    if (!text || bytes(text) > room) break;
+    texts.push(text);
+    room -= bytes(text) + 1;
+  }
+  return texts;
 }
 
 /** Several texts that share the room: short ones whole, long ones cut. From the end, those are left out that would get less than `least`. */

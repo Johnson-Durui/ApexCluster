@@ -12,16 +12,17 @@ const files = { zh: 'README.md', en: 'README.en.md' } as const;
 const text = { zh: read(files.zh), en: read(files.en) };
 const scripts = (file: string) => (JSON.parse(read(file)) as { scripts: Record<string, string> }).scripts;
 const links = (source: string) => [...source.matchAll(/\]\(([^)\s]+)\)|(?:href|src|srcset)="([^"]+)"/g)].map(match => match[1] ?? match[2]!);
+/** As GitHub does it: lower case, no punctuation, a hyphen for each space. */
+const headings = (source: string) => new Set([...source.matchAll(/^#+ (.+)$/gm)].map(match => match[1]!.toLowerCase().replace(/[^\p{L}\p{N}\s_-]/gu, '').replace(/\s/g, '-')));
 const blocks = (source: string, language: string) => [...source.matchAll(new RegExp(`\`\`\`${language}\\n([\\s\\S]*?)\`\`\``, 'g'))].map(match => match[1]!);
 
 for (const [language, source] of Object.entries(text)) {
   test(`${language}: every file it links to exists, and every heading`, () => {
-    // As GitHub does it: lower case, no punctuation, a hyphen for each space.
-    const headings = new Set([...source.matchAll(/^#+ (.+)$/gm)].map(match => match[1]!.toLowerCase().replace(/[^\p{L}\p{N}\s_-]/gu, '').replace(/\s/g, '-')));
     for (const link of links(source)) {
       if (/^https?:/.test(link)) continue;
-      if (link.startsWith('#')) assert.ok(headings.has(link.slice(1)), `no heading for ${link}`);
-      else assert.ok(existsSync(path.join(root, link)), `missing: ${link}`);
+      const [file, heading] = link.split('#') as [string, string?];
+      assert.ok(existsSync(path.join(root, file)), `missing: ${link}`);
+      if (heading !== undefined) assert.ok(headings(file ? read(file) : source).has(heading), `no heading for ${link}`);
     }
   });
 

@@ -4,7 +4,7 @@ import { MarkdownRich } from '../../components/markdown/MarkdownRich';
 import { Modal } from '../../components/ui';
 import { fleetApi, type AgentRow, type HostFacts, type MissionState } from '../../lib/fleet-api';
 import { useI18n } from '../../lib/i18n';
-import { spent, tokensOf, type Pair } from './fleetWords';
+import { countedTests, spent, tokensOf, type Pair } from './fleetWords';
 
 const VERDICTS: Record<NonNullable<HostFacts['verdict']>, { words: Pair; tone: string }> = {
   passed: { words: ['检查通过', 'Checks passed'], tone: 'ok' },
@@ -14,10 +14,10 @@ const VERDICTS: Record<NonNullable<HostFacts['verdict']>, { words: Pair; tone: s
 };
 
 /** Before there is a report, the record of the agent and its last change say the same things. */
-function present(mission: MissionState, row: AgentRow): Pick<HostFacts, 'steps' | 'tokens' | 'files' | 'receiptId' | 'verdict' | 'refusals'> & Partial<HostFacts> {
+function present(mission: MissionState, row: AgentRow): Pick<HostFacts, 'steps' | 'tokens' | 'files' | 'receiptId' | 'verdict' | 'tests' | 'refusals'> & Partial<HostFacts> {
   if (row.report) return row.report.facts;
   const last = Object.values(mission.candidates).filter(candidate => candidate.agentId === row.id).at(-1);
-  return { steps: row.steps, tokens: row.spent.tokens, files: last?.files ?? [], receiptId: last?.receiptId ?? null, verdict: last?.verdict ?? null, refusals: row.refusals };
+  return { steps: row.steps, tokens: row.spent.tokens, files: last?.files ?? [], receiptId: last?.receiptId ?? null, verdict: last?.verdict ?? null, tests: last?.tests, refusals: row.refusals };
 }
 
 function Line({ label, children }: { label: string; children: ReactNode }) {
@@ -29,6 +29,7 @@ export function Facts({ mission, row }: { mission: MissionState; row: AgentRow }
   const { t, locale } = useI18n();
   const facts = present(mission, row);
   const verdict = facts.verdict ? VERDICTS[facts.verdict] : null;
+  const counted = countedTests(facts.tests);
   const { children } = facts;
   const writes = row.role === 'worker' && row.grant.write;
   const ended = children ? children.done + children.failed + children.stopped : 0;
@@ -40,7 +41,7 @@ export function Facts({ mission, row }: { mission: MissionState; row: AgentRow }
       {writes || facts.files.length ? <Line label={t('改了几个文件', 'Files changed')}>{facts.files.length}</Line> : null}
       {facts.filesRead ? <Line label={t('读了几个文件', 'Files read')}>{facts.filesRead}</Line> : null}
       {writes || facts.receiptId ? <Line label={t('测试收据', 'Test receipt')}>{verdict
-        ? <span data-tone={verdict.tone}>{facts.receiptId ? <a href={fleetApi.receiptUrl(mission.id, facts.receiptId)} target="_blank" rel="noreferrer">{t(...verdict.words)}</a> : t(...verdict.words)}</span>
+        ? <span data-tone={verdict.tone}>{facts.receiptId ? <a href={fleetApi.receiptUrl(mission.id, facts.receiptId)} target="_blank" rel="noreferrer">{t(...verdict.words)}</a> : t(...verdict.words)}{counted ? ` ${counted}` : ''}</span>
         : t('没有', 'None')}</Line> : null}
       {ended && children ? <Line label={t('下级', 'Its own agents')}>{[t(`${children.done} 个做完`, `${children.done} done`), children.failed ? t(`${children.failed} 个没做成`, `${children.failed} failed`) : '', children.stopped ? t(`${children.stopped} 个停了`, `${children.stopped} stopped`) : ''].filter(Boolean).join(' · ')}</Line> : null}
       {facts.toolFailures ? <Line label={t('工具出错', 'Tool errors')}>{facts.toolFailures}</Line> : null}
@@ -69,9 +70,10 @@ export function OwnWords({ row, result }: { row: AgentRow; result: string | null
     <p>{words}</p>
     {report ? <>
       <Points title={t('它说做到了', 'What it claims')} items={report.claims.map(claim => claim.of === null ? claim.text : `${claim.text} (${claim.done ?? '?'}/${claim.of})`)} />
-      <Points title={t('没做到的', 'What did not work')} items={report.failures} />
+      <Points title={t('还没做到或没能证明的', 'Not done or not proven')} items={report.failures} />
       <Points title={t('自己拿的主意', 'What it decided')} items={report.decisions} />
       <Points title={t('还没定的', 'Still open')} items={report.open} />
+      <Points title={t('先前交活时写过、这份没再提的（可能已经解决）', 'Written at an earlier hand-in and not repeated here (may be settled)')} items={report.earlier ?? []} />
     </> : null}
     {result ? <button type="button" className="btn sm" onClick={() => setOpen(true)}>{t('看全文', 'Read all of it')}</button> : null}
     {open && result ? <Modal title={row.title} size="lg" onClose={() => setOpen(false)}><MarkdownRich text={result} /></Modal> : null}

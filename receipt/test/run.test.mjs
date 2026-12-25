@@ -303,6 +303,19 @@ test('--link borrows node_modules without risk to it, and never lets the live so
   assert.deepEqual(repo.receipt().code.broughtIn, [{ path: 'node_modules', how: 'linked' }]);
 });
 
+test('what a tool remembers is not lent, and where a generator writes between the packages the checks get copies', t => {
+  const repo = lab(t, {
+    '.gitignore': 'node_modules\nnotes\n',
+    'use.cjs': "const fs = require('node:fs');\nconsole.log(fs.readdirSync('node_modules').sort().join(' '), fs.readFileSync('notes/é/文.txt', 'utf8'));\nif (fs.existsSync('node_modules/.client')) fs.writeFileSync('node_modules/.client/rates.js', 'by a check');\nfs.writeFileSync('node_modules/dep/index.js', 'by a check');\n",
+  }, { name: 'zimmer é 文' });
+  repo.write({ 'node_modules/dep/index.js': 'dep', 'node_modules/dep/é/a.js': 'a', 'node_modules/.cache/x': 'x', 'node_modules/.tmp/notes': 'up to date', 'node_modules/.client/rates.js': '19', 'notes/é/文.txt': 'mine' });
+  const result = repo.run(['--link', 'node_modules', '--with', 'notes', '--check', 'node use.cjs']);
+  assert.equal(result.status, 0, result.all);
+  assert.equal(readFileSync(repo.file('1.log'), 'utf8').trim(), '.client dep mine');
+  const own = name => readFileSync(path.join(repo.dir, 'node_modules', name), 'utf8');
+  assert.deepEqual([own('.client/rates.js'), own('dep/index.js'), own('.tmp/notes')], ['19', 'dep', 'up to date'], 'the packages of the person are as they were');
+});
+
 test('git works in the copy like in a fresh clone, and cannot reach the original', t => {
   const repo = lab(t, { 'a.txt': 'one\n', '.gitignore': 'junk\n' });
   repo.git('tag', 'v1.2.3');

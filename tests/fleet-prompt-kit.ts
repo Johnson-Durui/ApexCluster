@@ -97,9 +97,9 @@ export class TestMission {
     return id;
   }
 
-  step(agentId: string, read: string[] = [], notesRef: string | null = null): void {
+  step(agentId: string, read: string[] = [], notesRef: string | null = null, notices?: number): void {
     const id = `s${this.state.next.step}`;
-    this.apply({ type: 'step.started', by: 'program', data: { id, agentId, n: this.state.agents[agentId]!.steps + 1, promptRef: 'p', read } });
+    this.apply({ type: 'step.started', by: 'program', data: { id, agentId, n: this.state.agents[agentId]!.steps + 1, promptRef: 'p', read, notices } });
     this.apply({
       type: 'step.ended', by: agentId, data: {
         id, agentId, status: 'ok', usage: { input: 1000, cachedInput: 0, cacheWrite: 0, output: 200, reasoning: 0 }, usd: 0.01, basis: 'simulated', ms: 5, exitConfirmed: true,

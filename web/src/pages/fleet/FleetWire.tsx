@@ -98,14 +98,17 @@ function HowMuchItSees() {
     return () => controller.abort();
   }, []);
   if (!test) return null;
-  const [all, caught] = [test.planted.length, test.planted.filter(item => item.caught).length];
-  return <p className="fleet-more">{t(`没有告警不等于没有问题：自检里埋了 ${all} 处问题，程序抓到 ${caught} 处，误报 ${test.falseAlarms} 处。`, `No alert is no proof. In the self-test the program caught ${caught} of ${all} planted problems, with ${many(test.falseAlarms, 'false alarm')}.`)}</p>;
+  // What is only a hint reaches the person when the model that reads along agrees, so it is no find of the program.
+  const [facts, hints] = [test.planted.filter(item => !item.hint), test.planted.filter(item => item.hint)];
+  const found = (items: SelfTest['planted']) => items.filter(item => item.caught).length;
+  return <p className="fleet-more">{t(`没有告警不等于没有问题。自检里埋了 ${test.planted.length} 处问题：数得清的 ${facts.length} 处，程序抓到 ${found(facts)} 处；藏在话里的 ${hints.length} 处，它只起疑 ${found(hints)} 处，抽查的模型也认为有问题才告诉你。`,
+    `No alert is no proof. Of the problems planted in the self-test, the program catches ${found(facts)} of ${facts.length} that can be counted. Of ${hints.length} that sit in the words it suspects only ${found(hints)}, and you hear of those only when the model that reads along agrees.`)}</p>;
 }
 
 /** What the model that reads along has seen, and what it has not. */
 function HowMuchWasRead({ mission: { reader, reading } }: { mission: MissionState }) {
   const { t } = useI18n();
-  if (!reader) return null;
+  if (!reader) return <p className="fleet-more">{t('没有开抽查：成员话里可疑的地方只记在记录里，这里不会提示。', 'No model reads along: odd wording of the agents is only noted in the record and not shown here.')}</p>;
   const failed = reading.failed ? t(`，${reading.failed} 次没读成`, `, ${many(reading.failed, 'try', 'tries')} failed`) : '';
   // A reading counts when it has ended.
   return <p className="fleet-more">{reading.lines || reading.left || reading.failed

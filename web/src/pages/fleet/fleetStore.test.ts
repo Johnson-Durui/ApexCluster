@@ -187,8 +187,59 @@ describe('the connection', () => {
     await settle(2_500);
     streams[0]!.onopen!(new Event('open'));
     expect(store.get()).toMatchObject({ connection: 'live', problem: null });
+    close();
+  });
+
+  it('keeps what came before the record failed, says why, and comes back by itself', async () => {
+    const { store, close } = connect();
+    await settle();
+    streams[0]!.onopen!(new Event('open'));
+    streams[0]!.send('fleet_events', { events: events.slice(100, 105) });
     streams[0]!.send('fleet_failed', { reason: '日志写不进去' });
+    expect(store.get()).toMatchObject({ seq: 105, connection: 'offline', problem: '日志写不进去' });
+    expect(streams[0]!.closed).toBe(true);
+    // Still broken: the words stay, and nothing flickers.
+    await settle(2_500);
+    streams[1]!.onopen!(new Event('open'));
     expect(store.get()).toMatchObject({ connection: 'offline', problem: '日志写不进去' });
+    streams[1]!.send('fleet_failed', { reason: '日志写不进去' });
+    await settle(2_500);
+    streams[2]!.onopen!(new Event('open'));
+    await settle(300);
+    expect(store.get()).toMatchObject({ connection: 'live', problem: null });
+    close();
+  });
+
+  it('gives its connection back while nobody sees the page, and is up to date as soon as somebody does', async () => {
+    const page = Object.assign(new EventTarget(), { visibilityState: 'visible' as DocumentVisibilityState });
+    const turnTo = async (state: DocumentVisibilityState) => { page.visibilityState = state; page.dispatchEvent(new Event('visibilitychange')); await settle(); };
+    const store = createFleetStore();
+    let have = 100;
+    const close = connectMission(store, 'example', { load: async () => snapshot(have), open: url => new Stream(url), page });
+    await settle();
+    await turnTo('hidden');
+    expect(streams.map(stream => stream.closed)).toEqual([true]);
+    have = 120;
+    await turnTo('visible');
+    expect([store.get().seq, streams.map(stream => stream.closed)]).toEqual([120, [true, false]]);
+    // Looked at twice before the first answer is there: still one connection.
+    page.visibilityState = 'hidden';
+    page.dispatchEvent(new Event('visibilitychange'));
+    await turnTo('visible');
+    page.dispatchEvent(new Event('visibilitychange'));
+    await settle();
+    expect(streams.filter(stream => !stream.closed)).toHaveLength(1);
+    close();
+    await turnTo('visible');
+    expect(streams.filter(stream => !stream.closed)).toEqual([]);
+  });
+
+  it('shows a mission that was opened behind another page, but does not listen there', async () => {
+    const page = Object.assign(new EventTarget(), { visibilityState: 'hidden' as DocumentVisibilityState });
+    const store = createFleetStore();
+    const close = connectMission(store, 'example', { load: async () => snapshot(100), open: url => new Stream(url), page });
+    await settle();
+    expect([store.get().seq, streams.length]).toEqual([100, 0]);
     close();
   });
 

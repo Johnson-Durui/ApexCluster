@@ -16,6 +16,17 @@ function takeFolder(): string {
   return id;
 }
 
+const LAST = 'workbench:last-project';
+function rememberProject(id: string): void {
+  try { localStorage.setItem(LAST, id); } catch { /* without a store the newest one stands first */ }
+}
+/** The projects that can be used, the one that was used last first, then the newest. */
+export function projectsByUse(workspaces: readonly WorkspaceGrant[]): WorkspaceGrant[] {
+  let last: string | null = null;
+  try { last = localStorage.getItem(LAST); } catch { /* as above */ }
+  return workspaces.filter(item => item.active).sort((a, b) => Number(b.id === last) - Number(a.id === last) || b.grantedAt.localeCompare(a.grantedAt));
+}
+
 export function useWorkspaceGrants(onError: (message: string) => void) {
   const [workspaces, setWorkspaces] = useState<WorkspaceGrant[]>([]);
   const [globalCapabilities, setGlobalCapabilities] = useState<ChatCapabilities | null>(null);
@@ -40,6 +51,7 @@ export function useWorkspaceGrants(onError: (message: string) => void) {
     });
     return () => controller.abort();
   }, [revision]);
+  useEffect(() => { if (selected) rememberProject(selected); }, [selected]);
   useEffect(() => () => pickerAbort.current?.abort(), []);
   useEffect(() => {
     const read = () => { const id = takeFolder(); if (id) setSelected(id); };

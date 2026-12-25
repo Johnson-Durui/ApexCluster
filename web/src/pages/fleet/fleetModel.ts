@@ -50,7 +50,7 @@ const WAIT_WORDS: Partial<Record<WaitFor, Pair>> = {
   siblings: ['等前面的人做完', 'Waits for work before it'],
   children: ['等下级做完', 'Waits for its own agents'],
   mail: ['等同事回话', 'Waits for an answer'],
-  check: ['等别人检查', 'Waits for a check'],
+  check: ['等检查', 'Waits for a check'],
   landing: ['等着落地', 'Waits to land'],
 };
 /** Its mark says that it has handed in. In words there is room for how much of the work that was. */

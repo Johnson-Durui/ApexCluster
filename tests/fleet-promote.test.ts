@@ -15,7 +15,7 @@ type Content = Record<string, string | null>;
 function ready(files: Record<string, string>, change: Content) {
   const { folder, base } = repository(files);
   const tip = commitOn(folder, base, change);
-  const press = async (repo?: FleetGit) => moveForward(repo ?? await FleetGit.open(folder), { branch: 'fleet', trunk: 'flt/m/trunk', tip, language: 'en' });
+  const press = async (repo?: FleetGit) => moveForward(repo ?? await FleetGit.open(folder), { branch: 'fleet', base, trunk: 'flt/m/trunk', tip, language: 'en' });
   return { folder, base, tip, press, at: (name: string) => git(folder, 'rev-parse', name), status: () => git(folder, 'status', '--porcelain') };
 }
 
@@ -78,6 +78,36 @@ describe('the branch of the person moves forward', { concurrency: 5 }, () => {
     assert.deepEqual(await press(), { commit: tip });
   });
 
+  test('a file that has to go and is held by another program goes when that one lets go, or is named', { skip: process.platform !== 'win32' }, async t => {
+    const hold = async (file: string) => {
+      const holder = spawn('powershell.exe', ['-NoProfile', '-Command', `$f=[IO.File]::Open('${file}','Open','Read','Read'); 'held'; [Console]::In.ReadLine()`], { windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] });
+      t.after(() => { holder.kill(); });
+      await once(holder.stdout, 'data');
+      return async () => { holder.stdin.end('\n'); await once(holder, 'close'); };
+    };
+    for (const isSoon of [true, false]) {
+      const { folder, tip, press, status } = ready({ 'a.txt': 'a\n', 'old/one.txt': '1\n', 'old/two.txt': '2\n' }, { 'a.txt': 'a2\n', 'old/one.txt': null, 'old/two.txt': null });
+      const letGo = await hold(path.join(folder, 'old/one.txt'));
+      const done = press();
+      if (isSoon) await letGo();
+      assert.deepEqual(await done, isSoon ? { commit: tip } : { commit: tip, left: ['old/one.txt'] });
+      assert.deepEqual([read(folder, 'a.txt'), status()], ['a2\n', isSoon ? '' : '?? old/'], 'everything else is there');
+      if (isSoon) assert.ok(!existsSync(path.join(folder, 'old')));
+    }
+  });
+
+  test('a tag with the name of the branch does not make it another branch', async () => {
+    const { folder, tip, press, at } = ready({ 'a.txt': 'a\n' }, { 'a.txt': 'fleet\n' });
+    git(folder, 'tag', 'fleet');
+    assert.deepEqual([await press(), at('HEAD')], [{ commit: tip }, tip]);
+  });
+
+  test('a file that got another case in its name is there under the new one', async () => {
+    const { folder, tip, press, status } = ready({ 'logo.svg': 'logo\n', 'Docs/one.md': '1\n' }, { 'logo.svg': null, 'Logo.svg': 'logo\n', 'Docs/one.md': null, 'docs/one.md': '1\n' });
+    assert.deepEqual(await press(), { commit: tip });
+    assert.deepEqual([read(folder, 'Logo.svg'), read(folder, 'docs/one.md'), status()], ['logo\n', '1\n', '']);
+  });
+
   test('what somebody else wrote in that very moment stays and is named', async () => {
     const { folder, press, status } = ready({ 'a.txt': 'a\n', 'b.txt': 'b\n' }, { 'a.txt': 'new\n', 'b.txt': 'new\n', 'c.txt': 'new\n' });
     writeFileSync(path.join(folder, '.git/refs/heads/fleet.lock'), '');
@@ -111,5 +141,20 @@ describe('the branch of the person moves forward', { concurrency: 5 }, () => {
     const own = commitAll(folder, 'mine');
     assert.deepEqual(await press(), { ahead: own });
     assert.deepEqual([git(folder, 'rev-parse', 'HEAD'), status(), read(folder, 'a.txt')], [own, '', 'a\n']);
+  });
+
+  test('commits that the person has thrown out since the mission began do not come back with its work', async () => {
+    const { folder, base: first } = repository({ 'a.txt': 'a\n', 'prices.txt': '3\n' });
+    write(folder, { 'prices.txt': '9\n' });
+    const base = commitAll(folder, 'New prices');
+    const tip = commitOn(folder, base, { 'a.txt': 'fleet\n' });
+    const press = async () => moveForward(await FleetGit.open(folder), { branch: 'fleet', base, trunk: 'flt/m/trunk', tip, language: 'en' });
+    git(folder, 'reset', '-q', '--hard', first);
+    await assert.rejects(press(), new RegExp(`New prices[\\s\\S]*git cherry-pick ${base.slice(0, 12)}\\.\\.flt/m/trunk`));
+    assert.deepEqual([git(folder, 'rev-parse', 'HEAD'), read(folder, 'prices.txt')], [first, '3\n']);
+    // The same change under another commit is still there, as after a rebase.
+    write(folder, { 'prices.txt': '9\n' });
+    const again = commitAll(folder, 'New prices, in other words');
+    assert.deepEqual(await press(), { ahead: again });
   });
 });

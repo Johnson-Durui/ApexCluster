@@ -5,7 +5,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { rmSync } from 'node:fs';
 import path from 'node:path';
-import { notice } from '../core/files.js';
+import { isHeld, notice } from '../core/files.js';
 import { HttpError } from '../orchestrator/errors.js';
 import { agentView } from './agent-view.js';
 import { openBlobs } from './blobs.js';
@@ -13,8 +13,9 @@ import type { FleetConfig } from './config.js';
 import type { Blobs, FleetWorkspace, Monitors, StepRunner } from './contracts.js';
 import { digestOf } from './digest.js';
 import type { EngineDeps, MissionEngine } from './engine.js';
+import { ordersOpen } from './landing.js';
 import { openMissionLog, type FleetLog } from './log.js';
-import { MissionIndex } from './mission-index.js';
+import { MissionIndex, type MissionEntry } from './mission-index.js';
 import { missionReport } from './mission-report.js';
 import { inTurn, myTurn } from './my-turn.js';
 import { openingEvents, type MissionOrder } from './opening.js';
@@ -56,17 +57,21 @@ export interface FleetParts {
   workspaces(): WorkspaceChoice[];
   /** base null: agents read the folder itself, because there is no commit to make a copy of. */
   describe(folder: string): Promise<{ git: boolean; base: string | null; uncommitted: number; checks: string[] }>;
-  openWorkspace(order: { missionId: string; source: WorkspaceChoice; checks: string[]; language: Language }): FleetWorkspace;
+  /** `tip`: the last commit of the trunk that the log knows. Missing for a new mission. */
+  openWorkspace(order: { missionId: string; source: WorkspaceChoice & { tip?: string | null }; checks: string[]; language: Language }): FleetWorkspace;
   createMonitors(): Monitors;
   createEngine(deps: EngineDeps): Engine;
   /** Ends what the workspaces share. */
   dispose(): Promise<void>;
 }
 
+/** By what the same order is known when it comes again. */
+type Asked = Pick<MissionEntry, 'clientRequestId' | 'order'>;
+
 /** An open mission. */
 interface Mission {
   readonly id: string;
-  readonly clientRequestId: string | null;
+  readonly asked: Asked;
   readonly log: FleetLog;
   readonly blobs: Blobs;
   readonly workspace: FleetWorkspace | null;
@@ -84,7 +89,7 @@ interface Mission {
 export class FleetService {
   private readonly missions = new Map<string, Mission>();
   private readonly closing = new Map<string, Promise<void>>();
-  private readonly requests = new Map<string, Promise<string>>();
+  private readonly requests = new Map<string, { order: string; made: Promise<string> }>();
   private readonly index: MissionIndex;
   private readonly pool: RunnerPool;
   /** How often everything was stopped. An order from before the last time must not start anything afterwards. */
@@ -99,7 +104,7 @@ export class FleetService {
 
   /** Missions with work under way. The desktop asks before it ends the program. */
   get activeCount(): number {
-    return [...this.missions.values()].filter(({ log }) => LIVE.includes(log.state.status)).length;
+    return [...this.missions.values()].filter(({ log }) => !log.failure && LIVE.includes(log.state.status)).length;
   }
 
   list(): MissionSummary[] {
@@ -122,16 +127,21 @@ export class FleetService {
   }
 
   async create(input: MissionInput): Promise<{ state: MissionState; seq: number }> {
-    const { clientRequestId } = input;
-    const earlier = [...this.index.entries].find(([, entry]) => entry.clientRequestId === clientRequestId)?.[0];
-    if (earlier) return this.snapshot(earlier);
-    let made = this.requests.get(clientRequestId);
-    if (!made) {
+    const { clientRequestId, confirmCost: _agreed, ...wanted } = input;
+    const order = createHash('sha256').update(JSON.stringify(wanted)).digest('hex');
+    const same = (earlier: string | undefined) => {
+      if (earlier !== undefined && earlier !== order) throw new HttpError(409, '这一份和刚才交的内容不一样，而那一份已经建成任务了。这一份没有建。请先看一下任务列表，还需要的话重新打开新建窗口再交一次');
+    };
+    const [id, entry] = [...this.index.entries].find(([, item]) => item.clientRequestId === clientRequestId) ?? [];
+    if (id) { same(entry!.order); return this.snapshot(id); }
+    let request = this.requests.get(clientRequestId);
+    if (request) same(request.order);
+    else {
       // Only while it is being made. Afterwards the index knows it, and one that failed may be asked for again.
-      made = this.build(input).finally(() => { this.requests.delete(clientRequestId); });
-      this.requests.set(clientRequestId, made);
+      request = { order, made: this.build(input, { clientRequestId, order }).finally(() => { this.requests.delete(clientRequestId); }) };
+      this.requests.set(clientRequestId, request);
     }
-    return this.snapshot(await made);
+    return this.snapshot(await request.made);
   }
 
   /** The state and the number it belongs to. A stream that begins after `seq` misses nothing. */
@@ -220,7 +230,7 @@ export class FleetService {
     try {
       for (const [id, { summary }] of this.index.entries) {
         if (this.stopping) return;
-        if (!summary.problem && !LIVE.includes(summary.status) && !this.index.halted.has(id)) continue;
+        if (!summary.problem && !wasAtWork(summary) && !this.index.halted.has(id) && !this.index.isBehind(id)) continue;
         try { await this.use(id, ({ log }) => log.flushed()); } catch { /* the reason stands in the list */ }
       }
       this.settleHalted();
@@ -233,7 +243,7 @@ export class FleetService {
   async closeIdle(now = Date.now()): Promise<void> {
     const idle = [...this.missions.values()].filter(({ users, usedAt, engine, log }) => {
       const { status } = log.state;
-      return !users && now - usedAt > IDLE_MS && (OVER.includes(status) || status === 'interrupted' || (status === 'paused' && !engine));
+      return !users && now - usedAt > IDLE_MS && (log.failure !== undefined || OVER.includes(status) || status === 'interrupted' || (status === 'paused' && !engine));
     });
     for (const result of await Promise.allSettled(idle.map(mission => this.close(mission)))) {
       if (result.status === 'rejected') notice(`集群的一个任务没有关好：${messageOf(result.reason)}`);
@@ -246,7 +256,7 @@ export class FleetService {
     clearInterval(this.sweep);
     const until = Date.now() + timeoutMs;
     // Orders that are just being taken see that the program ends, and clear away what they had begun.
-    const orders = Promise.allSettled(this.requests.values());
+    const orders = Promise.allSettled([...this.requests.values()].map(({ made }) => made));
     const results = await Promise.allSettled([...this.missions.values()].map(mission => this.close(mission, timeoutMs)));
     await this.patiently(orders, until, '有一个新任务还没有建好');
     await this.patiently(this.parts.dispose(), until, '收据的程序没有结束');
@@ -274,13 +284,13 @@ export class FleetService {
     return source;
   }
 
-  private async build(input: MissionInput): Promise<string> {
+  private async build(input: MissionInput, asked: Asked): Promise<string> {
     const began = this.halts;
     this.assertGoing();
     const profile = checkedProfile(this.parts.runners, input);
     const limits = clampLimits(input.limits, this.parts.config.limits);
     assertPriced(this.parts.runners, profile, limits);
-    const { title, request, language, checks, review, web, reader, clientRequestId } = input;
+    const { title, request, language, checks, review, web, reader } = input;
     const source = input.workspaceId === null ? null : this.source(input.workspaceId);
     if (source && holds(source.path, this.parts.config.root) && !(await told(this.parts.describe(source.path))).base) {
       throw new HttpError(409, '集群的记录就放在这个文件夹里，而它没有 Git 提交，成员会直接读到这些记录。请换一个文件夹，或者先提交一次');
@@ -294,7 +304,7 @@ export class FleetService {
         limits, simulated: Object.values(profile).some(({ runner }) => runner === 'scripted'),
       };
       this.assertGoing(began);
-      mission = this.enter(id, clientRequestId, openMissionLog(this.index.folder(id), id), workspace);
+      mission = this.enter(id, asked, openMissionLog(this.index.folder(id), id), workspace);
       const { blobs, log } = mission;
       const ref = await blobs.put(request); // the brief of the lead too: it answers for the whole request
       await log.commit(...openingEvents(order, { request: { ref, hash: createHash('sha256').update(request).digest('hex') }, brief: ref }));
@@ -330,20 +340,21 @@ export class FleetService {
       const log = openMissionLog(this.index.folder(id), id);
       if (!log.durableSeq) throw new Error('里面没有任何记录');
       const { workspace, checks, language } = log.state;
-      const mission = this.enter(id, entry.clientRequestId, log, workspace && this.parts.openWorkspace({ missionId: id, source: workspace, checks, language }));
+      const mission = this.enter(id, entry, log, workspace && this.parts.openWorkspace({ missionId: id, source: workspace, checks, language }));
       await this.settle(mission);
       await myTurn();
       this.save(mission);
       return mission;
     } catch (error) {
-      entry.summary.problem = messageOf(error);
+      // A file that is held for a moment is no property of the mission. Whoever opens it next tries again.
+      if (!isHeld(error)) entry.summary.problem = messageOf(error);
       throw new HttpError(409, `这个任务的记录打不开：${messageOf(error)}`);
     }
   }
 
-  private enter(id: string, clientRequestId: string | null, log: FleetLog, workspace: FleetWorkspace | null): Mission {
+  private enter(id: string, { clientRequestId, order }: Asked, log: FleetLog, workspace: FleetWorkspace | null): Mission {
     const mission: Mission = {
-      id, clientRequestId, log, blobs: openBlobs(path.join(this.index.folder(id), 'blobs')), workspace,
+      id, asked: { clientRequestId, order }, log, blobs: openBlobs(path.join(this.index.folder(id), 'blobs')), workspace,
       // One without any event is new, and its workspace was prepared a moment ago.
       engine: null, checkouts: !log.lastSeq || !OVER.includes(log.state.status), users: 0, usedAt: Date.now(), goingOn: 0,
     };
@@ -363,7 +374,14 @@ export class FleetService {
   private async settle(mission: Mission): Promise<void> {
     const { id, log } = mission;
     const { state } = log;
-    if (OVER.includes(state.status)) return;
+    if (OVER.includes(state.status)) {
+      // The person had ordered a change back when the program ended. The engine sees to it as soon as it starts.
+      if (ordersOpen(state).length) {
+        mission.checkouts = true;
+        this.engineOf(mission);
+      }
+      return;
+    }
     if (state.status === 'stopping' || this.index.halted.has(id)) {
       try { await this.engineOf(mission).control('stop'); } catch (error) { notice(`集群的任务 ${id} 没有停好：${messageOf(error)}`); }
     } else if (LIVE.includes(state.status) || (state.status === 'paused' && (state.reading.open || Object.values(state.agents).some(({ status }) => status === 'running')))) {
@@ -420,16 +438,19 @@ export class FleetService {
     }
   }
 
-  private save({ clientRequestId, log }: Mission): void {
+  private save({ asked, log }: Mission): void {
     // One whose first events never reached the disk does not exist.
-    if (log.durableSeq) this.index.save({ clientRequestId, summary: summarize(log.state) });
+    if (!log.durableSeq) return;
+    // An order to take a change back that is still open: without the number the next start reads the record and sees to it.
+    const seq = ordersOpen(log.state).length ? undefined : log.lastSeq;
+    this.index.save({ ...asked, summary: summaryFrom(log), seq }, this.stopping);
   }
 
   private summaryOf(id: string): MissionSummary {
     const log = this.missions.get(id)?.log;
-    if (log) return { ...summarize(log.state), ...(log.failure ? { problem: log.failure.message } : {}) };
+    if (log) return { ...summaryFrom(log), ...(log.failure ? { problem: log.failure.message } : {}) };
     const { summary } = this.index.entries.get(id)!;
-    return LIVE.includes(summary.status) ? { ...summary, status: 'interrupted', running: 0 } : summary;
+    return wasAtWork(summary) ? { ...summary, status: 'interrupted', running: 0 } : summary;
   }
 
   /** What has ended meanwhile does not have to be remembered any longer. */
@@ -437,6 +458,15 @@ export class FleetService {
     const { entries, halted } = this.index;
     this.index.setHalted([...halted].filter(id => entries.has(id) && !OVER.includes(this.summaryOf(id).status)));
   }
+}
+
+/** A mission that is paused may still have steps that come to their end. */
+const wasAtWork = ({ status, running }: MissionSummary): boolean => LIVE.includes(status) || running > 0;
+
+/** A mission whose record can no longer be written has stopped, whatever its last state in memory says. */
+function summaryFrom({ state, failure }: FleetLog): MissionSummary {
+  const summary = summarize(state);
+  return failure && !OVER.includes(summary.status) ? { ...summary, status: 'interrupted', running: 0 } : summary;
 }
 
 /** What the list must know right after a crash: how a mission stands, and whether it needs a person. */

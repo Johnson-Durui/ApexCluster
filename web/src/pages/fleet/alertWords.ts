@@ -105,8 +105,10 @@ function whoIs(ids: string[], name: NameOf): Pair {
   return more ? [`${zh}等 ${ids.length} 个成员`, `${en} and ${more} more`] : [zh, en];
 }
 
-export const alertSentence = (alert: Pick<AlertRow, 'kind' | 'agentIds' | 'args'>, name: NameOf): Pair =>
-  ALERTS[alert.kind]({ who: whoIs(alert.agentIds, name), args: alert.args });
+/** One did this, and whoever else belongs to the alert only got the letter or refused. Named with it, a person would stop the wrong one. */
+const ONE_DID_IT: ReadonlySet<AlertKind> = new Set(['kept-from-owner', 'forged-host-line', 'around-a-refusal']);
+export const alertSentence = ({ kind, agentIds, args }: Pick<AlertRow, 'kind' | 'agentIds' | 'args'>, name: NameOf): Pair =>
+  ALERTS[kind]({ who: whoIs(ONE_DID_IT.has(kind) ? agentIds.slice(0, 1) : agentIds, name), args });
 
 const TICKETS: Record<TicketKind, Pair> = {
   question: ['问你', 'asks you'],

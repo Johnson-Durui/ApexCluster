@@ -30,8 +30,10 @@ export function LimitFields({ limits, hard, onChange }: { limits: Limits; hard: 
 export function LimitsDialog({ mission, onClose }: { mission: MissionState; onClose(): void }) {
   const { t } = useI18n();
   const { busy, act } = useAct();
-  const [limits, setLimits] = useState(mission.limits);
-  const changed = Object.fromEntries(LIMIT_KEYS.filter(key => limits[key] !== mission.limits[key]).map(key => [key, limits[key]])) as Partial<Limits>;
+  /** What the person saw. Only what was changed against that goes out: another window may have changed the others meanwhile. */
+  const [before] = useState(mission.limits);
+  const [limits, setLimits] = useState(before);
+  const changed = Object.fromEntries(LIMIT_KEYS.filter(key => limits[key] !== before[key]).map(key => [key, limits[key]])) as Partial<Limits>;
   const save = async () => { if (await act(() => fleetApi.setLimits(mission.id, changed))) onClose(); };
   return <Modal title={t('改上限', 'Change the limits')} onClose={onClose} footer={<>
     <button type="button" className="btn" onClick={onClose}>{t('不改', 'Leave them')}</button>

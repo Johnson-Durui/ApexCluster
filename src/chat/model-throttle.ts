@@ -49,6 +49,16 @@ export class ModelThrottle {
     };
   }
 
+  /** The person says that the limit is gone, so nobody waits any longer for the time that a provider has named. */
+  tryAgain(): void {
+    for (const state of this.states.values()) {
+      state.cooldownUntil = 0;
+      clearTimeout(state.timer);
+      state.timer = undefined;
+      this.drain(state);
+    }
+  }
+
   private state(modelId: string, capacity: number | null): ModelState {
     if (!modelId.trim()) throw new Error('型号并发闸门缺少型号 ID');
     if (capacity !== null && (!Number.isSafeInteger(capacity) || capacity < 1)) throw new Error('型号并发上限必须为正整数或 null');

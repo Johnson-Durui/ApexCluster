@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
-import childProcess, { spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import childProcess, { spawn, spawnSync } from 'node:child_process';
+import { once } from 'node:events';
+import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 import path from 'node:path';
 import { describe, test } from 'node:test';
@@ -8,6 +9,8 @@ import { FleetGit, impossibleNames } from '../src/fleet/git.js';
 import { Gate } from '../src/fleet/heavy.js';
 import { enter, installedPackages, Rooms } from '../src/fleet/slots.js';
 import { commitAll, commitOn, git, read, repository, write } from './fleet-repository.js';
+
+const packagesOf = async (folder: string) => installedPackages(await FleetGit.open(folder), 'HEAD');
 
 const lines = (...all: string[]) => `${all.join('\n')}\n`;
 const TEN = Array.from({ length: 10 }, (_, i) => `line ${i + 1}`);
@@ -69,6 +72,15 @@ describe('fleet git', { concurrency: true }, () => {
     assert.deepEqual(await at.mergeTree(top, clash), { tree: null, conflicts: ['a.txt'] });
     assert.deepEqual(await at.mergeTree(top, `${top}^`, top), { tree: git(folder, 'rev-parse', `${base}^{tree}`), conflicts: null });
     assert.equal(git(folder, 'status', '--porcelain'), '', 'the checkout was not touched');
+  });
+
+  test('the way back of a change stays in its own files, however much another file looks like one of them', async () => {
+    const { folder, base } = repository({ 'boats/kayak.txt': lines(...TEN) });
+    const landed = commitOn(folder, base, { 'boats/kayak.txt': changed(5, 'deposit 50') });
+    // Somebody took the file over under another name and added a line of their own.
+    const tip = commitOn(folder, landed, { 'boats/kayak.txt': null, 'rent/raft.txt': changed(5, 'deposit 50') + 'by another agent\n' });
+    const back = await (await FleetGit.open(folder)).mergeTree(tip, base, landed);
+    assert.deepEqual(back, { tree: null, conflicts: ['boats/kayak.txt'] });
   });
 
   test('a ref moves only from the commit that we know', async () => {
@@ -212,5 +224,113 @@ describe('fleet rooms', { concurrency: true }, () => {
     write(room, { 'unix.txt': 'one\ntwo\nthree\n', 'dos.txt': 'one\r\ntwo\r\nthree\r\n' });
     const commit = await rooms.commit(room, 'flt/m/a1', 'work');
     assert.equal(git(folder, 'diff', '--numstat', base, commit), '1\t0\tdos.txt\n1\t0\tunix.txt');
+  });
+
+  test('line endings that .gitattributes asks for and the repository never got are no work of an agent, and do not stop the trunk', async () => {
+    const { folder, home } = repository({ 'a.txt': 'a\n' });
+    git(folder, 'config', 'core.autocrlf', 'false');
+    write(folder, { 'start.bat': 'one\r\ntwo\r\n' });
+    commitAll(folder, 'a script');
+    write(folder, { '.gitattributes': '*.bat text eol=crlf\n' });
+    const base = commitAll(folder, 'line ends of scripts');
+    const rooms = new Rooms(path.join(home, 'work'), folder, []);
+    const room = await rooms.open('a1', base, 'flt/m/a1');
+    assert.equal(await rooms.commit(room, 'flt/m/a1', 'nothing'), base, 'it holds the bytes that were committed');
+    write(room, { 'a.txt': 'mine\n' });
+    const own = await rooms.commit(room, 'flt/m/a1', 'work');
+    assert.equal(git(folder, 'diff', '--name-only', base, own), 'a.txt');
+
+    git(folder, 'update-ref', 'refs/heads/flt/m/trunk', commitOn(folder, base, { 'start.bat': 'one\nthree\n', 'b.txt': 'b\n' }));
+    assert.equal((await rooms.bringIn(room, 'flt/m/a1', 'refs/heads/flt/m/trunk')).state, 'clean');
+    assert.equal(readFileSync(path.join(room, 'start.bat'), 'utf8'), 'one\r\nthree\r\n');
+    write(room, { 'start.bat': 'one\r\nfour\r\n' });
+    const real = await rooms.commit(room, 'flt/m/a1', 'a real edit');
+    assert.equal(git(folder, 'diff', '--name-only', `${real}^`, real), 'start.bat');
+  });
+
+  test('a name that only changes between upper and lower case is a change, for a file and for a folder', async () => {
+    const { folder, home, base } = repository({ 'logo.svg': 'logo\n', 'Docs/one.md': '1\n', 'Docs/two.md': '2\n', 'src/a.ts': 'a\n' });
+    const rooms = new Rooms(path.join(home, 'work'), folder, []);
+    const room = await rooms.open('a1', base, 'flt/m/a1');
+    renameSync(path.join(room, 'logo.svg'), path.join(room, 'Logo.svg'));
+    renameSync(path.join(room, 'Docs'), path.join(room, 'docs'));
+    const commit = await rooms.commit(room, 'flt/m/a1', 'work');
+    assert.deepEqual(git(folder, 'ls-tree', '-r', '--name-only', commit).split('\n').sort(), ['Logo.svg', 'docs/one.md', 'docs/two.md', 'src/a.ts']);
+    assert.equal(await rooms.commit(room, 'flt/m/a1', 'nothing more'), commit);
+
+    // Two spellings of one folder, as they come from a computer that tells them apart. Nobody has renamed anything here.
+    const mixed = commitOn(folder, base, { 'SRC/b.ts': 'b\n' });
+    const other = await rooms.open('a2', mixed, 'flt/m/a2');
+    assert.equal(await rooms.commit(other, 'flt/m/a2', 'nothing'), mixed);
+  });
+
+  test('a file that has to go and is held by another program is not committed again', { skip: process.platform !== 'win32' }, async t => {
+    const { folder, home, base } = repository({ 'a.txt': 'a\n', 'gone.txt': 'gone\n' });
+    const rooms = new Rooms(path.join(home, 'work'), folder, []);
+    const room = await rooms.open('a1', base, 'flt/m/a1');
+    write(room, { 'mine.txt': 'mine\n' });
+    git(folder, 'update-ref', 'refs/heads/flt/m/trunk', commitOn(folder, base, { 'gone.txt': null }));
+    const holder = spawn('powershell.exe', ['-NoProfile', '-Command', `$f=[IO.File]::Open('${path.join(room, 'gone.txt')}','Open','Read','Read'); 'held'; [Console]::In.ReadLine()`], { windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] });
+    t.after(() => { holder.kill(); });
+    await once(holder.stdout, 'data');
+    await assert.rejects(rooms.bringIn(room, 'flt/m/a1', 'refs/heads/flt/m/trunk'), /Another program holds files that have to go: gone\.txt/);
+    assert.equal(read(room, 'mine.txt'), 'mine\n');
+    holder.stdin.end('\n');
+    await once(holder, 'close');
+    assert.equal((await rooms.bringIn(room, 'flt/m/a1', 'refs/heads/flt/m/trunk')).state, 'clean');
+    const commit = await rooms.commit(room, 'flt/m/a1', 'work');
+    assert.deepEqual(git(folder, 'ls-tree', '-r', '--name-only', commit).split('\n'), ['a.txt', 'mine.txt']);
+  });
+
+  test('what a git leaves that was killed stops nobody: a lock on HEAD, and a record of a worktree without its text', async () => {
+    const { folder, home, base } = repository({ 'a.txt': 'a\n' });
+    const rooms = new Rooms(path.join(home, 'work'), folder, []);
+    const reader = await rooms.open('read-1', base);
+    writeFileSync(path.join(git(reader, 'rev-parse', '--absolute-git-dir'), 'HEAD.lock'), '');
+    const next = commitOn(folder, base, { 'a.txt': 'b\n' });
+    await rooms.layOut(await enter(reader), next);
+    assert.equal(read(reader, 'a.txt'), 'b\n');
+
+    const record = path.join(folder, '.git', 'worktrees', 'half');
+    mkdirSync(record);
+    writeFileSync(path.join(record, 'gitdir'), `${path.join(home, 'work', 'half', '.git')}\n`);
+    writeFileSync(path.join(record, 'commondir'), '');
+    utimesSync(path.join(record, 'commondir'), new Date(Date.now() - 60_000), new Date(Date.now() - 60_000));
+    assert.equal(read(await rooms.open('a1', base, 'flt/m/a1'), 'a.txt'), 'a\n');
+    assert.ok(!existsSync(record));
+    assert.equal(git(folder, 'worktree', 'list').split('\n').length, 3);
+  });
+
+  test('a person who has only a part of the project in their folder: ours hold all of it, and nothing an agent writes is left out', async () => {
+    const { folder, home, base } = repository({ 'shop/a.txt': 'a\n', 'print/list.txt': 'old\n' });
+    git(folder, 'sparse-checkout', 'set', 'shop');
+    assert.ok(!existsSync(path.join(folder, 'print')));
+    const rooms = new Rooms(path.join(home, 'work'), folder, []);
+    const room = await rooms.open('a1', base, 'flt/m/a1');
+    assert.equal(read(room, 'print/list.txt'), 'old\n');
+    write(room, { 'shop/a.txt': 'new\n', 'print/list.txt': 'new\n', 'print/more.txt': 'new\n' });
+    const commit = await rooms.commit(room, 'flt/m/a1', 'work');
+    assert.equal(git(folder, 'diff', '--name-only', base, commit), 'print/list.txt\nprint/more.txt\nshop/a.txt');
+    await rooms.open('read-1', base);
+    await rooms.layOut(await enter(rooms.folder('read-1')), commit);
+    assert.equal(read(rooms.folder('read-1'), 'print/more.txt'), 'new\n');
+    assert.ok(!existsSync(path.join(folder, 'print')), 'and the folder of the person is as small as they made it');
+  });
+
+  test('what tools remember between two runs is not lent; where a generator writes between the packages, whoever may write gets copies', async () => {
+    const installed = { '.gitignore': 'node_modules/\n', 'package.json': '{}', 'node_modules/dep/index.js': 'dep\n', 'node_modules/.tmp/notes.txt': 'all is up to date\n', 'node_modules/.cache/x.txt': '' };
+    const plain = repository(installed);
+    const lent = await new Rooms(path.join(plain.home, 'work'), plain.folder, await packagesOf(plain.folder)).open('a1', plain.base, 'flt/m/a1');
+    assert.deepEqual(readdirSync(path.join(lent, 'node_modules')), ['dep']);
+
+    const { folder, home, base } = repository({ ...installed, 'node_modules/.client/rates.js': '19\n', 'node_modules/@scope/part/index.js': 'part\n' });
+    const rooms = new Rooms(path.join(home, 'work'), folder, await packagesOf(folder));
+    const own = await rooms.open('a1', base, 'flt/m/a1');
+    assert.deepEqual(readdirSync(path.join(own, 'node_modules')).sort(), ['.client', '@scope', 'dep']);
+    write(own, { 'node_modules/.client/rates.js': '7\n', 'node_modules/dep/index.js': 'x\n', 'node_modules/@scope/part/index.js': 'x\n' });
+    assert.deepEqual(['.client/rates.js', 'dep/index.js', '@scope/part/index.js'].map(name => read(folder, `node_modules/${name}`)), ['19\n', 'dep\n', 'part\n']);
+    const reader = await rooms.open('read-1', base);
+    write(folder, { 'node_modules/.client/rates.js': '20\n' });
+    assert.equal(read(reader, 'node_modules/.client/rates.js'), '20\n', 'where nobody runs anything a link is enough');
   });
 });

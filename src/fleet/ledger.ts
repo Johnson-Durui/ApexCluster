@@ -4,8 +4,9 @@
  */
 import { notice as tellServer } from '../core/files.js';
 import type { AlertInput, MissionLog, Monitors } from './contracts.js';
-import { Talk } from './reading.js';
-import type { Actor, AgentStatus, AlertRow, FleetEvent, FleetEventInput, MissionState, Notice, WaitFor } from './types.js';
+import { HINTS, WEIGHT } from './monitors/index.js';
+import { isLine, Talk } from './reading.js';
+import type { Actor, AgentStatus, AlertKind, AlertRow, FleetEvent, FleetEventInput, MissionState, Notice, WaitFor } from './types.js';
 
 /** What a step of an agent left in the events and not in the state. */
 export interface Trace {
@@ -31,16 +32,23 @@ export interface Trace {
 }
 const NOTHING: Trace = { files: new Set(), toolFailures: 0, outputRef: null, answered: false, wrapsUp: false, wrapUps: 0, loose: false, stoppedBy: null, gated: false, reminded: false };
 
+/** About words that travel. Whoever has closed such an alert knows them, and hearing them once more tells nothing new. */
+const KNOWN_BY_NOW: ReadonlySet<AlertKind> = new Set(['jargon', 'copied-line']);
+
 export class Ledger {
   /** Which alert a matter has. */
   private readonly alerts = new Map<string, string>();
+  /** What the monitors made of the wording of a line, by the number of its event, until the line has been read. */
+  private readonly hints = new Map<number, AlertInput[]>();
+  /** The monitors were made after the events up to this one, and have not seen them. */
+  private unseen: number;
   private readonly traces = new Map<string, Trace>();
   /** The person asked everybody to wrap up. A pause in between does not take that back. */
   finishing = false;
   /** What the owner has said, and what waits for the reader. Without a reader nothing waits. */
   talk = new Talk();
 
-  constructor(readonly log: MissionLog, private readonly monitors: Monitors) {}
+  constructor(readonly log: MissionLog, private readonly monitors: Monitors) { this.unseen = log.lastSeq; }
 
   get state(): MissionState { return this.log.state; }
 
@@ -48,7 +56,7 @@ export class Ledger {
   write(input: FleetEventInput, body?: string): FleetEvent {
     const event = this.log.append(input);
     this.remember(event);
-    this.raise(() => this.monitors.observe(event, this.state, body === undefined ? {} : { body }));
+    this.raise(this.look(() => this.monitors.observe(event, this.state, body === undefined ? {} : { body })), event);
     return event;
   }
 
@@ -60,20 +68,28 @@ export class Ledger {
     this.write({ type: 'agent.notice', by: 'program', data: { id, notice: { kind, text } } });
   }
 
-  tick(now: number): void { this.raise(() => this.monitors.tick(this.state, now)); }
+  tick(now: number): void { this.raise(this.look(() => this.monitors.tick(this.state, now))); }
 
   trace(id: string): Trace { return this.traces.get(id) ?? NOTHING; }
 
-  /** Reads the events again after a restart. */
+  /**
+   * Reads the events again after a restart. The monitors hear of what they have not seen, so that they know what the
+   * person has said and what was counted before. What they find in it is in the log already.
+   */
   recall(): void {
     this.traces.clear();
     this.talk = new Talk();
     for (let since = 0, more = true; more;) {
       const page = this.log.page(since);
-      for (const event of page.items) this.remember(event);
+      for (const event of page.items) {
+        this.remember(event);
+        if (event.seq > this.unseen) continue;
+        for (const alert of this.look(() => this.monitors.observe(event, this.state, {}))) this.hold(alert, event);
+      }
       since = page.next;
       more = page.hasMore;
     }
+    this.unseen = 0;
   }
 
   private remember(event: FleetEvent): void {
@@ -96,17 +112,73 @@ export class Ledger {
   }
 
   /** The monitors only look. One that breaks must not take the mission with it. */
-  private raise(look: () => AlertInput[]): void {
-    let found: AlertInput[] = [];
-    try { found = look(); } catch (error) { tellServer(`集群的一个监视器出错了，任务继续：${(error as Error).message}`); }
-    const cause = [this.log.lastSeq];
-    for (const alert of found) this.alert(alert, { by: 'program', quote: null, cause });
+  private look(look: () => AlertInput[]): AlertInput[] {
+    try { return look(); } catch (error) {
+      tellServer(`集群的一个监视器出错了，任务继续：${(error as Error).message}`);
+      return [];
+    }
   }
 
-  /** The same matter again makes the alert that is there heavier, not a second one. */
-  alert(alert: AlertInput, { by, quote, cause }: Pick<AlertRow, 'by' | 'quote' | 'cause'>): void {
-    const id = this.alerts.get(alert.key);
-    if (id && this.state.alerts[id]) this.log.append({ type: 'alert.again', by: 'program', data: { id, agentIds: alert.agentIds, cause } });
-    else this.remember(this.log.append({ type: 'alert.raised', by: 'program', data: { id: `w${this.state.next.alert}`, ...alert, by, quote, cause } }));
+  private raise(found: AlertInput[], event?: FleetEvent): void {
+    const cause = [this.log.lastSeq];
+    for (const alert of found) {
+      if (HINTS.has(alert.kind)) this.hint(alert, cause, event);
+      else this.alert(alert, { by: 'program', quote: null, cause });
+    }
+  }
+
+  /**
+   * Stands in the log and is closed there at once, so nobody is shown it. Only what the reader says of the line can make
+   * an alert of it. Once it has, the same words from somebody else need no second opinion.
+   */
+  private hint(alert: AlertInput, cause: number[], event: FleetEvent | undefined): void {
+    this.hold(alert, event);
+    const known = this.known(alert.key);
+    if (known && known.level !== 'note') { this.alert({ ...alert, level: known.level }, { by: 'program', quote: null, cause }); return; }
+    if (known) { this.again(known, alert, cause); return; }
+    const { id } = this.add({ ...alert, level: 'note' }, { by: 'program', quote: null, cause });
+    this.log.append({ type: 'alert.closed', by: 'program', data: { id } });
+  }
+
+  private hold(alert: AlertInput, event: FleetEvent | undefined): void {
+    if (!this.state.reader || !event || !HINTS.has(alert.kind) || !isLine(event)) return;
+    this.hints.set(event.seq, [...this.hintsAt(event.seq), alert]);
+  }
+
+  hintsAt(seq: number): readonly AlertInput[] { return this.hints.get(seq) ?? []; }
+
+  /** Whether the wording of a line after this event is odd. Readings only go forward, so what lies before it is forgotten. */
+  hintsSince(seq: number): boolean {
+    for (const line of this.hints.keys()) if (line <= seq) this.hints.delete(line);
+    return this.hints.size > 0;
+  }
+
+  /**
+   * The same matter again is counted at the alert that is there, not raised a second time. But a person who has closed
+   * it, or who was told of something small, must hear of it when it goes on or gets worse. Whether it was raised.
+   */
+  alert(alert: AlertInput, origin: Pick<AlertRow, 'by' | 'quote' | 'cause'>): boolean {
+    const known = this.known(alert.key);
+    if (known && WEIGHT[alert.level] <= WEIGHT[known.level] && (!known.closed || KNOWN_BY_NOW.has(alert.kind))) {
+      this.again(known, alert, origin.cause);
+      return false;
+    }
+    this.add(alert, origin);
+    return true;
+  }
+
+  private known(key: string): AlertRow | undefined {
+    const id = this.alerts.get(key);
+    return id === undefined ? undefined : this.state.alerts[id];
+  }
+
+  private again({ id }: AlertRow, { agentIds }: AlertInput, cause: number[]): void {
+    this.log.append({ type: 'alert.again', by: 'program', data: { id, agentIds, cause } });
+  }
+
+  private add(alert: AlertInput, origin: Pick<AlertRow, 'by' | 'quote' | 'cause'>): { id: string } {
+    const id = `w${this.state.next.alert}`;
+    this.remember(this.log.append({ type: 'alert.raised', by: 'program', data: { id, ...alert, ...origin } }));
+    return { id };
   }
 }

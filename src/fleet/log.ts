@@ -22,7 +22,7 @@ const SEGMENT_EVENTS = 2_000;
 const SEGMENT_BYTES = 4 * 1024 * 1024;
 const SNAPSHOT_EVERY = 2_000;
 /** Raise it when state.ts adds up the same events to something else: older snapshots are then not used any more. */
-const SNAPSHOT_VERSION = 4;
+const SNAPSHOT_VERSION = 5;
 /** Long texts belong into a blob. The room is for lists of changed files. */
 export const EVENT_BYTES = 256 * 1024;
 
@@ -30,12 +30,23 @@ interface Segment { file: string; first: number }
 interface Snapshot { version: number; seq: number; state: MissionState }
 interface Waiter { seq: number; resolve(): void; reject(error: Error): void }
 
+const isSegment = (name: string): boolean => /^events-\d{10}\.jsonl$/.test(name);
 const padded = (seq: number): string => String(seq).padStart(10, '0');
 const messageOf = (error: unknown): string => error instanceof Error ? error.message : String(error);
 
-/** Opens the log and creates it when there is none. Throws when events are missing or damaged in the middle. */
+/** Opens the log and creates it when there is none. Throws when events are missing or damaged in the middle, or when a snapshot knows of later ones. */
 export function openMissionLog(dir: string, id: string, clock?: Pick<EngineClock, 'now'>): FleetLog {
   return new FleetLog(dir, id, clock);
+}
+
+/** The number of the last event on the disk, read without adding up the mission. Null when it cannot be told. */
+export function lastOnDisk(dir: string): number | null {
+  try {
+    const folder = path.join(dir, 'events');
+    const newest = readdirSync(folder).filter(isSegment).sort().at(-1);
+    const line = newest && completeLines(path.join(folder, newest)).at(-1);
+    return line ? (JSON.parse(line) as FleetEvent).seq : null;
+  } catch { return null; }
 }
 
 export class FleetLog implements MissionLog {
@@ -68,7 +79,7 @@ export class FleetLog implements MissionLog {
   constructor(private readonly dir: string, private readonly id: string, private readonly clock: Pick<EngineClock, 'now'> = Date) {
     this.folder = path.join(dir, 'events');
     mkdirSync(this.folder, { recursive: true });
-    this.segments = readdirSync(this.folder).filter(name => /^events-\d{10}\.jsonl$/.test(name)).sort()
+    this.segments = readdirSync(this.folder).filter(isSegment).sort()
       .map(file => ({ file, first: Number(file.slice(7, 17)) }));
     this.loadTail();
     const snapshot = this.loadSnapshot();
@@ -270,11 +281,13 @@ export class FleetLog implements MissionLog {
       const file = path.join(this.dir, name);
       let saved: Snapshot | undefined;
       try { saved = JSON.parse(readFileSync(file, 'utf8')) as Snapshot; } catch { /* set aside below */ }
-      if (saved && saved.version !== SNAPSHOT_VERSION) continue;
-      if (saved && saved.seq <= this.durableSeq) return saved;
-      // One that is newer than the events must go: once new events have taken those numbers it would look right again.
-      const reason = saved ? '比记录还新' : '读不出来';
-      notice(`任务 ${this.id} 的快照${reason}，已改从记录重算。原来的快照另存为 ${setAside(file)}`);
+      // Events reach the disk before their snapshot, so these were there and are gone. Going on without them could undo what the person has said since.
+      if (saved && saved.seq > this.durableSeq) {
+        throw new Error(`任务 ${this.id} 的记录少了：快照记到第 ${saved.seq} 条，文件里只到第 ${this.durableSeq} 条。最新的记录文件可能被杀毒软件或同步软件拿走了，请把它放回 ${this.folder}。找不回来、又愿意从第 ${this.durableSeq} 条继续的话，把 ${file} 移到别处再打开`);
+      }
+      if (saved?.version === SNAPSHOT_VERSION) return saved;
+      if (saved) continue;
+      notice(`任务 ${this.id} 的快照读不出来，已改从记录重算。原来的快照另存为 ${setAside(file)}`);
     }
     return undefined;
   }

@@ -5,7 +5,7 @@ import { fleetApi, type CandidateRow, type MissionState } from '../../lib/fleet-
 import { useI18n } from '../../lib/i18n';
 import { AgentLink } from './AgentLink';
 import { bringAsk, takeBackAsk } from './askWords';
-import { candidateWhy, candidateWords, clock, many, openTickets, ownBranch, type StateWords } from './fleetWords';
+import { candidateWhy, candidateWords, clock, countedTests, goesBack, many, openTickets, ownBranch, type StateWords } from './fleetWords';
 import { AskFirst } from './MissionControls';
 import { canPromote } from './pulse';
 import { useAct } from './useAct';
@@ -40,9 +40,10 @@ function Candidate({ mission, candidate, onPick, onDecide }: LandingsProps & { c
   const asks = (about: string) => held && openTickets(mission).some(ticket => ticket.about === about);
   // One question can be about many changes. Then none of them is waited for by itself.
   const alone = asks(candidate.id);
-  const { kind, words } = held && !alone ? ON_HOLD : candidateWords(candidate.state, mission.status);
+  const { kind, words } = held && !alone ? ON_HOLD : candidateWords(candidate, mission.status);
   const why = candidateWhy(candidate, mission.review);
   const tested = mission.checks.length > 0;
+  const counted = countedTests(candidate.tests);
   const takeBack = async () => {
     if (await act(() => fleetApi.takeBack(mission.id, candidate.id)) && tested) toast({ title: t('先跑检查，通过了就撤回', 'The checks run first, then it is taken back') });
   };
@@ -54,8 +55,8 @@ function Candidate({ mission, candidate, onPick, onDecide }: LandingsProps & { c
       {why ? <span>{t(...why)}</span> : null}
       {candidate.checkedBy ? <span>{t('成员 ', 'agent ')}<AgentLink mission={mission} id={candidate.checkedBy} onPick={onPick} brief />{t(' 检查过', ' checked it')}</span> : null}
       <span className="fleet-acts">
-        {candidate.receiptId ? <a className="fleet-act" href={fleetApi.receiptUrl(mission.id, candidate.receiptId)} target="_blank" rel="noreferrer">{t('测试收据', 'Test receipt')}</a> : null}
-        {candidate.state === 'landed' ? <AskFirst ask={takeBackAsk(mission, candidate)} buttonClassName="btn-reset fleet-act" disabled={busy} onYes={takeBack} /> : null}
+        {candidate.receiptId ? <a className="fleet-act" href={fleetApi.receiptUrl(mission.id, candidate.receiptId)} target="_blank" rel="noreferrer" title={candidate.tests?.map(run => run.command).join('\n')}>{t('测试收据', 'Test receipt')}{counted ? ` ${counted}` : ''}</a> : null}
+        {candidate.state === 'landed' && !goesBack(candidate) ? <AskFirst ask={takeBackAsk(mission, candidate)} buttonClassName="btn-reset fleet-act" disabled={busy} onYes={takeBack} /> : null}
         {alone || (candidate.why === 'review' && asks('review')) ? <button type="button" className="btn-reset fleet-act" onClick={onDecide}>{t('去回答', 'Answer')}</button> : null}
       </span>
     </small>

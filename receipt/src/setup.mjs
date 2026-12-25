@@ -1,5 +1,5 @@
 // What a project needs before its checks can run, read from the files it already has.
-import { copyFileSync, cpSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, symlinkSync } from 'node:fs';
+import { copyFileSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, readlinkSync, realpathSync, statSync, symlinkSync } from 'node:fs';
 import path from 'node:path';
 import { Problem } from './git.mjs';
 import { inside } from './run.mjs';
@@ -47,19 +47,48 @@ export function usualChecks(folder, top) {
 const link = (source, target) => symlinkSync(source, target, lstatSync(realpathSync(source)).isDirectory() ? 'junction' : 'file');
 
 /**
+ * A file or a folder with everything in it. On Windows the cpSync of Node ends the whole program at a path with letters
+ * such as é or 文 in it. `inner`: links keep leading where they led, seen from their new place.
+ */
+function copyAll(from, to, inner = false) {
+  const info = lstatSync(from);
+  if (info.isSymbolicLink()) {
+    const folder = statSync(from, { throwIfNoEntry: false })?.isDirectory() ?? false;
+    const target = readlinkSync(from);
+    const whole = path.resolve(path.dirname(inner ? to : from), target);
+    symlinkSync(inner && !(folder && process.platform === 'win32') ? target : whole, to, folder ? 'junction' : 'file');
+  } else if (info.isDirectory()) {
+    mkdirSync(to, { recursive: true });
+    for (const name of readdirSync(from)) copyAll(path.join(from, name), path.join(to, name), inner);
+  } else if (info.isFile()) copyFileSync(from, to);
+}
+
+/** What tools remember between two runs. Shared, one run would answer for the next, so the copy begins without. */
+const MEMORY = ['.cache', '.tmp', '.vite', '.vite-temp', '.vitest'];
+/** Where package managers keep packages that they link to. A package of theirs finds what it needs only from there. */
+const STORES = ['.pnpm', '.store', '.ignored'];
+const stored = folder => folder.split(path.sep).some(part => STORES.includes(part));
+
+/**
  * Borrow an installed node_modules: a real folder full of links, so that a check that empties it only removes links.
  * Links that lead back into the repository (workspace packages) are turned to the copy: they are the code being checked.
+ *
+ * Any other folder with a dot holds code that a generator, such as the one of Prisma, wrote for this very project. Where
+ * there is one the packages are copied, or a check that runs the generator would change what the original works with.
  */
-function borrow(source, target, original, copy) {
+function borrow(source, target, original, copy, copied) {
   mkdirSync(target, { recursive: true });
-  for (const name of readdirSync(source)) {
+  const names = readdirSync(source).filter(name => !MEMORY.includes(name));
+  const asCopy = copied ?? names.some(name => name.startsWith('.') && name !== '.bin' && !STORES.includes(name) && statSync(path.join(source, name), { throwIfNoEntry: false })?.isDirectory());
+  for (const name of names) {
     const from = path.join(source, name);
     const to = path.join(target, name);
-    if (name.startsWith('@')) { borrow(from, to, original, copy); continue; }
+    if (name.startsWith('@')) { borrow(from, to, original, copy, asCopy); continue; }
     let real;
     try { real = realpathSync.native(from); } catch { continue; }
     if (lstatSync(real).isFile()) { copyFileSync(real, to); continue; }
     const live = lstatSync(from).isSymbolicLink() && inside(real, original) && !path.relative(original, real).split(path.sep).includes('node_modules');
+    if (asCopy && !live && !stored(real)) { copyAll(real, to, true); continue; }
     link(live ? path.join(copy, path.relative(original, real)) : real, to);
   }
 }
@@ -76,7 +105,7 @@ export function bringIn({ copied, linked }, original, copy) {
   };
   const brought = [];
   for (const item of copied.map(place)) {
-    cpSync(item.source, item.target, { recursive: true });
+    copyAll(item.source, item.target);
     brought.push({ path: item.name, how: 'copied' });
   }
   for (const item of linked.map(place)) {

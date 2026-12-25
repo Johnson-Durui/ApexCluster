@@ -32,7 +32,7 @@ export class CodexRunner implements StepRunner {
   }
 
   info(): RunnerInfo { return this.cli.info(this.kind, this.concurrency); }
-  available(seat: Seat): { ok: boolean; reason?: string } { return this.cli.available(seat); }
+  available(seat: Seat): ReturnType<StepRunner['available']> { return this.cli.available(seat); }
 
   async run(request: StepRequest): Promise<StepResult> {
     const { language, seat, logDir } = request;

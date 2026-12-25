@@ -2,7 +2,7 @@
 import path from 'node:path';
 import { claudeOptions, codexOptions } from './options.mjs';
 
-const quiet = { summary: '', notes: '', delegate: [], messages: [], board: [], terms: [], rules: [], askOwner: [], stop: [], next: 'continue', report: null };
+const quiet = { summary: '', notes: '', forAll: '', delegate: [], messages: [], board: [], terms: [], rules: [], askOwner: [], stop: [], next: 'continue', report: null };
 export const step = (summary, more = {}) => ({ ...quiet, summary, ...more });
 export const done = (plain, more = {}) => step(plain, { next: 'done', report: { outcome: 'completed', plain, result: plain, verdict: 'none', claims: [], failures: [], decisions: [], open: [], ...more } });
 export const task = (title, goal, more = {}) => ({ key: title, title, goal, role: 'worker', write: false, paths: [], doneWhen: [], added: [], after: [], share: 0, ...more });

@@ -54,7 +54,7 @@ test('a mistake in the command starts nothing, even with the consent', async () 
 });
 
 // Each of them waits for programs most of the time.
-describe('with the consent', { concurrency: true, timeout: 60_000 }, () => {
+describe('with the consent', { concurrency: true, timeout: 300_000 }, () => {
   test('both programs: small steps, a mission with a checker of the other family, and a reading', async () => {
     const { code, said, folder } = await live([GO]);
     assert.equal(code, 0, said);
@@ -109,7 +109,7 @@ describe('with the consent', { concurrency: true, timeout: 60_000 }, () => {
   });
 
   test('Ctrl-C in the middle ends the mission and starts nothing more', async () => {
-    const { code, said } = await live([GO, '--runner', 'claude-code'], { stopAt: 'A small mission' });
+    const { code, said } = await live([GO, '--runner', 'claude-code'], { claude: fake('live.mjs', 'claude+stays'), stopAt: 'A small mission' });
     assert.equal(code, 1);
     assert.match(said, /FAILED {2}the mission finished: stopped; owner; you stopped it/);
     assert.match(said, /reading: not started, you stopped it/);

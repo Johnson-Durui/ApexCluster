@@ -1,7 +1,7 @@
 /**
  * What an agent hands in at the end of a step. It is the same for every runner: the model says what it wants, and the
  * program decides what of it happens. The schema is strict (no optional fields, no ranges), as both CLIs ask for it;
- * lengths and counts are cut in turn.ts.
+ * turn.ts looks at lengths and counts, and what is too much goes back to its author.
  */
 import { z } from 'zod/v4';
 import { toStrictJsonSchema } from '../core/strict-json-schema.js';
@@ -9,20 +9,21 @@ import { toStrictJsonSchema } from '../core/strict-json-schema.js';
 export const stepOutputSchema = z.object({
   summary: z.string().describe('One or two plain sentences: what this step did. A person outside the project must understand it.'),
   notes: z.string().describe('For yourself: everything your next step has to know. It replaces the earlier notes. Empty when nothing has to be kept.'),
+  forAll: z.string().describe('What every task in `delegate` has to know in the same words. The program puts it into each of them, so do not repeat it in `goal`. Empty when there is nothing.'),
   delegate: z.array(z.object({
     key: z.string().describe('Short name used by `after` in this list.'),
     title: z.string(),
-    goal: z.string().describe('The whole task. The child sees this, the request of the owner and nothing else of yours.'),
+    goal: z.string().describe('The whole task. The child sees this, `forAll`, the request of the owner and nothing else of yours.'),
     role: z.enum(['manager', 'worker', 'checker']),
     write: z.boolean(),
     paths: z.array(z.string()).describe('Files or folders it may change. Empty for readers.'),
     doneWhen: z.array(z.string()),
-    added: z.array(z.string()).describe('Everything in this task that nobody above you asked for.'),
+    added: z.array(z.string()).describe('Everything in this task that the owner did not ask for, also what your parent added and you pass on.'),
     after: z.array(z.string()).describe('Keys from this list, or ids of your children, that must be done first.'),
     share: z.number().describe('Part of your remaining budget, 0 to 1. 0 lets the program divide it.'),
   }).strict()),
   messages: z.array(z.object({
-    to: z.string().describe('An agent id such as a12, or "parent".'),
+    to: z.string().describe('An agent id such as a12, "parent", or "owner" for the person.'),
     kind: z.enum(['question', 'answer', 'handoff', 'inform', 'dispute', 'correction']),
     plain: z.string().describe('One plain sentence that somebody outside your crew understands.'),
     body: z.string(),
@@ -54,5 +55,5 @@ export const stepOutputJsonSchema = () => strict ??= toStrictJsonSchema(stepOutp
 
 /** A valid answer in which nothing happens; scripted agents and tests fill in what they need. */
 export const quietStep = (over: Partial<StepOutput> = {}): StepOutput => ({
-  summary: '', notes: '', delegate: [], messages: [], board: [], terms: [], rules: [], askOwner: [], stop: [], next: 'continue', report: null, ...over,
+  summary: '', notes: '', forAll: '', delegate: [], messages: [], board: [], terms: [], rules: [], askOwner: [], stop: [], next: 'continue', report: null, ...over,
 });

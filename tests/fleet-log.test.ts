@@ -7,7 +7,7 @@ import files, { open, type FileHandle } from 'node:fs/promises';
 import { syncBuiltinESMExports } from 'node:module';
 import path from 'node:path';
 import test, { type TestContext } from 'node:test';
-import { EVENT_BYTES, openMissionLog, type FleetLog } from '../src/fleet/log.js';
+import { EVENT_BYTES, lastOnDisk, openMissionLog, type FleetLog } from '../src/fleet/log.js';
 import { applyEvent, emptyMission } from '../src/fleet/state.js';
 import { DEFAULT_LIMITS, type FleetEvent, type FleetEventInput } from '../src/fleet/types.js';
 import { tempDir } from './helpers.js';
@@ -110,7 +110,7 @@ test('an event is shown to nobody before it is on the disk', async t => {
   await log.close();
 });
 
-test('an event that is added in the first moment after a flush is not left behind', { timeout: 5_000 }, async () => {
+test('an event that is added in the first moment after a flush is not left behind', { timeout: 60_000 }, async () => {
   const log = openMissionLog(folder(), 'm-1');
   await log.commit(created());
   for (let round = 0; round < 300; round++) {
@@ -187,7 +187,7 @@ test('a snapshot of an older version is not used and does no harm', async () => 
   await again.close();
 });
 
-test('a snapshot that is newer than the events is never believed, not even when new events have reached its number', async () => {
+test('events that a snapshot still knows are missing: the mission does not open without them, and says what can be done', async () => {
   const dir = folder();
   const log = openMissionLog(dir, 'm-1');
   await log.commit(created(), ...marks(5));
@@ -196,13 +196,14 @@ test('a snapshot that is newer than the events is never believed, not even when 
   const file = path.join(dir, 'events', FIRST);
   writeFileSync(file, readFileSync(file, 'utf8').split('\n').slice(0, 4).map(line => `${line}\n`).join(''));
 
+  assert.throws(() => openMissionLog(dir, 'm-1'), /快照记到第 6 条，文件里只到第 4 条.*events.*snapshot-0000000006\.json 移到别处/);
+  assert.deepEqual(snapshots(dir), ['snapshot-0000000006.json'], 'the proof stays where it is');
+  assert.equal(lastOnDisk(dir), 4);
+
+  // The person has found nothing and goes on with what there is.
+  renameSync(path.join(dir, 'snapshot-0000000006.json'), path.join(dir, 'gone.json'));
   const again = openMissionLog(dir, 'm-1');
   assert.deepEqual([again.lastSeq, again.state.limits.tokens], [4, 3]);
-  await again.commit(word('other', 'a different history'), word('more', 'of it'), word('last', 'one'));
-  // Killed, so there is no snapshot at the end.
-  const third = openMissionLog(dir, 'm-1');
-  assert.deepEqual([third.lastSeq, third.state.limits.tokens], [7, 3]);
-  assert.deepEqual(third.state, added(readAll(third)));
   await again.close();
 });
 

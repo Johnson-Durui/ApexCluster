@@ -142,6 +142,7 @@ export class FakeWorkspace implements FleetWorkspace {
 
   async prepare() { this.calls.push('prepare'); return this.info; }
   async reading() { this.readers += 1; return { folder: this.folder('read'), commit: this.info.tip, release: () => { this.readers -= 1; } }; }
+  async viewing(commit: string) { this.calls.push(`view ${commit}`); this.readers += 1; return { folder: this.folder('view'), release: () => { this.readers -= 1; } }; }
   async slot(agentId: string) { return { folder: this.folder(agentId), branch: `flt/m-test/${agentId}` }; }
 
   folder(name: string): string {
@@ -152,7 +153,12 @@ export class FakeWorkspace implements FleetWorkspace {
 
   async checkpoint(agentId: string) {
     const files = this.changed.get(agentId);
-    return files?.length ? { commit: `${agentId}-${files.join('+')}`, files, patch: files.map(file => `diff --git a/${file} b/${file}\n+change`).join('\n') } : null;
+    return files?.length ? this.changeOf(`${agentId}-${files.join('+')}`) : null;
+  }
+
+  async changeOf(commit: string) {
+    const files = commit.replace(/^[a-z]\d+-/, '').split('+');
+    return { commit, files, patch: files.map(file => `diff --git a/${file} b/${file}\n+change`).join('\n') };
   }
 
   async refresh(agentId: string) {
@@ -160,7 +166,19 @@ export class FakeWorkspace implements FleetWorkspace {
     return this.conflict.length ? { state: 'conflict' as const, files: this.conflict } : { state: 'clean' as const, files: [] };
   }
 
+  async startOver(agentId: string) { this.calls.push(`start over ${agentId}`); this.changed.delete(agentId); }
   async drop(agentId: string) { this.calls.push(`drop ${agentId}`); }
+
+  /** Taken one after the other; when it is empty every test passes. A look by another family comes after it. */
+  tests: (Partial<Landing> & { state: Landing['state'] })[] = [];
+  async test(candidate: Parameters<FleetWorkspace['test']>[0]): Promise<Landing> {
+    this.calls.push(`test ${candidate.id}`);
+    const { state, ...more } = this.tests.shift() ?? { state: 'tested' as const };
+    const { files } = await this.changeOf(candidate.commit);
+    return landing(state, { files, receiptId: `test-${candidate.id}`, verdict: 'passed', ...more });
+  }
+
+  async cancel(candidateId: string) { this.calls.push(`cancel ${candidateId}`); this.cut?.(); }
 
   async land(candidate: Parameters<FleetWorkspace['land']>[0], onTesting: () => void, mayLand?: () => boolean): Promise<Landing> {
     this.calls.push(`land ${candidate.id}`);
@@ -228,6 +246,8 @@ export class FakeRunner implements StepRunner {
   peak = 0;
   readonly requests: StepRequest[] = [];
   ready: { ok: boolean; reason?: string } = { ok: true };
+  /** How often the person has said that a limit is gone. */
+  told = 0;
   /** Goes on answering although it was told to stop, like a model whose last words are already on the way. */
   stubborn = false;
 
@@ -235,6 +255,7 @@ export class FakeRunner implements StepRunner {
 
   info(): RunnerInfo { return { kind: this.kind, ok: true, paidBy: 'nothing', models: [], concurrency: this.concurrency }; }
   available() { return this.ready; }
+  tryAgain(): void { this.told += 1; }
 
   async run(request: StepRequest): Promise<StepResult> {
     this.requests.push(request);

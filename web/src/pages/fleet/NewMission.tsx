@@ -10,7 +10,7 @@ import { grouped, many, ROLE_WORDS, seatName, short, usd } from './fleetWords';
 import { LimitFields } from './LimitFields';
 import { atOnce, canRead, canReview, canWrite, folderWords, guess, keepDraft, NO_CHECKS, orderOf, payers, readDraft, ROLES, roughCost, SIZE_WORDS, sizeLimits, startWords, wrongLimits, type Plan, type SizeId } from './missionPlan';
 import { PAYER_WORDS, ProfileFields } from './ProfileFields';
-import { troubleOf, troubleWords } from './trouble';
+import { troubleOf, troubleWords, UNREACHABLE } from './trouble';
 
 const SIZES: readonly SizeId[] = ['small', 'medium', 'large', 'huge'];
 /** What the server gives by itself: a larger fleet is what this page is for, and the last look shows what it may cost. */
@@ -78,8 +78,8 @@ export function NewMission({ onClose, onCreated }: { onClose(): void; onCreated(
   const [sure, setSure] = useState(false);
   const words = useRef<HTMLTextAreaElement>(null);
   const form = useRef<HTMLFormElement>(null);
-  /** One id for this dialog: a second click, or a second try after a lost answer, gives the same mission. */
-  const [orderId] = useState(() => crypto.randomUUID());
+  /** The order that was sent last. The same once more keeps its id, so a second click or a try after a lost answer gives the same mission. A changed one is another order. */
+  const sent = useRef({ words: '', id: '' });
 
   useEffect(() => {
     const controller = new AbortController();
@@ -125,12 +125,17 @@ export function NewMission({ onClose, onCreated }: { onClose(): void; onCreated(
     if (!sure && !free) { setSure(true); return; }
     setBusy(true);
     setProblem('');
+    const order = orderOf(plan, setup, locale, '');
+    const words = JSON.stringify(order);
+    if (sent.current.words !== words) sent.current = { words, id: crypto.randomUUID() };
     try {
-      const { state } = await fleetApi.create(orderOf(plan, setup, locale, orderId));
+      const { state } = await fleetApi.create({ ...order, clientRequestId: sent.current.id });
       keepDraft('');
       onCreated(state.id);
     } catch (cause) {
-      setProblem(troubleOf(cause));
+      const trouble = troubleOf(cause);
+      setProblem(trouble === UNREACHABLE ? t('程序没有应答，任务可能已经开始了。原样再按一次，不会多开一个；要改的话，先到「集群」里看看它在不在。',
+        'The program did not answer, so the mission may have started all the same. Pressing again as it is starts no second one. Before you change anything, look in the fleet whether it is there.') : trouble);
       setBusy(false);
     }
   };
@@ -210,5 +215,6 @@ function Checks({ checks, onChange }: { checks: Check[]; onChange(checks: Check[
         onKeyDown={event => { if (event.key === 'Enter' && !event.nativeEvent.isComposing) { event.preventDefault(); add(); } }} />
       <button type="button" className="btn" disabled={!text.trim()} onClick={add}>{t('加上', 'Add')}</button>
     </div>
+    {checks.length ? <small>{t('一条命令改过的文件，跑下一条之前会还原。要一条接着一条用的，写在同一行，用 && 连起来。', 'Files that a command changes are put back before the next one runs. Commands that build on each other belong in one line, joined with &&.')}</small> : null}
   </div>;
 }

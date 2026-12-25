@@ -66,7 +66,8 @@ async function watch({ language, signal }: Live, fleet: FleetService, id: string
     }
     if (trouble && !stopping) {
       stopping = true;
-      await fleet.act(id, { run: engine => engine.control('stop') });
+      // It can have ended since the look above. Then there is nothing to stop, and the next look shows how it ended.
+      await fleet.act(id, { run: engine => engine.control('stop') }).catch(error => { if (error.status !== 409) throw error; });
     }
     await pause(300);
   }

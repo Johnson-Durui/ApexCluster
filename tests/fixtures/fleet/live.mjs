@@ -52,4 +52,6 @@ else if (fault === 'logged-out') {
   process.stderr.write('Not logged in\n');
   process.exitCode = 1;
 }
+// Until it is stopped, or longer than any test waits for it.
+else if (fault === 'stays' && nameIn(prompt) === 'Rooms') setTimeout(() => {}, 300_000);
 else answer((agents[nameIn(prompt)] ?? look)());

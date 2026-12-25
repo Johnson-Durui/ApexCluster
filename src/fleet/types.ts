@@ -65,6 +65,9 @@ export type Profile = Record<AgentRole, Seat>;
 export type WaitFor = 'siblings' | 'children' | 'mail' | 'owner' | 'landing' | 'check';
 export interface Waiting { for: WaitFor; since: string; /** After this the program wakes it with the stated default. */ until: string | null }
 
+/** What the receipt counted for one command. null: it printed nothing that can be read as a number of tests. */
+export interface TestRun { command: string; passed: number | null; total: number | null }
+
 /** Written by the program, never by a model. */
 export interface HostFacts {
   steps: number; tokens: number;
@@ -77,6 +80,8 @@ export interface HostFacts {
   filesRead: number | null;
   refusals: number; toolFailures: number;
   children: { done: number; failed: number; stopped: number };
+  /** What the receipt counted. Missing in old logs. */
+  tests?: TestRun[];
 }
 export interface Claim { kind: 'tests' | 'read' | 'count'; text: string; done: number | null; of: number | null }
 export interface ReportRow {
@@ -88,6 +93,8 @@ export interface ReportRow {
   facts: HostFacts;
   /** Where the words and the facts do not fit together. Empty: nothing was found, which is not a proof. */
   gate: GateProblem[];
+  /** Choices and open points of reports that came back, which this one does not repeat. They may be settled by now. Missing: there are none. */
+  earlier?: string[];
 }
 export interface GateProblem { kind: 'no-receipt' | 'receipt-failed' | 'receipt-doubt' | 'count' | 'left-out' | 'no-change'; said: string; fact: string }
 
@@ -140,6 +147,12 @@ export interface AgentRow {
   createdAt: string; updatedAt: string;
   /** Only while a step runs: which one, the mail in its prompt, and how many notices there were. After a kill it tells the next start what was cut off. */
   shown?: { step: string; mail: string[]; notices: number };
+  /** Only until its answer has been carried out: what its last step had read. After a kill in between it reads that again. */
+  heard?: { mail: string[]; notices: Notice[] };
+  /** Its last answer, as a text beside the log. */
+  answerRef?: string;
+  /** Answers with which it handed in and which did not count, the oldest first. A report in one of them is not on file, so it must not be forgotten. */
+  drafts?: string[];
 }
 /** A word from the program to one agent, shown in its next step. */
 export interface Notice { kind: 'refused' | 'returned' | 'landed' | 'child' | 'budget' | 'owner' | 'default' | 'rule' | 'finish' | 'retry' | 'interrupted' | 'gate' | 'question'; text: string }
@@ -159,6 +172,8 @@ export interface MessageRow {
   /** Length of the chain of replies behind it. */
   hop: number;
   read: boolean;
+  /** The program asked in the name of `from`, which waits only until the other one has read it and made a step. */
+  byProgram?: true;
 }
 /** Something learned that anybody in the mission may look up, so that it does not have to survive every summary. */
 export interface BoardRow { id: string; at: string; agentId: string; plain: string; detailRef: string | null; evidence: string[] }
@@ -240,18 +255,23 @@ export interface TicketRow {
   answer: string | null;
   /** nobody: the mission ended first, or the matter was settled without an answer. */
   answeredBy: 'owner' | 'default' | 'nobody' | null;
+  /** Missing while it is open, and in states that an older version saved. */
+  answeredAt?: string;
 }
 
 export type CandidateState = 'checking' | 'queued' | 'testing' | 'landed' | 'returned' | 'held' | 'dropped' | 'taken-back';
 export interface CandidateRow {
   id: string; agentId: string; at: string; title: string; commit: string; files: string[];
   state: CandidateState;
+  /** 'owner' on a change that is `landed`: the person has ordered it back, and that is not done yet. */
   why: 'conflict' | 'outside-claim' | 'checks' | 'names' | 'doubt' | 'review' | 'owner' | 'error' | null;
   /** The agent of another family that looked at it. */
   checkedBy: string | null;
   landed: string | null;
   receiptId: string | null;
   verdict: HostFacts['verdict'];
+  /** What the receipt counted. Missing in old logs. */
+  tests?: TestRun[];
 }
 
 export interface WorkspaceInfo {
@@ -349,13 +369,14 @@ interface Body {
   /** More money, tokens or agents for one agent, taken from its parent (or, for the lead, from the mission). */
   'agent.granted': { id: string; tokens: number; usd: number; agents: number };
   'agent.notice': { id: string; notice: Notice };
-  'step.started': { id: string; agentId: string; n: number; promptRef: string; read: string[] };
+  /** `notices`: how many of them stood in the prompt, from the first one. Missing in old logs: all. */
+  'step.started': { id: string; agentId: string; n: number; promptRef: string; read: string[]; notices?: number };
   'step.ended': { id: string; agentId: string; status: StepStatus; usage: StepUsage | null; usd: number | null; basis: CostBasis; ms: number; exitConfirmed: boolean; failure: { kind: string; message: string } | null; said: string | null; notesRef: string | null; outputRef: string | null; tools: ToolDigest[]; progress: boolean };
   /** `from` and `to`: the events it looks at. */
   'reading.started': { id: string; from: number; to: number; lines: number; left: number; promptRef: string };
   'reading.ended': { id: string; status: StepStatus; usage: StepUsage | null; usd: number | null; basis: CostBasis; ms: number; exitConfirmed: boolean; failure: { kind: string; message: string } | null; found: number; refused: number; outputRef: string | null };
   'report.filed': { agentId: string; report: ReportRow };
-  'message.sent': Omit<MessageRow, 'at' | 'read'>;
+  'message.sent': Omit<MessageRow, 'at' | 'read' | 'byProgram'>;
   'board.posted': Omit<BoardRow, 'at'>;
   'refusal.recorded': Omit<RefusalRow, 'at'>;
   'rule.added': Omit<RuleRow, 'at' | 'status'>;
@@ -364,10 +385,10 @@ interface Body {
   'alert.raised': Omit<AlertRow, 'at' | 'again' | 'closed'>;
   'alert.again': { id: string; agentIds: string[]; cause: number[] };
   'alert.closed': { id: string };
-  'ticket.opened': Omit<TicketRow, 'at' | 'answer' | 'answeredBy'>;
+  'ticket.opened': Omit<TicketRow, 'at' | 'answer' | 'answeredBy' | 'answeredAt'>;
   'ticket.answered': { id: string; answer: string; by: 'owner' | 'default' | 'nobody' };
   'candidate.made': Omit<CandidateRow, 'at' | 'state' | 'why' | 'checkedBy' | 'landed' | 'receiptId' | 'verdict'>;
-  'candidate.state': { id: string; state: CandidateState; why?: CandidateRow['why']; checkedBy?: string; landed?: string; receiptId?: string; verdict?: HostFacts['verdict']; files?: string[] };
+  'candidate.state': { id: string; state: CandidateState; why?: CandidateRow['why']; checkedBy?: string; landed?: string; receiptId?: string; verdict?: HostFacts['verdict']; files?: string[]; tests?: TestRun[] };
   'runner.paused': { key: string } & PauseRow;
   'runner.resumed': { key: string };
 }

@@ -11,7 +11,8 @@ import path from 'node:path';
 
 const NEWLINE = 0x0a;
 
-export function writeFileAtomicSync(file: string, data: string | Uint8Array): void {
+/** 目标被别的程序占用时最多再试 `retries` 次，其间整个进程都在等；写给 0，占用的错误立刻抛给调用者。 */
+export function writeFileAtomicSync(file: string, data: string | Uint8Array, retries = 10): void {
   mkdirSync(path.dirname(file), { recursive: true });
   const temp = `${file}.${process.pid}.${randomUUID()}.tmp`;
   try {
@@ -21,7 +22,7 @@ export function writeFileAtomicSync(file: string, data: string | Uint8Array): vo
     for (let attempt = 0; ; attempt++) {
       try { renameSync(temp, file); return; } catch (error) {
         // Windows 上杀毒软件和索引器会短暂占用文件。
-        if (attempt >= 10 || !['EPERM', 'EBUSY', 'EACCES'].includes((error as NodeJS.ErrnoException).code ?? '')) throw error;
+        if (attempt >= retries || !isHeld(error)) throw error;
         Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 30 * (attempt + 1));
       }
     }
@@ -29,6 +30,11 @@ export function writeFileAtomicSync(file: string, data: string | Uint8Array): vo
     try { unlinkSync(temp); } catch { /* 没有建成 */ }
     throw error;
   }
+}
+
+/** 文件一时被别的程序占用，过一会儿再试就好。 */
+export function isHeld(error: unknown): boolean {
+  return ['EPERM', 'EBUSY', 'EACCES'].includes((error as NodeJS.ErrnoException | undefined)?.code ?? '');
 }
 
 /** 复制并落盘，保留权限位。只读文件打不开来落盘，由系统稍后写入。 */

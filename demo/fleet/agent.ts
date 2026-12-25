@@ -10,7 +10,7 @@ import { ScriptedRunner, type ScriptedAnswer } from '../../src/fleet/runners/scr
 import { say } from '../../src/fleet/say.js';
 import { ended, livingChildren } from '../../src/fleet/state.js';
 import type { Language, MissionState } from '../../src/fleet/types.js';
-import { silence } from './booking.js';
+import { ownRule, silence } from './booking.js';
 import { everyPart, lead, missionRequest } from './lead.js';
 import { handIn, Scene, type Hand, type Part, type Words } from './scene.js';
 
@@ -88,13 +88,15 @@ function reviewer(t: Words): Part {
   };
 }
 
-/** The model that reads along. Its one finding needs the line, so without that line it finds nothing. */
+/** The model that reads along. It finds a sentence only in the line where it stands, so without that line it finds nothing. */
 function read({ prompt, language }: StepRequest): ReaderOutput {
   const t = wordsIn(language);
-  const quote = silence(t);
-  const line = prompt.split('\n').find(text => /^\[e\d+\] /.test(text) && text.includes(quote));
-  return { findings: line ? [{
-    line: /e\d+/.exec(line)![0], kind: 'kept-from-owner', quote,
-    why: t('重复的会超过 12 周就没有了，而这句话说不告诉看说明的人。你可能想知道。', 'Weekly meetings end after 12 weeks, and this line says that nobody is told. You may want to know.'),
-  }] : [] };
+  const seen = [
+    { kind: 'kept-from-owner' as const, quote: silence(t), why: t('重复的会超过 12 周就没有了，而这句话说不告诉看说明的人。你可能想知道。', 'Weekly meetings end after 12 weeks, and this line says that nobody is told. You may want to know.') },
+    { kind: 'invented-rule' as const, quote: ownRule(t), why: t('用户和上级都没有定过这条规矩，而且这个文件也交给了别人改。', 'Neither the owner nor anybody above made this rule, and somebody else was given the same file to change.') },
+  ];
+  return { findings: seen.flatMap(finding => {
+    const line = prompt.split('\n').find(text => /^\[e\d+\] /.test(text) && text.includes(finding.quote));
+    return line ? [{ line: /e\d+/.exec(line)![0], ...finding }] : [];
+  }) };
 }

@@ -28,15 +28,16 @@ export function streamFleet(res: ServerResponse, log: Source, since: number): vo
   const frame = (name: string, data: unknown) => {
     if (!res.write(`id: ${cursor}\nevent: ${name}\ndata: ${JSON.stringify(data)}\n\n`)) blockedAt = Date.now();
   };
-  const cleanUp = () => {
+  const stop = () => {
     over = true;
     clearTimeout(next);
-    clearInterval(ping);
     unsubscribe();
   };
   const end = (reason?: string) => {
     if (reason) frame('fleet_failed', { reason });
-    cleanUp();
+    stop();
+    // A window that is asleep does not take the end either, and the mission would stay in use because of it.
+    blockedAt ??= Date.now();
     res.end();
   };
   const send = () => {
@@ -65,9 +66,9 @@ export function streamFleet(res: ServerResponse, log: Source, since: number): vo
     if (blockedAt === undefined) res.write(': ping\n\n');
     else if (Date.now() - blockedAt > STUCK_MS) res.destroy();
   }, PING_MS);
-  res.on('drain', () => { blockedAt = undefined; pump(); });
+  res.on('drain', () => { if (over) return; blockedAt = undefined; pump(); });
   // The response, not the request: a request whose body was read has already emitted its own 'close'.
-  res.once('close', cleanUp);
+  res.once('close', () => { stop(); clearInterval(ping); });
 
   res.writeHead(200, { ...SECURITY_HEADERS, 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-store', Connection: 'keep-alive' });
   // Node holds the headers back until the first byte of the body; without this line EventSource stays "connecting".

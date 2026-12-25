@@ -125,7 +125,7 @@ export function inventedRules(): Monitor {
       });
     },
     'ticket.answered'({ id, answer, by }, { state }) {
-      if (by === 'owner') owner.add(`${state.tickets[id]?.question ?? ''}\n${answer}`);
+      if (by === 'owner') owner.add(answer, state.tickets[id]?.question);
     },
   };
 }
@@ -134,15 +134,19 @@ export function inventedRules(): Monitor {
 class OwnersWords {
   private request: { hash: string; said: Said[] } = { hash: '', said: [] };
   private readonly later: Said[] = [];
+  /** What agents asked, as far as the person has answered. On its own, so that long questions push out no word of the person. */
+  private readonly asked: Said[] = [];
 
-  add(text: string): void {
-    this.later.push(...sentences(text).map(remember));
-    if (this.later.length > 1_000) this.later.splice(0, 500);
+  add(text: string, question = ''): void {
+    for (const [list, words] of [[this.later, text], [this.asked, question]] as const) {
+      list.push(...sentences(words).map(remember));
+      if (list.length > 1_000) list.splice(0, 500);
+    }
   }
 
   of({ request }: MissionState): Said[] {
     if (request.hash !== this.request.hash || !this.request.said.length) this.request = { hash: request.hash, said: sentences(request.text).map(remember) };
-    return [...this.later, ...this.request.said];
+    return [...this.later, ...this.asked, ...this.request.said];
   }
 }
 

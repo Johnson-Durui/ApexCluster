@@ -10,10 +10,13 @@
 import { z } from 'zod/v4';
 import type { ToolDefinition, ToolReply } from '../chat/types.js';
 import type { Blobs } from './contracts.js';
+import { mayBeCut } from './gate.js';
 import { covers, type Refused } from './policy.js';
+import { ownersLater } from './prompt-parts.js';
 import { bytes, clean, clip, inline } from './prompt-text.js';
 import { say } from './say.js';
 import { ended, subtree } from './state.js';
+import { testsLine } from './tests-line.js';
 import { ToolTally } from './tool-tally.js';
 import { PAGE_BYTES, ProjectFiles, ProtectedPath, tidy, ToolProblem, type Place } from './tool-files.js';
 import type { AgentRow, BoardRow, MissionState, RefusalClass, ToolDigest } from './types.js';
@@ -96,12 +99,17 @@ function fileTools({ state, agentId, access }: HostToolsInput, files: ProjectFil
     checkGrant(state, agentId, place.name);
     return place;
   };
+  const base = state.workspace?.base ?? null;
+  const lines = { path: file, from: z.number().optional().describe(words('从第几行开始', 'First line')), lines: z.number().optional().describe(words('读多少行', 'Number of lines')) };
   const readers = [
     tool('list_files', 'list', words('列出项目文件。', 'Lists the files of the project.'), { path: area },
       ({ path = '.' }) => tidy(path), ({ path = '.' }) => files.list(files.locate(path))),
-    tool('read_file', 'read', words('读一个文本文件，一次最多 24 KB。', 'Reads a text file, at most 24 KB at a time.'),
-      { path: file, from: z.number().optional().describe(words('从第几行开始', 'First line')), lines: z.number().optional().describe(words('读多少行', 'Number of lines')) },
-      ({ path }) => tidy(path), ({ path, from, lines }) => files.read(files.locate(path), from, lines)),
+    base === null ? tool('read_file', 'read', words('读一个文本文件，一次最多 24 KB。', 'Reads a text file, at most 24 KB at a time.'), lines,
+      ({ path }) => tidy(path), ({ path, from, lines }) => files.read(files.locate(path), from, lines))
+      : tool('read_file', 'read', words('读一个文本文件，一次最多 24 KB。version 写 before，读到的是任务开始时的样子，包括后来删掉的文件。',
+        'Reads a text file, at most 24 KB at a time. With version "before" you get it as it was when the mission began, also a file that has been deleted since.'),
+      { ...lines, version: z.enum(['now', 'before']).optional() }, ({ path }) => tidy(path),
+      ({ path, from, lines, version }) => version === 'before' ? files.readAt(base, files.locate(path), from, lines) : files.read(files.locate(path), from, lines)),
     tool('search_files', 'search', words('在文件里找一段文字，不区分大小写，不是正则表达式。', 'Finds a text in the files. It ignores case and is not a regular expression.'),
       { text: z.string(), path: area }, ({ text }) => text, ({ text, path = '.' }) => files.search(text, files.locate(path))),
   ];
@@ -152,8 +160,10 @@ function recordTools({ state, agentId, blobs }: HostToolsInput): Tool[] {
   const tools = [
     tool('search_board', 'board', words('在公告板上查找其他智能体已经弄清楚的事实。', 'Looks on the board for facts that other agents have found out.'), { text: z.string() }, ({ text }) => text, searchBoard),
     tool('read_board', 'board', words('读公告板上的一条，编号形如 b12。', 'Reads one entry of the board, with an id such as b12.'), { id: z.string(), page }, ({ id }) => id, readBoard),
-    tool('read_request', 'other', words('读用户的原话。', 'Reads the words of the owner.'), { page }, () => 'request', async ({ page: number }) =>
-      paged(state, words('用户的原话', 'The words of the owner'), state.request.ref ? await blobs.get(state.request.ref) : state.request.text, number)),
+    tool('read_request', 'other', words('读用户的原话，以及用户后来说的话。', 'Reads the words of the owner, with what they said later.'), { page }, () => 'request', async ({ page: number }) => {
+      const request = state.request.ref ? await blobs.get(state.request.ref) : state.request.text;
+      return paged(state, words('用户的原话', 'The words of the owner'), [request, await ownersLater(state, blobs)].filter(Boolean).join('\n\n'), number);
+    }),
   ];
   const { role } = state.agents[agentId]!;
   if (role !== 'lead' && role !== 'manager') return tools;
@@ -228,10 +238,11 @@ const head = ({ language }: MissionState, { id, title, status, why }: AgentRow) 
 
 function facts({ language }: MissionState, { report }: AgentRow): string {
   const { outcome, gate, facts: known } = report!;
-  const files = known.files.length ? `${known.files.length} (${inline(known.files.join(', '), 1_000)})` : '0';
+  const runs = testsLine(known.tests, language);
+  const files = known.files.length ? `${mayBeCut(known.files) ? say(language, '至少 ', 'at least ') : ''}${known.files.length} (${inline(known.files.join(', '), 1_000)})` : '0';
   const lines = [
     `${say(language, '自报结果', 'Outcome it states')}: ${outcome}`,
-    `${say(language, '程序核对：改动文件', 'Found by the program: changed files')} ${files}, ${say(language, '收据', 'receipt')} ${known.verdict ?? '-'}, ${say(language, '被拒绝的操作', 'refusals')} ${known.refusals}, ${say(language, '下级未完成', 'children failed or stopped')} ${known.children.failed + known.children.stopped}`,
+    `${say(language, '程序核对：改动文件', 'Found by the program: changed files')} ${files}, ${say(language, '收据', 'receipt')} ${known.verdict ?? '-'}${runs && ` (${runs})`}, ${say(language, '被拒绝的操作', 'refusals')} ${known.refusals}, ${say(language, '下级未完成', 'children failed or stopped')} ${known.children.failed + known.children.stopped}`,
     ...gate.map(({ said, fact }) => `${say(language, '对不上', 'Does not fit')}: ${inline(said)} / ${inline(fact)}`),
   ];
   return lines.join('\n');

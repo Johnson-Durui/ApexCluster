@@ -51,6 +51,8 @@ export interface AgentDetail {
   result: string | null;
   steps: AgentStep[];
   messages: (MessageRow & { body: string | null })[];
+  /** How many messages came before these. They are only in the log. */
+  older: number;
   refusals: RefusalRow[];
 }
 export type ControlAction = 'pause' | 'resume' | 'finish' | 'stop';
@@ -76,7 +78,8 @@ export const fleetApi = {
   setup: (workspaceId: string | null, signal?: AbortSignal) => api.get<FleetSetup>(`${root}/setup${workspaceId ? `?workspace=${encodeURIComponent(workspaceId)}` : ''}`, signal),
   selftest: (signal?: AbortSignal) => api.get<SelfTest>(`${root}/selftest`, signal),
   create: (order: MissionOrder) => api.post<MissionSnapshot>(`${root}/missions`, order),
-  halt: () => api.post<unknown>(`${root}/halt`),
+  /** Answers with the missions that it caught. */
+  halt: () => api.post<{ missions: MissionSummary[] }>(`${root}/halt`),
 
   mission: (id: string, signal?: AbortSignal) => api.get<MissionSnapshot>(at(id), signal),
   agent: (id: string, agentId: string, signal?: AbortSignal) => api.get<AgentDetail>(at(id, 'agents', agentId), signal),

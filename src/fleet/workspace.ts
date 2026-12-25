@@ -31,7 +31,8 @@ export interface FleetWorkspaceDeps {
   missionId: string;
   /** Holds the folders of all missions. Keep it short: Windows stops at 260 characters. */
   root: string;
-  source: { id: string; label: string; path: string };
+  /** `tip`: the last commit of the trunk that the log of the mission knows. */
+  source: { id: string; label: string; path: string; tip?: string | null };
   receipts: FleetReceipts;
   checks: string[];
   language: Language;
@@ -41,11 +42,15 @@ export interface FleetWorkspaceDeps {
 /** Where a mission begins. base null: the folder is no repository, or nothing in it has been committed. */
 interface Start { top: string; inside: string; branch: string | null; base: string | null }
 interface Ready { rooms: Rooms; lane: Lane; top: string; inside: string }
-/** Kept beside the rooms: after a restart nothing else tells where the mission began. */
-interface Origin { base: string; branch: string | null }
+/** Kept beside the rooms: after a restart nothing else tells where the mission began. `packages`: missing in old ones. */
+interface Origin { base: string; branch: string | null; packages?: string[] }
 interface ReadingRoom { name: string; commit: string | null; readers: number }
+/** The rooms of the readers, and those in which one change can be seen. */
+const ROOMS_TO_READ = /^(read|view)-\d+$/;
 
 const PATCH_BYTES = 256 * 1024;
+/** Two missions may bring their work into the same folder. The second one begins when the first is through. */
+const atTheFolder = new Map<string, Gate>();
 const MISSION_ID = /^[A-Za-z0-9][\w-]{0,63}$/;
 const AGENT_ID = /^[a-z]\d{1,6}$/;
 /** merge-tree with --merge-base */
@@ -68,7 +73,7 @@ async function startOf(folder: string): Promise<Start | null> {
   const top = realpathSync.native(repository.top);
   const inside = repository.prefix.replace(/\/$/, '');
   const git = await FleetGit.open(top);
-  const branch = await git.value(['symbolic-ref', '--quiet', '--short', 'HEAD'], { ok: [0, 1] }) || null;
+  const branch = await git.branch();
   // A folder that the commit does not know, for example an ignored one, would be missing in every worktree.
   const known = await git.run(['rev-parse', '--verify', '--quiet', `HEAD:${inside}`], { ok: [0, 1, 128] });
   return { top, inside, branch, base: known.code ? null : await git.commitOf('HEAD') };
@@ -85,6 +90,9 @@ class Workspace implements FleetWorkspace {
   private closed = false;
   private readonly slots = new Map<string, Promise<string>>();
   private readonly reads: ReadingRoom[] = ['read-1', 'read-2'].map(name => ({ name, commit: null, readers: 0 }));
+  private readonly views: ReadingRoom[] = [];
+  /** So that a room which is given up gets a successor with another name. */
+  private made = 2;
   private newest: ReadingRoom | null = null;
   /** Slots that are being cleared away. The end of an agent and the end of the mission may both be at it. */
   private readonly leaving = new Map<string, Promise<void>>();
@@ -97,8 +105,10 @@ class Workspace implements FleetWorkspace {
     this.info = { id, label, path: folder, base: null, branch: null, trunk: null, tip: null };
   }
 
-  prepare(): Promise<WorkspaceInfo> {
-    return this.door.run(async () => this.ready && !this.closed ? this.info : this.open());
+  async prepare(): Promise<WorkspaceInfo> {
+    const isOpen = () => this.ready !== null && !this.closed;
+    // Whoever only wants to know does not wait until a folder for readers is written out.
+    return isOpen() ? this.info : this.door.run(async () => isOpen() ? this.info : this.open());
   }
 
   private async open(): Promise<WorkspaceInfo> {
@@ -111,11 +121,13 @@ class Workspace implements FleetWorkspace {
     const git = await FleetGit.open(start.top);
     await this.assertVersion(git);
     const { base, branch } = earlier ?? { base: start.base, branch: start.branch };
+    // The person may be on a branch now whose .gitignore says nothing of them. They are the same packages all the same.
+    const packages = [...new Set([...earlier?.packages ?? [], ...await installedPackages(git, base)])].filter(folder => existsSync(path.join(start.top, folder)));
     const trunk = this.branch('trunk');
-    const tip = await this.openTrunk(git, { base, branch }, earlier !== null);
+    const tip = await this.openTrunk(git, { base, branch, packages }, earlier !== null);
     this.info = { ...this.info, base, branch, trunk, tip };
 
-    const rooms = new Rooms(this.home, start.top, await installedPackages(git, base));
+    const rooms = new Rooms(this.home, start.top, packages);
     const lane = new Lane({
       missionId: this.deps.missionId, rooms, room: laneRoom(start.top), trunk: `refs/heads/${trunk}`, base, inside: start.inside,
       checks: this.deps.checks, language: this.deps.language, receipts: this.deps.receipts, heavy: this.deps.heavy,
@@ -127,17 +139,45 @@ class Workspace implements FleetWorkspace {
     return this.info;
   }
 
-  async reading(): Promise<{ folder: string; commit: string; release(): void }> {
+  async reading(): Promise<{ folder: string; commit: string; release(spoiled?: boolean): void }> {
     if (this.info.base === null) return { folder: this.info.path, commit: '', release: () => undefined };
     const { folder, room } = await this.door.run(async () => {
       const { rooms, inside } = this.writable();
       const fresh = await this.freshRoom(rooms);
       return { folder: path.join(rooms.folder(fresh.name), inside), room: fresh };
     });
+    return { folder, commit: room.commit!, release: this.releaseOf(this.reads, room) };
+  }
+
+  async viewing(commit: string): Promise<{ folder: string; release(spoiled?: boolean): void }> {
+    const { rooms, inside } = this.writable();
+    let room = this.views.find(({ readers }) => !readers);
+    if (!room) this.views.push(room = { name: `view-${++this.made}`, commit: null, readers: 0 });
+    room.readers++;
+    const release = this.releaseOf(this.views, room);
+    try {
+      if (room.commit !== commit) {
+        room.commit = null;
+        await rooms.layOut(await enter(await rooms.open(room.name, commit)), commit);
+        room.commit = commit;
+      }
+      return { folder: path.join(rooms.folder(room.name), inside), release };
+    } catch (error) {
+      release();
+      throw error;
+    }
+  }
+
+  /** `spoiled`: a program may still be in there. Nobody gets this room any more. */
+  private releaseOf(all: ReadingRoom[], room: ReadingRoom): (spoiled?: boolean) => void {
     let reading = true;
-    return {
-      folder, commit: room.commit!,
-      release: () => { if (reading) room.readers--; reading = false; },
+    return spoiled => {
+      if (reading) room.readers--;
+      reading = false;
+      const place = all.indexOf(room);
+      if (!spoiled || place < 0) return;
+      if (all === this.reads) all[place] = { name: `read-${++this.made}`, commit: null, readers: 0 };
+      else all.splice(place, 1);
     };
   }
 
@@ -155,10 +195,13 @@ class Workspace implements FleetWorkspace {
   }
 
   async checkpoint(agentId: string, title: string): Promise<{ commit: string; files: string[]; patch: string } | null> {
-    const { rooms, inside } = this.writable();
-    const room = await this.room(agentId);
-    const commit = await rooms.commit(room, this.branch(agentId), title).catch(error => { throw this.forAuthor(error); });
-    const git = await FleetGit.open(room);
+    const { rooms } = this.writable();
+    return this.changeOf(await rooms.commit(await this.room(agentId), this.branch(agentId), title).catch(error => { throw this.forAuthor(error); }));
+  }
+
+  async changeOf(commit: string): Promise<{ commit: string; files: string[]; patch: string } | null> {
+    const { top, inside } = this.writable();
+    const git = await FleetGit.open(top);
     const { base, files } = await git.ownChange(this.trunkRef, commit);
     if (!files.length) return null;
     const patch = await git.run(['diff', '--no-color', '--src-prefix=a/', '--dst-prefix=b/', '-M', base, commit], { maxBytes: PATCH_BYTES, allowCut: true });
@@ -170,6 +213,11 @@ class Workspace implements FleetWorkspace {
     const { rooms, inside } = this.writable();
     const { state, files } = await rooms.bringIn(await this.room(agentId), this.branch(agentId), this.trunkRef);
     return { state, files: files.map(file => localName(inside, file)) };
+  }
+
+  async startOver(agentId: string): Promise<void> {
+    const { rooms } = this.writable();
+    await rooms.startOver(await this.room(agentId), this.branch(agentId), this.trunkRef);
   }
 
   drop(agentId: string): Promise<void> {
@@ -203,6 +251,12 @@ class Workspace implements FleetWorkspace {
     return this.ready ? this.ready.lane.land(candidate, onTesting, mayLand) : this.noTrunk();
   }
 
+  async test(candidate: Parameters<FleetWorkspace['test']>[0], mayLand?: () => boolean): Promise<Landing> {
+    return this.ready ? this.ready.lane.test(candidate, mayLand) : this.noTrunk();
+  }
+
+  async cancel(candidateId: string): Promise<void> { await this.ready?.lane.cancel(candidateId); }
+
   async takeBack(candidateId: string, commit: string): Promise<Landing> {
     return this.ready ? this.ready.lane.takeBack(candidateId, commit) : this.noTrunk();
   }
@@ -223,9 +277,13 @@ class Workspace implements FleetWorkspace {
     const { top } = this.writable();
     const { branch, trunk } = this.info;
     const git = await FleetGit.open(top);
-    const tip = await git.commitOf(this.trunkRef);
-    if (!tip) throw new Error(this.say(`分支 ${trunk} 不见了。`, `The branch ${trunk} is gone.`));
-    return moveForward(git, { branch, trunk: trunk!, tip, language: this.deps.language });
+    const gate = atTheFolder.get(top) ?? new Gate(1);
+    atTheFolder.set(top, gate);
+    return gate.run(async () => {
+      const tip = await git.commitOf(this.trunkRef);
+      if (!tip) throw new Error(this.say(`分支 ${trunk} 不见了。`, `The branch ${trunk} is gone.`));
+      return moveForward(git, { branch, trunk: trunk!, base: this.info.base!, tip, language: this.deps.language });
+    });
   }
 
   receipt(receiptId: string): { html: Buffer; name: string } | null {
@@ -250,9 +308,9 @@ class Workspace implements FleetWorkspace {
     await Promise.all([...new Set([...rooms.names(AGENT_ID), ...branches])].map(agentId => few.run(async () => {
       try { await this.drop(agentId); } catch (error) { failed.set(agentId, (error as Error).message); }
     })));
-    for (const name of [...this.reads.map(room => room.name), laneRoom(top)]) await rooms.close(name);
+    for (const name of [...rooms.names(ROOMS_TO_READ), laneRoom(top)]) await rooms.close(name);
     await rooms.sweep(new Set(failed.keys()));
-    for (const room of this.reads) room.commit = null;
+    for (const room of [...this.reads, ...this.views]) room.commit = null;
     this.slots.clear();
     this.ready = null;
     if (failed.size) throw new Error([...failed.values()].join('\n'));
@@ -302,19 +360,28 @@ class Workspace implements FleetWorkspace {
     return room;
   }
 
-  /** The trunk of this mission, made at the first start and found again at every later one. */
+  /**
+   * The trunk of this mission, made at the first start and found again at every later one. When somebody has deleted it
+   * since, it begins where it ended: at the last commit that the log knows, which git keeps for some weeks.
+   */
   private async openTrunk(git: FleetGit, origin: Origin, again: boolean): Promise<string> {
     // The branch is ours alone, so a lock on it can only be left from a program that was killed.
-    await rm(path.join(sharedFolder(git.folder), `${this.trunkRef}.lock`), { force: true });
+    // Where a branch called flt stands there is no folder for one. That is told below, in words.
+    await rm(path.join(sharedFolder(git.folder), `${this.trunkRef}.lock`), { force: true }).catch(error => { if (error.code !== 'ENOTDIR') throw error; });
     const tip = await git.commitOf(this.trunkRef);
     if (tip && again) return tip;
     if (tip) throw new Error(this.say(`分支 ${this.trunkRef} 已经在了，但它从哪里开始的记录不见了。`, `The branch ${this.trunkRef} exists, but the record of where it began is gone.`));
     for (const taken of ['flt', `flt/${this.deps.missionId}`]) {
       if (await git.commitOf(`refs/heads/${taken}`)) throw new Error(this.say(`你的仓库里有一个分支就叫 ${taken}，git 因此不能再建 ${taken}/ 下面的分支。请先给它改名。`, `Your repository has a branch called ${taken}, so git cannot make branches below ${taken}/. Rename it first.`));
     }
+    const last = (again && this.deps.source.tip) || origin.base;
+    if (!await git.commitOf(last)) {
+      throw new Error(this.say(`分支 ${this.branch('trunk')} 被删掉了，它的最后一个提交 ${last.slice(0, 12)} 也已经不在 git 里，所以这个任务不能继续。`,
+        `The branch ${this.branch('trunk')} was deleted, and its last commit ${last.slice(0, 12)} is not in git any more, so this mission cannot go on.`));
+    }
     writeFileAtomicSync(this.originFile, JSON.stringify(origin));
-    if (!await git.moveRef(this.trunkRef, origin.base, null, 'fleet: open')) throw new Error(`Somebody else made ${this.trunkRef}`);
-    return origin.base;
+    if (!await git.moveRef(this.trunkRef, last, null, 'fleet: open')) throw new Error(`Somebody else made ${this.trunkRef}`);
+    return last;
   }
 
   private async assertVersion(git: FleetGit): Promise<void> {

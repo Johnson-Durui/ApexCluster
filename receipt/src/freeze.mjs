@@ -48,11 +48,38 @@ function view(repo, work, folder = repo.top) {
   return { index, cwd: folder, env: { GIT_DIR: repo.gitDir, GIT_WORK_TREE: folder, GIT_INDEX_FILE: index, GIT_OBJECT_DIRECTORY: objects } };
 }
 
+/** What has this name in the folder. Where a folder has become a file there is nothing below it, and only Windows calls that "not found". */
+function standing(file) {
+  try { return lstatSync(file); } catch (error) {
+    if (error.code === 'ENOENT' || error.code === 'ENOTDIR') return undefined;
+    throw error;
+  }
+}
+
 /** Files in the folder that are not what our index says. Every file is read, whatever its date claims. */
 function altered(at, options) {
   distrust(at.index);
-  return [...new Set(list(git(['ls-files', '-z', '--modified', '--deleted', ...options], at)))];
+  const names = [...new Set(list(git(['ls-files', '-z', '--modified', '--deleted', ...options], at)))];
+  const same = names.length ? asStored(names, at) : names;
+  return names.filter(name => !same.includes(name));
 }
+
+/**
+ * Those that hold exactly the bytes git has stored. Git calls them modified all the same when .gitattributes asks for
+ * other line ends than they were committed with, and nothing that anybody could write into them would change that.
+ */
+function asStored(names, at) {
+  // Git takes one name in a line here, and takes a quotation mark for the start of a quotation.
+  const files = names.filter(name => !/^"|\n/.test(name) && standing(path.join(at.cwd, name))?.isFile());
+  if (!files.length) return [];
+  const known = new Map(list(git(['ls-files', '-z', '--stage'], at)).map(line => /^\d+ (\w+) 0\t([\s\S]+)$/.exec(line)).filter(Boolean).map(([, id, name]) => [name, id]));
+  const found = lines(git(['hash-object', '--no-filters', '--stdin-paths'], { ...at, input: files.map(name => `${name}\n`).join('') }));
+  return files.filter((name, index) => known.get(name) === found[index]);
+}
+
+/** Links (120000) and submodules (160000) of a tree. */
+const specialIn = (tree, at) => list(git(['ls-tree', '-r', '-z', tree], at)).map(line => /^(120000|160000) \w+ ([0-9a-f]+)\t([\s\S]+)$/.exec(line)).filter(Boolean)
+  .map(([, mode, id, file]) => ({ mode, id, path: file }));
 
 /** The tree git would commit right now, submodules included with their own uncommitted work. */
 export function snapshot(repo, work, maxFile) {
@@ -65,7 +92,7 @@ export function snapshot(repo, work, maxFile) {
     const [, tag, mode, file] = line[0] === '?' ? [, '?', '', line.slice(2)] : /^(.) (\d+) \w+ \d\t([\s\S]+)$/.exec(line);
     return { tag, file, module: mode === '160000' };
   });
-  const found = file => lstatSync(path.join(repo.top, file), { throwIfNoEntry: false });
+  const found = file => standing(path.join(repo.top, file));
   // Those marks go, in our index, so that what really lies in the folder is frozen. Only a file that a sparse checkout
   // left out keeps its mark: it is taken from the index, and the paper names it.
   const absent = entries.filter(({ tag, file }) => /s/i.test(tag) && !found(file)).map(({ file }) => file);
@@ -86,14 +113,14 @@ export function snapshot(repo, work, maxFile) {
     git(['update-index', '--remove', '-z', '--stdin'], { ...at, input: `${submodules.join('\0')}\0` });
   } else git(['add', '-A'], at);
   const tree = git(['write-tree'], at).trim();
-  const special = list(git(['ls-tree', '-r', '-z', tree], at)).map(line => /^(120000|160000) \w+ ([0-9a-f]+)\t([\s\S]+)$/.exec(line)).filter(Boolean);
-  const modules = special.filter(([, mode]) => mode === '160000').map(([, , commit, file]) => {
+  const special = specialIn(tree, at);
+  const modules = special.filter(({ mode }) => mode === '160000').map(({ id: commit, path: file }) => {
     const folder = path.join(repo.top, file);
     if (!existsSync(path.join(folder, '.git'))) return { path: file, commit, tree: null, changed: false };
     const inner = snapshot(open(folder), work, maxFile);
     return { path: file, commit, tree: inner.tree, changed: inner.tree !== treeOf(inner.repo, commit) || inner.modules.some(item => item.changed), inner };
   });
-  return { repo, tree, modules, absent: [...new Set(absent)], at, links: special.filter(([, mode]) => mode === '120000').map(([, , id, file]) => ({ path: file, id })) };
+  return { repo, tree, modules, absent: [...new Set(absent)], at, links: special.filter(({ mode }) => mode === '120000').map(({ id, path: file }) => ({ path: file, id })) };
 }
 
 /** Files that are not in the folder and were frozen as the index has them. */
@@ -135,7 +162,9 @@ export function untreated(parts) {
  */
 export function freeze(repo, target, work, maxFile, tree) {
   if (tree) {
-    const frozen = { repo, tree, modules: [], links: [], absent: [], at: view(repo, work) };
+    const at = view(repo, work);
+    const links = specialIn(tree, at).filter(({ mode }) => mode === '120000').map(({ id, path: file }) => ({ path: file, id }));
+    const frozen = { repo, tree, modules: [], links, absent: [], at };
     return { frozen, parts: unpack(frozen, target, work) };
   }
   for (let attempt = 1; ; attempt++) {

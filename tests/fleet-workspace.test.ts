@@ -250,6 +250,97 @@ describe('the files of a mission', { concurrency: 5 }, () => {
     assert.deepEqual(git(folder, 'for-each-ref', '--format=%(refname:short)', 'refs/heads/flt').split('\n'), ['flt/m-1/a2', 'flt/m-1/trunk', 'flt/m-10/a1'], 'and what belongs to another mission is not touched');
   });
 
+  test('a trunk that somebody has deleted begins again where it ended, or the mission says that it cannot go on', async () => {
+    const { folder, home, base } = repository({ 'a.txt': 'a\n' });
+    const files = mission(folder, home);
+    await files.prepare();
+    const { commit: tip } = await files.land({ id: 'c1', agentId: 'a1', title: 'b', commit: commitOn(folder, base, { 'b.txt': 'b\n' }), paths: ['.'] }, nothing);
+    await files.dispose(true);
+    git(folder, 'branch', '-D', 'flt/m-1/trunk');
+    const source = { id: 'w1', label: 'Project', path: folder };
+    const again = mission(folder, home, { source: { ...source, tip } });
+    assert.equal((await again.prepare()).tip, tip);
+    assert.deepEqual((await again.landedSince(base)).map(({ candidateId }) => candidateId), ['c1']);
+    await again.dispose(true);
+    git(folder, 'branch', '-D', 'flt/m-1/trunk');
+    await assert.rejects(mission(folder, home, { source: { ...source, tip: 'f'.repeat(40) } }).prepare(), /trunk was deleted, and its last commit f{12} is not in git any more, so this mission cannot go on/);
+  });
+
+  test('work that the person took back is gone from the folder of its author, and can still be found', async () => {
+    const { folder, home } = repository({ 'a.txt': 'a\n' });
+    const files = mission(folder, home);
+    await files.prepare();
+    const slot = await files.slot('a1');
+    write(slot.folder, { 'a.txt': 'mine\n', 'b.txt': 'mine\n' });
+    const { commit } = (await files.checkpoint('a1', 'b'))!;
+    const landing = await files.land({ id: 'c1', agentId: 'a1', title: 'b', commit, paths: ['.'] }, nothing);
+    assert.equal((await files.takeBack('c1', landing.commit!)).state, 'landed');
+    write(slot.folder, { 'c.txt': 'half done\n' });
+    await files.startOver('a1');
+    assert.deepEqual([read(slot.folder, 'a.txt'), existsSync(path.join(slot.folder, 'b.txt')), existsSync(path.join(slot.folder, 'c.txt'))], ['a\n', false, false]);
+    assert.equal(await files.checkpoint('a1', 'nothing'), null, 'so it is not handed in a second time');
+    assert.equal(git(folder, 'show', 'flt/m-1/a1^:c.txt'), 'half done');
+  });
+
+  test('whoever checks a change sees exactly that commit, whatever its author does meanwhile', async () => {
+    const { folder, home } = repository({ '.gitignore': 'notes.txt\n', 'a.txt': 'a\n' });
+    const files = mission(folder, home);
+    await files.prepare();
+    const slot = await files.slot('a1');
+    write(slot.folder, { 'b.txt': 'handed in\n', 'notes.txt': 'only here\n' });
+    const { commit } = (await files.checkpoint('a1', 'b'))!;
+    write(slot.folder, { 'b.txt': 'later\n' });
+    const [one, two] = await Promise.all([files.viewing(commit), files.viewing(git(folder, 'rev-parse', 'flt/m-1/trunk'))]);
+    assert.deepEqual(readdirSync(one.folder).sort(), ['.git', '.gitignore', 'a.txt', 'b.txt']);
+    assert.equal(read(one.folder, 'b.txt'), 'handed in\n');
+    assert.ok(!existsSync(path.join(two.folder, 'b.txt')), 'and two of them do not share a folder');
+    assert.deepEqual((await files.changeOf(commit))!.files, ['b.txt']);
+    one.release(true); // a program may still be in there
+    two.release();
+    const next = await files.viewing(commit);
+    assert.notEqual(next.folder, one.folder);
+    next.release();
+  });
+
+  test('the packages are lent also when the person is on a branch now whose .gitignore does not name them', async () => {
+    const { folder, home } = repository({ '.gitignore': 'node_modules/\n', 'package.json': '{}', 'node_modules/dep/index.js': 'dep\n' });
+    const files = mission(folder, home);
+    await files.prepare();
+    await files.dispose(true);
+    git(folder, 'switch', '-q', '-c', 'old');
+    write(folder, { '.gitignore': 'nothing\n' });
+    git(folder, 'commit', '-q', '-am', 'an old state');
+    const again = mission(folder, home);
+    await again.prepare();
+    assert.equal(read((await again.slot('a1')).folder, 'node_modules/dep/index.js'), 'dep\n');
+  });
+
+  test('what stands in the mission is known at once, also while a folder for readers is written out', async () => {
+    const { folder, home } = repository({ 'a.txt': 'a\n' });
+    const files = mission(folder, home);
+    await files.prepare();
+    let isWritten = false;
+    const reading = files.reading().then(room => { isWritten = true; return room; });
+    await files.prepare();
+    assert.equal(isWritten, false);
+    (await reading).release();
+  });
+
+  test('two missions that bring their work into one folder at the same moment: one is there, and nothing of the other is left', async () => {
+    const { folder, home, base } = repository({ 'a.txt': 'a\n' });
+    const both = await Promise.all(['m-1', 'm-2'].map(async (missionId, index) => {
+      const files = mission(folder, home, { missionId });
+      await files.prepare();
+      await files.land({ id: 'c1', agentId: 'a1', title: missionId, commit: commitOn(folder, base, { [`${missionId}.txt`]: 'x\n' }), paths: ['.'] }, nothing);
+      return { files, own: `m-${index + 1}.txt` };
+    }));
+    const ends = await Promise.all(both.map(({ files }) => files.promote()));
+    assert.equal(ends.filter(end => 'commit' in end).length, 1);
+    const winner = both[ends.findIndex(end => 'commit' in end)]!.own;
+    assert.deepEqual([git(folder, 'status', '--porcelain'), readdirSync(folder).sort()], ['', ['.git', 'a.txt', winner]]);
+    assert.deepEqual(ends.find(end => 'ahead' in end), { ahead: git(folder, 'rev-parse', 'HEAD') }, 'the other one takes these commits in first');
+  });
+
   test('promote refuses with a reason and leaves the folder of the person as it is', async () => {
     const { folder, home, base } = repository({ 'a.txt': 'a\n', 'b.txt': 'b\n' });
     const files = mission(folder, home);

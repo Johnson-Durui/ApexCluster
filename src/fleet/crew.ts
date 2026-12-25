@@ -4,11 +4,11 @@ import { FilesInTheWay, type Blobs, type EngineClock, type FleetWorkspace, type 
 import { checkReport, factsOf } from './gate.js';
 import type { Change, Lane } from './landing.js';
 import {
-  costOf, digestsOf, estimate, folderFor, isRunnersFault, isWriter, judge, renew, requestFor, runStep, steadily, wasDead, type Folder, type Launch, type Verdict,
+  costOf, digestsOf, estimate, folderFor, isRunnersFault, isWriter, judge, mayUse, renew, requestFor, runStep, steadily, wasDead, type Folder, type Launch, type Verdict,
 } from './launch.js';
 import type { Ledger } from './ledger.js';
-import { blockingQuestions, hasUnread, unreadWords } from './loose-ends.js';
-import { badEnd, readFirst, sideBySide, stillOpen } from './notice-words.js';
+import { blockingQuestions, earlierPoints, hasUnread, lettersTo, unreadWords } from './loose-ends.js';
+import { badEnd, neverRead, readFirst, repeatThese, sameAgain, sideBySide, stillOpen } from './notice-words.js';
 import { LEAD } from './opening.js';
 import type { StepOutput } from './output.js';
 import { DEAD_LAUNCHES, Pauses } from './pauses.js';
@@ -50,8 +50,8 @@ export interface CrewHost {
   readonly reading: boolean;
   /** The lead has failed or is to be stopped, and with it everybody else. */
   leadEnding(): void;
-  /** The lead has no money for another step. The person decides what becomes of the mission. */
-  leadIsBroke(): void;
+  /** The lead or the whole mission has no money for another step. The person decides what becomes of the mission. */
+  isBroke(who: 'lead' | 'mission'): void;
   leadEnded(): void;
 }
 
@@ -68,6 +68,8 @@ export class Crew {
   private readonly commits = new Map<string, string>();
   /** Authors that were asked to put their folder in order. Those that did not have failed the next time. */
   private readonly asked = new Set<string>();
+  /** New writers whose folder is being made. They hold no place at a runner, so they are counted here: git would write too many folders at once. */
+  private readonly making = new Set<string>();
 
   constructor(private readonly host: CrewHost) {
     this.pauses = new Pauses(host.ledger, () => host.clock.now());
@@ -92,7 +94,8 @@ export class Crew {
   /** Starts steps until a limit is reached or nobody is ready. */
   fill(): void {
     const full = new Set<RunnerKind>();
-    const may = (agent: AgentRow) => !this.running.has(agent.id) && !full.has(agent.seat.runner) && !pauseOf(this.state, agent.seat) && !this.isStopping(agent.id);
+    const may = (agent: AgentRow) => !this.running.has(agent.id) && !full.has(agent.seat.runner) && !pauseOf(this.state, agent.seat) && !this.isStopping(agent.id)
+      && !(isNew(agent) && this.making.size >= (this.host.runners.get(agent.seat.runner)?.concurrency ?? 1));
     while (this.running.size < this.state.limits.running) {
       const agent = this.turns.next(this.state, may);
       if (!agent) return;
@@ -107,13 +110,22 @@ export class Crew {
   private async step(id: string, release: () => void): Promise<void> {
     const { host } = this;
     const controller = new AbortController();
+    const { signal } = controller;
     this.running.set(id, controller);
     let folder: Folder | undefined;
     try {
-      folder = await steadily(() => folderFor(this.state, this.state.agents[id]!, host.workspace));
-      const place = folder;
-      const launch = await host.exclusive(() => this.prepare(id, place, controller.signal));
-      if (launch) await this.carryOut(id, launch, release, controller.signal);
+      const agent = this.state.agents[id]!;
+      // Making a folder can take minutes in a large project, and no program is at work meanwhile: somebody else may have the place.
+      const first = isNew(agent);
+      if (first) { this.making.add(id); release(); }
+      const own = folder = await steadily(() => folderFor(this.state, agent, host.workspace));
+      if (first) {
+        this.making.delete(id);
+        host.wake();
+        release = await this.nextPlace(agent.seat.runner, signal);
+      }
+      const launch = await host.exclusive(() => this.prepare(id, own, signal));
+      if (launch) await this.carryOut(id, launch, release, signal);
     } catch (error) {
       if (host.ledger.log.failure || (error as NodeJS.ErrnoException).code === 'ENOSPC') throw error;
       const why = `program: ${cut((error as Error).message, 300)}`;
@@ -122,11 +134,32 @@ export class Crew {
         void this.wind(id, 'failed', why);
       });
     } finally {
-      folder?.release();
+      folder?.release(host.ledger.trace(id).loose);
+      this.making.delete(id);
       this.running.delete(id);
       release();
       host.wake();
     }
+  }
+
+  /** Waits for a place at the runner. Whoever is cut off meanwhile needs none: it does not start. */
+  private nextPlace(runner: RunnerKind, signal: AbortSignal): Promise<() => void> {
+    const { pool, runners } = this.host;
+    const none = () => undefined;
+    const take = () => runners.has(runner) && !signal.aborted ? pool.take(runner) : none;
+    return new Promise(resolve => {
+      const got = take();
+      if (got) { resolve(got); return; }
+      const look = () => {
+        const place = take();
+        if (!place) return;
+        unsubscribe();
+        signal.removeEventListener('abort', look);
+        resolve(place);
+      };
+      const unsubscribe = pool.onFree(look);
+      signal.addEventListener('abort', look);
+    });
   }
 
   private async carryOut(id: string, launch: Launch, release: () => void, signal: AbortSignal): Promise<void> {
@@ -172,8 +205,8 @@ export class Crew {
     const agent = state.agents[id]!;
     const going = state.status === 'running' || state.status === 'finishing';
     if (!going || leaving || signal.aborted || agent.status !== 'ready' || pauseOf(state, agent.seat) || this.isStopping(id)) return null;
-    const { ok, reason } = runners.get(agent.seat.runner)?.available(agent.seat) ?? { ok: false, reason: '' };
-    if (!ok) { this.pauses.pause(agent.seat, 'not_installed', reason ?? agent.seat.model); return null; }
+    const { ok, reason, missing } = runners.get(agent.seat.runner)?.available(agent.seat) ?? { ok: false, reason: '', missing: 'runner' as const };
+    if (!ok) { this.pauses.pause(agent.seat, missing === 'model' ? 'model_unavailable' : 'not_installed', reason ?? agent.seat.model); return null; }
     if (hasOneStep(state, agent) && livingChildren(state, id).length) { ledger.status(id, 'waiting', { wait: { for: 'children', until: null } }); return null; }
 
     const words = { state, agentId: id, blobs };
@@ -189,14 +222,14 @@ export class Crew {
     const promptRef = await blobs.put(`${text.system}\n\n${text.prompt}`);
     const stepId = `s${state.next.step}`;
     const afterRefusal = agent.notices.some(notice => notice.kind === 'refused');
-    ledger.write({ type: 'step.started', by: 'program', data: { id: stepId, agentId: id, n: agent.steps + 1, promptRef, read: text.read } });
+    ledger.write({ type: 'step.started', by: 'program', data: { id: stepId, agentId: id, n: agent.steps + 1, promptRef, read: text.read, notices: text.notices } });
     return { stepId, tools, last, afterRefusal, request: requestFor({ state, agent, stepId, stepRoot, folder, system: text.system, prompt: text.prompt, tools, signal }) };
   }
 
   private wrapUp(why: Means): string {
     return why === 'steps'
-      ? say(this.state.language, '这是你的最后一步。请交出已有的结果，没做的写进 open', 'This is your last step. Hand in what you have and put what was not done under open')
-      : say(this.state.language, '你的预算只够这一步。请交出已有的结果，没做的写进 open', 'Your budget is enough for this one step. Hand in what you have and put what was not done under open');
+      ? say(this.state.language, '这是你的最后一步。先把自己的任务尽量做完，再交报告，没做的写进 open', 'This is your last step. Finish what you can of your task, then hand in your report and put what was not done under open')
+      : say(this.state.language, '你的预算只够这一步。先在剩下的 token 之内把自己的任务尽量做完，再交报告，没做的写进 open', 'Your budget is enough for this one step. Finish what you can of your task within it, then hand in your report and put what was not done under open');
   }
 
   /** Writes down what a step came to, and lets the agent go on from there. */
@@ -234,7 +267,10 @@ export class Crew {
     if (!isRunnersFault(failure?.kind ?? 'unknown') && !aborted) this.pauses.count(seat, wasDead(result), failure?.message ?? '');
 
     if (lost) return;
-    if (!result.exitConfirmed) void this.wind(id, 'failed', 'unknown-exit');
+    // The person may have raised the limit while it worked. Then this was not its last step, although it was told so.
+    if (launch.last === 'budget' && purse(state, id, bytesOf(request), ledger.trace(id)).kind === 'enough') launch.last = null;
+    // While the workbench closes nobody waits long for a program. Where no folder of its own can be spoiled, that costs no agent its place.
+    if (!result.exitConfirmed && !(this.host.leaving && !isWriter(state.agents[id]!))) void this.wind(id, 'failed', 'unknown-exit');
     else if (stopping) for (const item of output?.delegate ?? []) refuse(turn, { op: 'delegate', target: item.title, class: 'owner-no', text: say(state.language, '你已经被停止，不再增加下级', 'You have been stopped, so no new agents are created') });
     else if (output) await this.follow({ ...turn, output }, launch, change);
     else if (aborted) this.putBack(id);
@@ -245,8 +281,11 @@ export class Crew {
   closeSteps(): void {
     for (const agent of Object.values(this.state.agents)) {
       if (!agent.shown || this.running.has(agent.id)) continue;
-      this.closeStep(agent, say(this.state.language, '程序在这一步中间结束了', 'The program ended during this step'), !CLI.includes(agent.seat.runner));
-      this.putBack(agent.id);
+      const sure = !CLI.includes(agent.seat.runner);
+      this.closeStep(agent, say(this.state.language, '程序在这一步中间结束了', 'The program ended during this step'), sure);
+      // What it had started may still write in its folder, so nobody works there again.
+      if (!sure && isWriter(agent) && !agent.stopping) void this.wind(agent.id, 'failed', 'unknown-exit');
+      else this.putBack(agent.id);
     }
   }
 
@@ -277,6 +316,8 @@ export class Crew {
     const { kind, message, retryAfterMs } = failure!;
     if (isRunnersFault(kind)) this.pauses.pause(agent.seat, kind, message, retryAfterMs);
     else if (status === 'budget_pause' || kind === 'budget') {
+      // It has enough itself: the person has lowered the limit of the mission, and decides what follows from that.
+      if (state.status === 'running' && mayUse(state, id).isShort) { ledger.status(id, 'ready'); this.host.isBroke('mission'); return; }
       if (last) { this.broke(id, last); return; }
       ledger.notice(id, 'budget', this.wrapUp('budget'));
     } else if (agent.misses > (dead ? DEAD_LAUNCHES : RETRIES)) {
@@ -295,13 +336,17 @@ export class Crew {
     const { state, host } = this;
     if (id !== LEAD || why !== 'budget' || !['running', 'paused'].includes(state.status)) { void this.wind(id, 'failed', why); return; }
     if (state.agents[id]!.status === 'running') host.ledger.status(id, 'ready');
-    host.leadIsBroke();
+    host.isBroke('lead');
   }
 
   private async follow(turn: Turn, launch: Launch, change: Change | null): Promise<void> {
     const { state, host: { ledger } } = this;
     const { agentId: id, output, now } = turn;
     const { stop, delegationRefused } = await applyStep({ ...turn, output: this.withoutSequel(turn, launch.last) });
+    if (delegationRefused && (output.messages.length || output.board.length)) {
+      ledger.notice(id, 'refused', say(state.language, '同一个回答里的消息和 board 已经发出去了。写了“已经派人去做”而其实没有派成的，请马上更正',
+        'The letters and board entries of the same answer have gone out. Where they say that somebody is at work and nobody is, correct that now'));
+    }
     for (const child of stop) void this.wind(child, 'stopped', 'parent');
     if (stop.length) await this.finishStops();
 
@@ -348,13 +393,53 @@ export class Crew {
     const { state, host: { ledger } } = this;
     const agent = state.agents[id]!;
     if (agent.checks && output.report!.verdict === 'none' && !ledger.trace(id).gated) {
-      this.again(id, { kind: 'gate', text: say(state.language, '你是来检查一份修改的。请在 report.verdict 里写 pass 或 fail', 'You were asked to check a change. Say pass or fail in report.verdict') });
-    } else if (this.owesStep(id)) this.again(id, readFirst(state.language));
+      await this.handBack(id, { kind: 'gate', text: say(state.language, '你是来检查一份修改的。请在 report.verdict 里写 pass 或 fail', 'You were asked to check a change. Say pass or fail in report.verdict') });
+    } else if (this.owesStep(id)) await this.handBack(id, readFirst(state.language));
     else if (change && this.lane) await this.lane.submit(agent, change);
     else await this.conclude(id);
   }
 
-  /** The person has said something to it that it has not read, and it can still make a step for that. */
+  /** The report of its last step does not count yet. The next one takes its place, so the author is told what must not get lost with it. */
+  private async handBack(id: string, { kind, text }: Notice): Promise<void> {
+    this.host.ledger.notice(id, kind, text);
+    await this.remindOf(id, kind);
+    this.host.ledger.status(id, 'ready');
+  }
+
+  private async remindOf(id: string, kind: Notice['kind']): Promise<void> {
+    const { state, host: { ledger, blobs } } = this;
+    const points = await earlierPoints(state, id, blobs);
+    if (points.length) ledger.notice(id, kind, repeatThese(state.language, points));
+  }
+
+  /** The change of this author came back, and it has been told why. It goes on, or its parent is asked first. */
+  async sentBack(id: string): Promise<void> {
+    await this.remindOf(id, 'returned');
+    await this.askParent(this.state.agents[id]!);
+    const wait = this.host.ledger.finishing ? null : waitFor(this.state, id, this.host.clock.now());
+    if (wait?.for === 'mail') this.host.ledger.status(id, 'waiting', { wait });
+    else this.host.ledger.status(id, 'ready');
+  }
+
+  /**
+   * From the second time on for the same reason the fault may lie in the task, and only the one who wrote it can change
+   * that. The program asks in the name of the author and says so. Without an answer the author goes on after a while.
+   */
+  private async askParent(author: AgentRow): Promise<void> {
+    const { state, host: { ledger, blobs } } = this;
+    const parent = state.agents[author.parentId ?? ''];
+    const back = Object.values(state.candidates).filter(row => row.agentId === author.id && row.state === 'returned');
+    const same = back.filter(row => row.why === back.at(-1)!.why);
+    if (same.length < 2 || !['review', 'checks'].includes(same[0]!.why!) || !parent || ended(parent) || hasOneStep(state, parent)) return;
+    const looks = same.flatMap(({ id }) => Object.values(state.agents).findLast(row => row.checks === id)?.report ?? []).map(({ plain, failures }) => [plain, ...failures].join('\n'));
+    const reasons = looks.length ? looks : author.notices.filter(({ kind }) => kind === 'returned').slice(0, 1).map(({ text }) => text);
+    const { plain, body, ifNoAnswer } = sameAgain(state.language, author, same.length, reasons);
+    ledger.write({
+      type: 'message.sent', by: 'program', data: { id: `m${state.next.message}`, from: author.id, to: parent.id, kind: 'question', plain, bodyRef: await blobs.put(body), replyTo: null, ifNoAnswer, hop: 0 },
+    }, body);
+  }
+
+  /** The person or its parent has written something to it that it has not read, and it can still make a step for that. */
   owesStep(id: string): boolean {
     return hasUnread(this.state, id) && purse(this.state, id, 0, this.host.ledger.trace(id)).kind !== 'empty';
   }
@@ -370,15 +455,19 @@ export class Crew {
     const filesRead = agent.seat.runner === 'codex' && !trace.files.size ? null : trace.files.size;
     const facts: HostFacts = { ...factsOf(state, id), filesRead, toolFailures: trace.toolFailures };
     const wrote = Object.values(state.candidates).some(row => row.agentId === id && (row.state === 'landed' || row.state === 'dropped'));
-    const gate = checkReport({ outcome: said.outcome, plain: said.plain, claims: said.claims, failures: said.failures }, facts, { result: said.result, wrote });
+    // A checker changes nothing itself. What it says about files is about the change that it looked at.
+    const seen = agent.checks ? { ...facts, files: state.candidates[agent.checks]?.files ?? [] } : facts;
+    const gate = checkReport({ outcome: said.outcome, plain: said.plain, claims: said.claims, failures: said.failures }, seen, { result: said.result, wrote });
     const notYet = this.notYet(agent, gate);
     if (notYet) {
       if (isWriter(agent) && workspace) await renew(workspace, id);
-      this.again(id, notYet);
+      await this.handBack(id, notYet);
       return;
     }
     const ref = said.result.trim() ? await blobs.put(said.result) : null;
-    ledger.write({ type: 'report.filed', by: id, data: { agentId: id, report: reportRow(said, ref, facts, gate, state) } }, said.result);
+    const earlier = await earlierPoints(state, id, blobs, [...said.decisions, ...said.open, ...said.failures, said.plain, said.result]);
+    const report = { ...reportRow(said, ref, facts, gate, state), ...earlier.length ? { earlier } : {} };
+    ledger.write({ type: 'report.filed', by: id, data: { agentId: id, report } }, said.result);
     await this.end(id, 'done', null, false);
   }
 
@@ -392,7 +481,10 @@ export class Crew {
     // While the mission wraps up nobody can wait for an answer.
     const open = id === LEAD && !reminded && !ledger.finishing && purse(state, id, 0, ledger.trace(id)).kind !== 'empty' ? blockingQuestions(state) : [];
     if (open.length) return { kind: 'question', text: stillOpen(language, open) };
-    if (gate.length && !gated && !ledger.finishing && left(state, id).tokens >= LAST_WORDS && spent.steps < state.limits.steps) return { kind: 'gate', text: sideBySide(language, gate) };
+    // A checker would have to do the whole look again for a number that says nothing about the change. The difference is filed beside its report.
+    const worthIt = gate.some(({ kind }) => !agent.checks || kind !== 'count');
+    const { tokens, usd } = left(state, id);
+    if (worthIt && !gated && !ledger.finishing && tokens >= LAST_WORDS && usd !== 0 && spent.steps < state.limits.steps) return { kind: 'gate', text: sideBySide(language, gate) };
     return null;
   }
 
@@ -417,12 +509,14 @@ export class Crew {
 
   /** After a restart: ends those whose stop was ordered and not finished before. */
   stopAgain(): void {
-    for (const { id, stopping } of Object.values(this.state.agents)) {
-      if (!stopping) continue;
-      const { stoppedBy } = this.host.ledger.trace(id);
-      if (stoppedBy === 'program') void this.wind(id, 'failed', 'unknown');
-      else void this.wind(id, 'stopped', stoppedBy === 'owner' ? 'owner' : 'parent');
-    }
+    for (const agent of Object.values(this.state.agents)) if (agent.stopping) void this.stopAsBefore(agent);
+  }
+
+  /** Goes on with a stop that another run of the program had begun. */
+  stopAsBefore({ id }: AgentRow): Promise<void> {
+    const { stoppedBy, loose } = this.host.ledger.trace(id);
+    if (stoppedBy === 'program') return this.wind(id, 'failed', loose ? 'unknown-exit' : 'unknown');
+    return this.wind(id, 'stopped', stoppedBy === 'owner' ? 'owner' : 'parent');
   }
 
   /** Writes the end of those whose steps are over, children first, so that what they have left goes up. */
@@ -467,9 +561,18 @@ export class Crew {
       if (tellParent && !agent.checks && why !== 'parent' && why !== 'finish') ledger.notice(parent.id, 'child', badEnd(state.language, agent, why!));
       for (const words of unread) ledger.notice(parent.id, 'owner', words);
     }
+    // Letters of agents that it has not read. Only what somebody wanted of it is worth a step of the one who wrote.
+    for (const [from, letters] of lettersTo(state, id)) {
+      const writer = state.agents[from];
+      if (!writer || ended(writer) || this.isStopping(from) || (from === agent.parentId && why === 'parent')) continue;
+      ledger.notice(from, letters.some(({ kind }) => ['correction', 'handoff', 'dispute'].includes(kind)) ? 'default' : 'refused', neverRead(state.language, agent, letters));
+    }
     if (id === LEAD) host.leadEnded();
     host.wake();
   }
 }
+
+/** Its folder is still to be made. */
+const isNew = (agent: AgentRow): boolean => isWriter(agent) && !agent.steps;
 
 const bytesOf = ({ system, prompt }: { system: string; prompt: string }): number => Buffer.byteLength(system) + Buffer.byteLength(prompt);

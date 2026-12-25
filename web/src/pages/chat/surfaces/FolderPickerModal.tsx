@@ -6,6 +6,7 @@ import { Icon, Modal, Tag } from '../../../components/ui';
 import type { WorkspaceGrant } from '../../../lib/chat-api';
 import { useI18n } from '../../../lib/i18n';
 import * as v2Api from '../../../lib/v2-api';
+import { projectsByUse } from '../hooks/useWorkspaceGrants';
 import './surfaces.css';
 
 export interface FolderPickerModalProps {
@@ -42,6 +43,8 @@ export function FolderPickerModal({
 }: FolderPickerModalProps) {
   const { t } = useI18n();
   const [tab, setTab] = useState<'browse' | 'worktrees'>(initialTab);
+  /** As it was when the window opened, or a choice would move the lines under the pointer. */
+  const [projects] = useState(() => projectsByUse(workspaces));
 
   // Local browser state
   const [currentDir, setCurrentDir] = useState('');
@@ -66,7 +69,7 @@ export function FolderPickerModal({
   const [wtRemarks, setWtRemarks] = useState<string[]>([]);
 
   const browse = useCallback(
-    async (dir?: string, signal?: AbortSignal) => {
+    async (dir?: string, signal?: AbortSignal, orElse?: () => void) => {
       if (disableLiveFetch) return;
       setLoadingBrowse(true);
       setError('');
@@ -79,9 +82,9 @@ export function FolderPickerModal({
         setRoots(res.roots ?? []);
         setEntries((res.entries ?? []).filter(entry => entry.name !== '.git' && !entry.name.startsWith('.git')));
       } catch (err) {
-        if (!signal?.aborted) {
-          setError(err instanceof Error ? err.message : t('文件夹打不开', 'The folder could not be opened'));
-        }
+        if (signal?.aborted) return;
+        if (orElse) orElse();
+        else setError(err instanceof Error ? err.message : t('文件夹打不开', 'The folder could not be opened'));
       } finally {
         if (!signal?.aborted) setLoadingBrowse(false);
       }
@@ -92,8 +95,10 @@ export function FolderPickerModal({
   useEffect(() => {
     if (tab !== 'browse') return;
     const controller = new AbortController();
-    const initialPath = workspaces.find(w => w.id === selectedWorkspaceId)?.path;
-    void browse(currentDir || initialPath || undefined, controller.signal);
+    // Without a project of its own the server begins in the folder of the program, where nobody has anything to look for.
+    const start = currentDir || (workspaces.find(w => w.id === selectedWorkspaceId) ?? projects[0])?.path;
+    // The folder may be gone since. Nobody asked for it, so this is no fault to report.
+    void browse(start, controller.signal, start && !currentDir ? () => void browse(undefined, controller.signal) : undefined);
     return () => controller.abort();
   }, [tab]);
 
@@ -259,6 +264,22 @@ export function FolderPickerModal({
         {/* Tab 1: Browse Local Folders */}
         {tab === 'browse' ? (
           <>
+            {projects.length ? (
+              <section className="fp-projects">
+                <h3>{t('用过的项目', 'Projects used before')}</h3>
+                <ul>
+                  {projects.map(({ id, name, path }) => (
+                    <li key={id}>
+                      <button type="button" className="fp-entry-nav" title={path} onClick={() => { onSelectWorkspace(id); onClose(); }}>
+                        <Icon name="folder" size={14} />
+                        <span className="fp-entry-name">{name}</span>
+                        <small className="mono">{path}</small>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            ) : null}
             {roots.length > 0 ? (
               <div className="fp-roots">
                 {roots.map(root => (

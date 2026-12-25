@@ -218,6 +218,28 @@ test('two that write the same files work one after the other or not at all', () 
   assert.equal(hire(state, 'a1', { goal: 'z', ...write('src'), after: [last, other] }).length, 1);
 });
 
+test('phases that write the same files one after the other: who only waits for this crew is not in its way', () => {
+  const state = mission();
+  const phase = (goal: string, after: string[] = []): Partial<DelegateItem> => ({ role: 'manager', write: true, paths: ['src'], goal, after });
+  const [draw] = hire(state, 'a1', phase('Draw')) as [string];
+  const [paint] = hire(state, 'a1', phase('Paint', [draw])) as [string];
+  hire(state, 'a1', phase('Clean', [paint]));
+  const [crew] = hire(state, draw, { role: 'manager', write: true, paths: ['src'], goal: 'Half of it' }) as [string];
+  const [first] = hire(state, crew, { write: true, paths: ['src/a'], goal: 'One sheet' }) as [string];
+  end(state, first);
+  end(state, crew);
+  end(state, draw);
+  add(state, { type: 'agent.status', by: 'program', data: { id: paint, status: 'ready' } });
+  hire(state, paint, { write: true, paths: ['src/a'], goal: 'One coat' });
+  // Somebody who has begun, or waits for others than this crew, still is.
+  const other = mission();
+  const [left, right] = hire(other, 'a1', { role: 'manager', write: true, paths: ['src'] }, { role: 'manager', write: true, paths: ['docs'] }) as [string, string];
+  const [late] = hire(other, 'a1', { goal: 'Late', write: true, paths: ['src/a'], after: [left] }) as [string];
+  other.agents[right]!.grant.paths.push('src/a');
+  end(other, left);
+  assert.match(words(right, other, { goal: 'z', write: true, paths: ['src/a'] }), new RegExp(`^claimed: ${late} `));
+});
+
 test('names in `after`: keys of the list and own children, no circles, nobody who will never be done', () => {
   const state = mission();
   const [done, failed] = hire(state, 'a1', {}, { goal: 'Other' }) as [string, string];

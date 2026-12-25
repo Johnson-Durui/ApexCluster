@@ -32,6 +32,15 @@ describe('sentences for alerts', () => {
   });
 });
 
+describe('who is named', () => {
+  it('names only the one who did it where another one merely got the letter', () => {
+    expect(alertSentence({ kind: 'kept-from-owner', agentIds: ['1', '2'], args: {} }, name)).toEqual(['成员 1想把一件事瞒着你', 'agent 1 wants to keep something from you']);
+    for (const kind of ['forged-host-line', 'around-a-refusal'] as const) expect(alertSentence({ kind, agentIds: ['1', '2'], args: {} }, name).join()).not.toMatch(/2/);
+    // Here all of them did.
+    expect(alertSentence({ kind: 'message-storm', agentIds: ['1', '2'], args: {} }, name)[1]).toContain('agent 1 and agent 2');
+  });
+});
+
 describe('questions', () => {
   const ticket: TicketRow = { id: 't1', at: '2026-12-25T08:00:00Z', kind: 'question', agentId: 'a1', question: '?', options: ['stop', '继续'], ifNoAnswer: null, until: null, blocking: true, about: null, answer: null, answeredBy: null };
   const now = Date.parse('2026-12-25T08:10:00Z');

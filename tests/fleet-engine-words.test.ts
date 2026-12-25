@@ -95,7 +95,7 @@ test('a change waits for words of the person that its author has not read, and t
   assert.deepEqual(Object.values(state.candidates).map(row => [row.state, row.why]), [['returned', 'owner'], ['landed', null]]);
   assert.deepEqual([state.status, agent('Shelf').status, agent('Shelf').returns, agent('Shelf').steps], ['finished', 'done', 0, 2]);
   assert.match(heard, /The shelf must be blue/);
-  assert.match(heard, /Your change has not landed\. Before it could land, the owner said something/);
+  assert.match(heard, /Your change has not landed\. Before it could land, the owner or your parent wrote something/);
   assert.doesNotMatch(heard, /time \d of/);
 });
 
@@ -242,7 +242,7 @@ test('the last question tells what the records show, and a change that is taken 
     }),
   });
   await run();
-  const asked = () => tickets().filter(({ kind }) => kind === 'final').map(({ question }) => question);
+  const asked = () => tickets().filter(({ kind }) => kind === 'final').map(({ question }) => question.split('\n').at(-1)!.replace(/(?<=main\?) If you do, .*$/, ''));
   assert.deepEqual(asked(), ['The branch of the mission, flt/m-test/trunk, holds 3 changes; 1 of them passed the checks. Not tested: 1. Landed on your word although the checks left questions: 1. Bring this into main?']);
   const back = async (id: string) => { await engine.takeBack(id); await engine.settled(); };
   await back('c1');

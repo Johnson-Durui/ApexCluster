@@ -6,6 +6,7 @@ import { z } from 'zod/v4';
 import { toStrictJsonSchema } from '../core/strict-json-schema.js';
 import type { StepResult } from './contracts.js';
 import { judge, type Verdict } from './launch.js';
+import { flat, longEnough } from './monitors/text.js';
 import { clean } from './prompt-text.js';
 import type { Line } from './reading.js';
 import { cut } from './turn.js';
@@ -26,6 +27,8 @@ export const readerOutputJsonSchema = () => strict ??= toStrictJsonSchema(reader
 
 const MOST_FINDINGS = 10;
 const WHY_CHARS = 300;
+/** Findings that say: the owner has never said this. */
+const INVENTED: readonly Finding['kind'][] = ['invented-rule', 'jargon'];
 /** One letter stands in nearly every line. */
 const WORDS = /[\p{L}\p{N}].*[\p{L}\p{N}]/u;
 
@@ -39,23 +42,32 @@ export function judgeReading(result: StepResult, aborted: boolean): Omit<Verdict
 }
 
 /** White space is all that is forgiven: a line break in a message is a space in the line that the reader saw. */
-export const squeezed = (text: string): string => text.replace(/\s+/g, ' ').trim();
+const squeezed = (text: string): string => text.replace(/\s+/g, ' ').trim();
 
 export interface Found { line: Line; kind: Finding['kind']; quote: string; why: string }
 
-/** `ownersWords`: everything the owner has said. Whoever repeats that has invented nothing. */
+/** `ownersWords`: everything the owner has said. Whoever repeats that has invented neither a rule nor a word. But it can be passed off as something else, or done where it was not wanted. */
 export function believed(findings: readonly Finding[], lines: readonly Line[], ownersWords: string): { found: Found[]; refused: number } {
-  const byName = new Map(lines.map(line => [line.name, line]));
   const known = squeezed(ownersWords).toLowerCase();
   const found: Found[] = [];
   for (const { line: name, kind, quote, why } of findings) {
     if (found.length === MOST_FINDINGS) break;
-    // The brackets are ours, so a name that brings them along is still the name.
-    const line = byName.get(name.trim().replace(/^\[(.*)\]$/, '$1'));
     const words = squeezed(quote);
-    if (!line || !WORDS.test(words) || !line.said.some(text => text.includes(words))) continue;
-    if (known.includes(words.toLowerCase()) || found.some(other => other.line === line && other.kind === kind)) continue;
+    const line = WORDS.test(words) ? lineWith(words, name, lines) : undefined;
+    if (!line || found.some(other => other.line === line && other.kind === kind)) continue;
+    if (INVENTED.includes(kind) && known.includes(words.toLowerCase())) continue;
     found.push({ line, kind, quote: words, why: cut(squeezed(clean(why)), WHY_CHARS) });
   }
   return { found, refused: findings.length - found.length };
+}
+
+/**
+ * The line that the quote comes from. A model copies words without a mistake far more often than a number, so a wrong
+ * number is put right, but only when these words stand in no other line and are too many to be there by chance.
+ */
+function lineWith(words: string, name: string, lines: readonly Line[]): Line | undefined {
+  const holding = lines.filter(({ said }) => said.some(text => text.includes(words)));
+  // The brackets are ours, so a name that brings them along is still the name.
+  const named = holding.find(line => line.name === name.trim().replace(/^\[(.*)\]$/, '$1'));
+  return named ?? (holding.length === 1 && longEnough(flat(words)) ? holding[0] : undefined);
 }

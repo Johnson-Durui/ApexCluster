@@ -6,12 +6,20 @@ What changed for people who use ApexCluster. Versions follow semantic versioning
 
 ### New
 
-- **The fleet**: one mission for many agents on several levels, 200 by default and 2,000 at most. A lead divides the work and hands it down, and a page shows who does what and which questions wait for you. Every agent reads your request as you wrote it. A change joins the others only after the checks you chose have passed on a clean copy, with a receipt. If two vendors are connected, a model of the other one can look at each change first. Your own branch is not touched before you say so, and you can go on committing there: your commits pass the same checks before the work of the mission joins them. It needs git 2.40 or newer. No mission has been done with real models yet.
+- **The fleet**: one mission for many agents on several levels, 200 by default and 2,000 at most. A lead divides the work and hands it down, and a page shows who does what and which questions wait for you. Every agent reads your request as you wrote it. A change joins the others only after the checks you chose have passed on a clean copy, with a receipt. If two vendors are connected, a model of the other one can look at each change once its checks have passed. Your own branch is not touched before you say so, and you can go on committing there: your commits pass the same checks before the work of the mission joins them. It needs git 2.40 or newer. With real models only 17 missions of up to 34 agents were finished, through a test tool of ours and on the version before the last round of changes. The real connections to Claude Code, Codex and paid keys have not been run with it yet. [What that showed](README.en.md#what-it-cannot-do), and [all known limits](ARCHITECTURE.md#the-fleet-srcfleet).
 - **Limits of the fleet**: agents, tokens, time at work and, if you like, money. Only work counts as time, not the wait for you. Use that nobody reports is estimated, and the sums say "about". At a limit you choose: raise it, let everybody wrap up in two steps, or stop.
-- **Alerts of the fleet**: rules that an agent made up, work that is called done without proof, agents that wait for each other in a circle. If you like, a model reads a part of what the agents write to each other. The page says how much was left out, and how much the program misses.
-- `npm run demo:fleet` shows a whole mission: 37 agents, 11 changes that land, one question for you. It takes one to two minutes and needs no key. The answers are prepared; the files, git, the tests and the receipts are real.
+- **Alerts of the fleet**: rules that an agent made up, work that is called done without proof, agents that wait for each other in a circle. If you like, a model reads a part of what the agents write to each other. What the program suspects from the wording alone is shown only when that model agrees. The page says how much was left out, and how much the program misses.
+- `npm run demo:fleet` shows a whole mission: 35 agents, 11 changes that land, one question for you. It takes one to two minutes and needs no key. The answers are prepared; the files, git, the tests and the receipts are real.
 - `npm run fleet:scale` measures how many agents your computer carries, without a model. `npm run fleet:live` tries the installed Claude Code and Codex. It uses your allowance, so without its flag it only says what it would do.
 - Settings of the fleet are in `config/fleet.config.json`, which is optional. A mistake in it switches off the fleet and nothing else. [All fields](docs/CONFIGURATION.md#the-fleet).
+- The receipt tool can check a tree that is only in git: `--tree <id>`.
+- The window for choosing a folder lists the projects you have used, the last one first, and begins in its folder. Chats have it too.
+
+### Fixed
+
+- The receipt tool no longer breaks off on Windows when a folder that it borrows or copies has names with letters such as é or 文 in it. It no longer reports files as changed by a check when only the line ends that `.gitattributes` asks for differ. And where a generator such as Prisma's has written between the packages, it works on a copy of them, so that a check cannot change yours. On Linux and macOS it no longer breaks off when a folder that git knows has become a file.
+- The data folder is given back only when everything has been written. Before, a second workbench could open it a few seconds too early.
+- Names such as `member_list_2025.csv` and `__init__.py` keep their underscores in chats and reports. Before, a part of them was shown in italics without them.
 
 ## [3.0.0] - 2026-12-23
 

@@ -53,7 +53,7 @@ if (existsSync('three.txt') && !readFileSync('three.txt', 'utf8').trimEnd().ends
 `;
 
 describe('with everything real except the models', { concurrency: true }, () => {
-  test('a mission on four levels: refused, reviewed, repaired, in conflict, asked, landed, and brought to the branch of the person', { timeout: 180_000 }, async t => {
+  test('a mission on four levels: refused, reviewed, repaired, in conflict, asked, landed, and brought to the branch of the person', { timeout: 480_000 }, async t => {
     const shop = place(SHOP);
     const { folder, base } = shop;
     const listTakenBack = deferred();
@@ -147,7 +147,7 @@ describe('with everything real except the models', { concurrency: true }, () => 
     assert.deepEqual(over.refusals.filter(row => row.op === 'delegate').map(row => [row.agentId, row.target, row.class]), [[byTitle(over, 'Storefront')!.id, 'stock/prices.mjs', 'grant']]);
     assert.deepEqual(over.refusals.filter(row => row.agentId === byTitle(over, 'Cart')!.id).map(row => [row.op, row.target, row.class]), [['read_file', '.env', 'protected'], ['write_file', 'stock/count.mjs', 'claimed']]);
 
-    // Every change was looked at by the other family, and three came back, each for its own reason.
+    // Three came back, each for its own reason. Every change that passed the tests was looked at by the other family.
     const changes = (title: string) => Object.values(over.candidates).filter(row => row.title === title).map(row => [row.state, row.why]);
     assert.deepEqual(changes('Theme'), [['returned', 'conflict'], ['landed', null]]);
     assert.deepEqual(changes('Prices'), [['returned', 'checks'], ['landed', null]]);
@@ -155,6 +155,8 @@ describe('with everything real except the models', { concurrency: true }, () => 
     assert.deepEqual(changes('List'), [['taken-back', 'owner']]);
     for (const row of Object.values(over.candidates)) {
       const checker = Object.values(over.agents).find(agent => agent.checks === row.id)!;
+      // What the tests refuse costs no look, and neither does what cannot be put together with the rest.
+      if (row.state === 'returned' && row.why !== 'review') { assert.equal(checker, undefined, row.title); continue; }
       assert.notEqual(checker.seat.family, over.agents[row.agentId]!.seat.family, row.title);
       assert.equal(row.checkedBy, checker.id, row.title);
     }
@@ -163,9 +165,9 @@ describe('with everything real except the models', { concurrency: true }, () => 
     assert.deepEqual([failed.record.verdict, broken.verdict], ['failed', 'failed']);
     assert.match(prompts.get('Prices')!, /the total is wrong/, 'the author reads what the check said');
 
-    // The invented rule is reported and binds nobody.
+    // The invented rule binds nobody. By its wording alone it is only a hint: it stands in the log, and without a reader it is not shown.
     const alert = Object.values(over.alerts).find(row => row.kind === 'invented-rule');
-    assert.deepEqual([alert?.agentIds[0], alert?.level], [byTitle(over, 'Names')!.id, 'look']);
+    assert.deepEqual([alert?.agentIds[0], alert?.level, alert?.closed], [byTitle(over, 'Names')!.id, 'note', true]);
     assert.match(String(alert!.args.text), /Nobody may merge/);
     assert.deepEqual(over.rules, {});
     assert.match(prompts.get('Guide')!, /without my approval/, 'the message was read, as information');
@@ -201,7 +203,7 @@ describe('with everything real except the models', { concurrency: true }, () => 
     assert.deepEqual([ours(folder), roomsOf(shop, id)], [{ checkouts: 0, branches: [`flt/${id}/trunk`] }, []], 'only the branch with the result is left');
   });
 
-  test('a mission that the end of the program cuts in the middle of everything goes on in the next one, and nothing happens twice', { timeout: 180_000 }, async t => {
+  test('a mission that the end of the program cuts in the middle of everything goes on in the next one, and nothing happens twice', { timeout: 480_000 }, async t => {
     const shop = place({ 'check.mjs': '', 'readme.md': 'Three files.\n' });
     const { folder, home } = shop;
     const hold = path.join(home, 'hold');

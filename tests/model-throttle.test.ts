@@ -59,6 +59,19 @@ test('429 halves the limit, honors cooldown, and sustained success restores capa
   assert.equal(throttle.metrics(model.id)?.limit, 4);
 });
 
+test('who says that the limit is gone waits no longer for the time that the provider has named', async () => {
+  const throttle = new ModelThrottle();
+  const hooks = throttle.hooks(model.id, 1);
+  hooks.onRateLimit!(3_600_000);
+  const [first, second] = [0, 1].map(() => hooks.beforeAttempt!(new AbortController().signal));
+  assert.equal(throttle.metrics(model.id)?.queued, 2);
+  throttle.tryAgain();
+  const release = await first!;
+  assert.deepEqual(throttle.metrics(model.id), { capacity: 1, limit: 1, active: 1, queued: 1, cooldownUntil: 0 });
+  release();
+  (await second!)();
+});
+
 test('provider retries acquire and release every attempt and report only 429 and success', async () => {
   const throttle = new ModelThrottle();
   const adaptive = throttle.hooks(model.id, 4);

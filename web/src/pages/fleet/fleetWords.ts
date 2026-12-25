@@ -1,5 +1,5 @@
 // Words and numbers of the fleet page, in both languages. A pair goes straight into t(...pair).
-import type { AgentRole, CandidateRow, CandidateState, MessageKind, MissionState, MissionStatus, PauseRow, RefusalClass, ReportRow, RunnerKind, Seat, TicketRow } from '../../../../src/fleet/types';
+import type { AgentRole, CandidateRow, CandidateState, MessageKind, MissionState, MissionStatus, PauseRow, RefusalClass, ReportRow, RunnerKind, Seat, TestRun, TicketRow } from '../../../../src/fleet/types';
 import { short } from '../../../../src/fleet/say';
 import type { StatusKind } from '../../components/ui';
 import type { Locale } from '../../lib/i18n';
@@ -41,7 +41,8 @@ export const OUTCOME_WORDS: Record<ReportRow['outcome'], StateWords> = {
 };
 
 const CANDIDATE_WORDS: Record<CandidateState, StateWords> = {
-  checking: { kind: 'queue', words: ['别家在检查', 'With the checker'] },
+  // First the test commands run, then another model looks at it.
+  checking: { kind: 'queue', words: ['在检查', 'Being checked'] },
   queued: { kind: 'queue', words: ['排队落地', 'In line to land'] },
   testing: { kind: 'run', words: ['在跑检查', 'Checks are running'] },
   landed: { kind: 'ok', words: ['已落地', 'Landed'] },
@@ -52,9 +53,19 @@ const CANDIDATE_WORDS: Record<CandidateState, StateWords> = {
 };
 /** Changes that somebody or the program still looks at. */
 export const ON_THE_WAY: readonly CandidateState[] = ['checking', 'queued', 'testing'];
+/** The person has ordered it back, and it is still in the branch: the checks run first. */
+export const goesBack = ({ state, why }: Pick<CandidateRow, 'state' | 'why'>): boolean => state === 'landed' && why === 'owner';
 /** Where a change stands. When the program has ended in the middle, no check runs. */
-export const candidateWords = (state: CandidateState, status: MissionStatus): StateWords =>
-  status === 'interrupted' && ON_THE_WAY.includes(state) ? { kind: 'queue', words: ['还没查完', 'Not checked yet'] } : CANDIDATE_WORDS[state];
+export function candidateWords({ state, why }: Pick<CandidateRow, 'state' | 'why'>, status: MissionStatus): StateWords {
+  if (goesBack({ state, why })) return { kind: 'queue', words: status === 'interrupted' ? ['还没撤回', 'Not taken back yet'] : ['正在撤回', 'Being taken back'] };
+  return status === 'interrupted' && ON_THE_WAY.includes(state) ? { kind: 'queue', words: ['还没查完', 'Not checked yet'] } : CANDIDATE_WORDS[state];
+}
+/** "58/58": the tests that the receipt has counted, all commands together. null: no command printed a number that can be read. */
+export function countedTests(tests: readonly TestRun[] | undefined): string | null {
+  const counted = (tests ?? []).filter(run => run.total !== null);
+  const sum = (key: 'passed' | 'total') => counted.reduce((all, run) => all + (run[key] ?? 0), 0);
+  return counted.length ? `${sum('passed')}/${sum('total')}` : null;
+}
 
 const CANDIDATE_WHY: Record<NonNullable<CandidateRow['why']>, Pair> = {
   conflict: ['和别人的改动撞上了', 'Conflicts with other work'],
@@ -153,6 +164,9 @@ export function spent(totals: Sums, locale: Locale): { value: string; unit: stri
   if (totals.usd > 0) return { value: about(totals, locale) + usd(totals.usd), unit: '' };
   return { value: tokensOf(totals, locale), unit: locale === 'zh' ? 'token' : 'tokens' };
 }
+
+/** Beside the money of a prepared example: nobody has paid it, and a sum without a word would say that somebody has. */
+export const FOR_REAL: Pair = ['真跑的话约花这么多', 'what this would cost for real'];
 
 export function span(ms: number, locale: Locale): string {
   const minutes = Math.max(0, Math.floor(ms / 60_000));

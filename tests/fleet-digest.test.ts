@@ -4,7 +4,7 @@ import { digestOf } from '../src/fleet/digest.js';
 import { askFinal } from '../src/fleet/final.js';
 import type { Ledger } from '../src/fleet/ledger.js';
 import { missionReport } from '../src/fleet/mission-report.js';
-import type { AlertKind, AlertLevel, FleetEventInput, TicketKind } from '../src/fleet/types.js';
+import type { AlertKind, AlertLevel, FleetEventInput, ReportRow, TicketKind } from '../src/fleet/types.js';
 import { TestMission } from './fleet-prompt-kit.js';
 
 const MINUTE = 60_000;
@@ -121,8 +121,8 @@ test('what a reader has read, left out and found stands in the digest and in one
   assert.deepEqual(digestOf(state, 0).reading, { lines: 140, left: 25, found: 4 });
   const { markdown } = await missionReport(state, blobs);
   const [line, ...others] = markdown.split('\n').filter(text => text.includes('抽查'));
-  assert.deepEqual([line, others], ['- 抽查成员之间的话：读了 140 行，没有读 25 行，指出 4 处。这是一个模型的意见', []]);
-  assert.ok(markdown.indexOf('程序记录的事实') < markdown.indexOf(line!));
+  assert.deepEqual([line, others.filter(text => text.startsWith('- '))], ['- 抽查成员之间的话：读了 140 行，没有读 25 行，指出 4 处。这是一个模型的意见', []]);
+  assert.ok(markdown.indexOf('工作台记录的事实') < markdown.indexOf(line!));
 });
 
 test('stuck: long waits for somebody, but not the ordinary wait for work that goes on', async () => {
@@ -185,12 +185,43 @@ test('the report counts what landed by its receipts, and names what stayed on it
   assert.equal(digest(mission).unanswered.length, 7);
 });
 
+test('the report shows words as they were written, and none of them can hide or imitate the records', async () => {
+  const request = 'Say <first name> in member_list_2025.csv, see _draft_ and C:\\new\n- one *point*\n2. two';
+  const mission = await TestMission.open({ request, title: '#1 net|gross' });
+  const result = ['## Letters', 'Say <last name>, not `<name>`.', '<!--', '```md', '<b>', '```sh', 'node a.mjs', '```', 'after', '```', '## What the workbench recorded', '~~~'].join('\n');
+  await mission.finish('a1', { plain: 'It says <first name>.', result, open: ['# 1 | 2', '1. a [x](y)'], earlier: ['Is Ann told?'] });
+  const child = await mission.agent('a1');
+  mission.candidate(child, ['a'], { state: 'landed', landed: 'l', verdict: 'passed', receiptId: 'r', tests: [{ command: 'npm test', passed: 58, total: 58 }] });
+  const { markdown } = await missionReport(mission.state, mission.blobs);
+  const lines = markdown.split('\n');
+  for (const line of [
+    '# \\#1 net\\|gross', '> Say \\<first name> in member_list_2025.csv, see \\_draft\\_ and C:\\\\new', '> - one \\*point\\*', '> 2. two', '**The lead says: completed.** It says \\<first name>.',
+    '> Say \\<last name>, not `<name>`.', '> <b>', '> ## What the workbench recorded', '> \\<!--', '- \\# 1 \\| 2', '- 1\\. a \\[x\\](y)', '- Is Ann told?', '| x | l | 1 | checks passed (“npm test”: 58 of 58 passed) |',
+  ]) assert.ok(lines.includes(line), `${line} is missing in:\n${markdown}`);
+  const at = lines.indexOf('## What the workbench recorded');
+  assert.ok(at > 0 && lines.lastIndexOf('## What the workbench recorded') === at);
+  assert.ok(lines.slice(at).every(line => !/^\s*(?:```|~~~|<)/.test(line)));
+});
+
+test('the report names what agents decided because the person did not answer in time, and what the reader pointed at', async () => {
+  const mission = await TestMission.open({ reader: { runner: 'scripted', model: 'm', effort: 'high', family: 'f' } });
+  assert.match((await missionReport(mission.state, mission.blobs)).markdown, /each other: none, 0 lines were not read\n/, 'nobody read, so there is no opinion of a model');
+  ticket(mission, 't1', 'question', { question: 'May I throw the letters away?', ifNoAnswer: 'I throw them away' });
+  answer(mission, 't1', 'I throw them away', 'default');
+  mission.apply({ type: 'alert.raised', by: 'program', data: { id: 'w1', kind: 'scope-grew', level: 'look', agentIds: ['a1'], args: { text: 'x', why: 'It worked before.' }, cause: [1], key: 'k', by: 'reader', quote: 'a sale without a name is refused' } });
+  const { markdown } = await missionReport(mission.state, mission.blobs);
+  assert.match(markdown, /### Not answered in time, so the agents went on as they had said\n\n- a1: May I throw the letters away\? It went on as it had said: I throw them away\n/);
+  assert.match(markdown, /an opinion, it can be wrong\)\n\n- a1 wrote: “a sale without a name is refused”\. Its reason: It worked before\.\n/);
+});
+
 test('when a part of the use is only an estimate the report says so', async () => {
   const mission = await TestMission.open({ language: 'zh' });
   const line = async () => (await missionReport(mission.state, mission.blobs)).markdown.split('\n').find(text => text.startsWith('- 用量'));
   assert.equal(await line(), '- 用量：0 tokens，约 $0.00');
   mission.state.totals.usdKnown = false;
-  assert.equal(await line(), '- 用量：约 0 tokens，约 $0.00，其中一部分是估计');
+  assert.equal(await line(), '- 用量：约 0 tokens；花了多少钱不知道，没有一步报出来');
+  mission.state.totals.usd = 1.5;
+  assert.equal(await line(), '- 用量：约 0 tokens，约 $1.50，其中一部分是估计');
 });
 
 test('the last question claims no more than the receipts show', async () => {
@@ -205,10 +236,25 @@ test('the last question claims no more than the receipts show', async () => {
     return Object.values(mission.state.tickets).at(-1)?.question ?? null;
   };
   const other = (mission: TestMission) => { mission.state.review = 'other-family'; };
-  assert.equal(await asked(['passed', 'passed']), '2 处改动通过了检查，在任务的分支 flt/m/trunk 上。合进 main 吗？');
-  assert.equal(await asked([null, null, null]), '3 处改动没有测试过，在任务的分支 flt/m/trunk 上。合进 main 吗？');
-  assert.equal(await asked(['passed', null, 'doubt'], other), '3 处改动在任务的分支 flt/m/trunk 上，其中 1 处通过了检查。没有测试过的：1 处。检查留下了疑问、由你决定落地的：1 处。没有别家公司的模型看过的：3 处。合进 main 吗？');
-  assert.equal(await asked(['passed'], mission => { mission.state.promoted = { commit: 'before', at: '' }; mission.state.workspace!.branch = null; }), '任务的分支 flt/m/trunk 上还有你的分支里没有的内容。合进你的分支吗？');
-  assert.equal(await asked(['passed'], other, 'en'), 'The branch of the mission, flt/m/trunk, holds 1 change that passed the checks. Not looked at by a model from another company: 1. Bring this into main?');
+  // What each of the two answers does.
+  const zh = '合进去，你文件夹里的文件会跟着变；先放着，它们就留在这个分支上，以后也能合。';
+  const en = ' If you do, the files in your folder change with it. If not, it all stays on that branch and can still come in later.';
+  assert.equal(await asked(['passed', 'passed']), `2 处改动通过了检查，在任务的分支 flt/m/trunk 上。合进 main 吗？${zh}`);
+  assert.equal(await asked([null, null, null]), `3 处改动没有测试过，在任务的分支 flt/m/trunk 上。合进 main 吗？${zh}`);
+  assert.equal(await asked(['passed', null, 'doubt'], other), `3 处改动在任务的分支 flt/m/trunk 上，其中 1 处通过了检查。没有测试过的：1 处。检查留下了疑问、由你决定落地的：1 处。没有别家公司的模型看过的：3 处。合进 main 吗？${zh}`);
+  assert.equal(await asked(['passed'], mission => { mission.state.promoted = { commit: 'before', at: '' }; mission.state.workspace!.branch = null; }), `任务的分支 flt/m/trunk 上还有你的分支里没有的内容。合进你的分支吗？${zh}`);
+  assert.equal(await asked(['passed'], other, 'en'), `The branch of the mission, flt/m/trunk, holds 1 change that passed the checks. Not looked at by a model from another company: 1. Bring this into main?${en}`);
   assert.equal(await asked([]), null);
+
+  // The words of the lead and what it left open come first and are marked as its own.
+  const reported = (promoted: boolean) => (mission: TestMission) => {
+    mission.state.agents.a1!.report = { outcome: 'completed', plain: 'The shop has\nnew "prices".', failures: ['No icon'], open: Array.from({ length: 10 }, (_, i) => `Point ${i + 1}`) } as unknown as ReportRow;
+    Object.assign(Object.values(mission.state.candidates).at(-1)!, { landed: 'tip', tests: [{ command: 'npm test', passed: 58, total: 58 }] });
+    if (promoted) mission.state.promoted = { commit: 'before', at: '' };
+  };
+  assert.equal(await asked(['passed'], reported(false), 'en'), [
+    "What was done, in the words of the lead: “The shop has new 'prices'.”", 'What it says failed or was left out:', '- “No icon”', 'What it left open for you to decide:',
+    ...Array.from({ length: 8 }, (_, i) => `- “Point ${i + 1}”`), '- 2 more, in its report',
+    `The branch of the mission, flt/m/trunk, holds 1 change that passed the checks. The last checks, “npm test”: 58 of 58 passed. Bring this into main?${en}`].join('\n'));
+  assert.doesNotMatch((await asked(['passed'], reported(true)))!, /Point/, 'the second time the person knows them');
 });

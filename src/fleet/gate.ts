@@ -10,8 +10,22 @@ import { say } from './say.js';
 import { subtree } from './state.js';
 import type { CandidateRow, GateProblem, HostFacts, MissionState, ReportRow } from './types.js';
 
-/** The facts travel in one event of the log. At this length the list may be cut, so nothing is concluded from it. */
+/** Names of files travel in events of the log, and an event has a largest size. */
 const MOST_FILES = 500;
+const MOST_BYTES = 192 * 1024;
+const sizeOf = (names: readonly string[]): number => Buffer.byteLength(JSON.stringify(names));
+
+/** As many names as an event can hold, the one included with which it is full. */
+export function someNames(files: readonly string[]): string[] {
+  const kept = files.slice(0, MOST_FILES);
+  if (sizeOf(kept) <= MOST_BYTES) return kept;
+  let size = 0;
+  return kept.slice(0, kept.findIndex(name => (size += sizeOf([name])) >= MOST_BYTES) + 1);
+}
+
+/** A list this long is not certain to be complete: it holds "at least" these, and nothing is concluded from what is not in it. */
+export const mayBeCut = (files: readonly string[]): boolean => files.length >= MOST_FILES || files.reduce((size, name) => size + sizeOf([name]), 0) >= MOST_BYTES;
+
 const SAID = 240;
 /** Changes that were sent back or withdrawn say nothing about what the agent hands in now. */
 const GONE: readonly CandidateRow['state'][] = ['returned', 'dropped', 'taken-back'];
@@ -33,9 +47,9 @@ export function factsOf(state: MissionState, agentId: string): HostFacts {
   const count = (status: 'done' | 'failed' | 'stopped') => children.filter(child => child.status === status).length;
   return {
     steps: row.steps, tokens: row.spent.tokens,
-    files: [...files].slice(0, MOST_FILES),
+    files: someNames([...files]),
     commit: latest ? latest.landed ?? latest.commit : null,
-    receiptId: latest?.receiptId ?? null, verdict: latest?.verdict ?? null,
+    receiptId: latest?.receiptId ?? null, verdict: latest?.verdict ?? null, ...(latest?.tests ? { tests: latest.tests } : {}),
     filesRead: null, refusals: row.refusals, toolFailures: 0,
     children: { done: count('done'), failed: count('failed'), stopped: count('stopped') },
   };
@@ -151,7 +165,7 @@ const CHANGED_FILE = [
 
 function changeProblems({ report, facts, pending, t }: Context): GateProblem[] {
   const { files } = facts;
-  if (pending || files.length >= MOST_FILES) return [];
+  if (pending || mayBeCut(files)) return [];
   const spoken = sentences(report.plain).filter(sentence => !NOT_NOW.test(sentence));
   const problems: GateProblem[] = [];
   for (const sentence of spoken) {
