@@ -3,7 +3,7 @@
 import type { Actor, AgentDetail, FleetEvent, FleetEventData, FleetEventType, HostFacts, Language, Limits, MissionState, Profile, ReportRow } from '../../lib/fleet-api';
 import type { Pair } from './fleetWords';
 import { between, pick, planMission, planned, seeded, type Plan } from './fixturePlan';
-import { ALERTS, BOARD, OWNER_QUESTIONS, OWNER_SAYS, QUESTIONS, REFUSED, REQUEST, RESULT, RULES, SAID, TERMS, TITLE, TOLD, WHISPER, WHY_FAILED, type AlertWords } from './fixtureWords';
+import { ALERTS, BOARD, FINAL_QUESTION, LATE_QUESTION, LEAD_RULES, NOBODY_ANSWERED, OWNER_QUESTIONS, OWNER_RULE, OWNER_SAYS, QUESTIONS, REFUSED, REQUEST, RESULT, SAID, TERMS, TITLE, TOLD, WHISPER, WHY_FAILED, type AlertWords } from './fixtureWords';
 
 export interface MissionOptions {
   agents: number;
@@ -16,6 +16,8 @@ export interface MissionOptions {
 }
 
 const MINUTE = 60_000;
+/** Minutes until a question with a default is answered by itself. */
+const PATIENCE = 30;
 const END = Date.UTC(2026, 11, 25, 9, 30);
 const PROFILE: Profile = {
   lead: { runner: 'scripted', model: 'claude-opus-5-5', effort: 'high', family: 'anthropic' },
@@ -46,9 +48,9 @@ interface Member extends Plan {
   unread: string[];
   tokens: number;
   refused: number;
-  /** Waits for this one before it starts, and the other way round. */
-  after: Member | null;
-  next: Member | null;
+  /** Waits for these before it starts, and the other way round. */
+  after: Member[];
+  next: Member[];
 }
 
 export function makeMission({ agents, seed = 1, language = 'zh', progress = 0.5, end = END }: MissionOptions): FleetEvent[] {
@@ -62,13 +64,15 @@ class Simulation {
   private readonly random;
   private readonly lead: Member;
   private readonly slots: number;
-  private readonly count = { agent: 0, step: 0, message: 0, ticket: 0, alert: 0, board: 0, candidate: 0, ended: 0, asked: 0, refusal: 0, reading: 0 };
+  private readonly count = { agent: 0, step: 0, message: 0, ticket: 0, alert: 0, odd: 0, board: 0, candidate: 0, ended: 0, asked: 0, refusal: 0, reading: 0, landed: 0 };
   /** Lines nobody has read along yet, where they begin, and how to end the reading that is under way. */
   private lines = 0;
   private readTo = 0;
   private endReading: (() => void) | null = null;
   /** The line that it will name. */
   private whisper: { by: string; seq: number } | null = null;
+  /** The question that the lead leaves open. */
+  private late: string | null = null;
   private now = 0;
   private running = 0;
 
@@ -88,14 +92,18 @@ class Simulation {
       next.run();
     }
     const shift = end - this.now;
-    return this.events.map(event => ({ ...event, at: new Date(event.at + shift).toISOString() }) as FleetEvent);
+    const time = (at: number) => new Date(at + shift).toISOString();
+    return this.events.map(event => {
+      const data = event.data as { until?: string | null };
+      return { ...event, at: time(event.at), data: event.type === 'ticket.opened' && data.until ? { ...data, until: time(Date.parse(data.until)) } : data } as FleetEvent;
+    });
   }
 
   private member(plan: Plan, parent: Member | null): Member {
     const writes = plan.paths.length > 0;
     const member: Member = {
       ...plan, parent, children: [], id: '', place: '', depth: parent ? parent.depth + 1 : 0, steps: 0, needs: between(this.random, writes ? 2 : 1, writes ? 4 : 2),
-      living: 0, ended: false, done: 0, failed: 0, unread: [], tokens: 0, refused: 0, after: null, next: null,
+      living: 0, ended: false, done: 0, failed: 0, unread: [], tokens: 0, refused: 0, after: [], next: [],
     };
     member.children = plan.children.map(child => this.member(child, member));
     return member;
@@ -127,9 +135,11 @@ class Simulation {
     }, 'owner');
     this.create(this.lead, limits.tokens);
     this.write('mission.status', { status: 'running', why: null });
-    this.write('rule.added', { id: 'r1', text: this.t(RULES[0]!.text), origin: { kind: 'owner', quote: this.t(RULES[0]!.text) }, scope: null, expiresAt: null });
+    this.write('rule.added', { id: 'r1', text: this.t(OWNER_RULE), origin: { kind: 'owner', quote: this.t(OWNER_RULE) }, scope: null, expiresAt: null });
     this.later(25, () => {
-      this.write('rule.added', { id: 'r2', text: this.t(RULES[1]!.text), origin: { kind: 'agent', agentId: this.lead.id, reason: this.t(RULES[1]!.reason!), quote: null }, scope: null, expiresAt: null }, this.lead.id);
+      LEAD_RULES.forEach(({ text, reason, quote }, index) => this.write('rule.added', {
+        id: `r${index + 2}`, text: this.t(text), origin: { kind: 'agent', agentId: this.lead.id, reason: this.t(reason), quote: quote && this.t(quote) }, scope: null, expiresAt: null,
+      }, this.lead.id));
       TERMS.forEach(({ term, meaning }) => this.write('term.added', { term: this.t(term), meaning: this.t(meaning), agentId: this.lead.id }, this.lead.id));
     });
     OWNER_SAYS.forEach((words, index) => this.later(8 + index * 45, () => this.send('owner', this.lead, { kind: 'inform', plain: this.t(words) })));
@@ -145,7 +155,7 @@ class Simulation {
     const heads = member.children.length > 0;
     this.write('agent.created', {
       id: member.id, parentId: parent?.id ?? null, place: member.place, depth: member.depth, role, title: this.t(member.title), goal: this.t(member.goal),
-      briefRef: `brief-${member.id}`, added: [], seat: PROFILE[role], after: member.after ? [member.after.id] : [], checks: null,
+      briefRef: `brief-${member.id}`, added: [], seat: PROFILE[role], after: member.after.map(other => other.id), checks: null,
       grant: { write: heads || paths.length > 0, paths: heads ? ['.'] : paths, web: false, depth: heads ? 5 - member.depth : 0, agents: planned(member).length - 1, tokens, usd: null },
     }, parent?.id ?? 'program');
   }
@@ -191,20 +201,20 @@ class Simulation {
   /** A manager hands the work out in its first step and puts it together in its last. */
   private manage(member: Member): void {
     if (member.steps > 1) {
+      if (!member.parent) this.askLate();
       this.report(member);
       return;
     }
     member.children.forEach((child, index) => {
       const before = member.children[index - 1];
-      if (before && !child.children.length && !before.children.length && !before.after && this.rarely(7)) {
-        child.after = before;
-        before.next = child;
-      }
+      if (child.role === 'checker') child.after = member.children.filter(other => other.paths.length); // There is nothing to look at before.
+      else if (before && !child.children.length && !before.children.length && !before.after.length && this.rarely(7)) child.after = [before];
+      for (const other of child.after) other.next.push(child);
       this.create(child, Math.floor(this.agents * 400_000 * planned(child).length / this.agents * 0.8));
     });
     this.write('agent.status', { id: member.id, status: 'waiting', wait: { for: 'children', until: null } });
     // Managers first: otherwise the last crews would only be made when the first ones are finished.
-    for (const child of member.children) if (!child.after) this.ready.splice(child.children.length ? 0 : this.ready.length, 0, child);
+    for (const child of member.children) if (!child.after.length) this.ready.splice(child.children.length ? 0 : this.ready.length, 0, child);
   }
 
   private goOn(member: Member): void {
@@ -237,18 +247,37 @@ class Simulation {
   }
   private askOwner(member: Member): void {
     const words = OWNER_QUESTIONS[this.count.asked % OWNER_QUESTIONS.length]!;
-    // Every second question is still open when somebody looks.
+    // Every second question is still open when somebody looks, unless its time is over.
     const minutes = this.count.asked % 2 ? 12 : 600;
     this.count.asked += 1;
     this.count.ticket += 1;
     const id = `t${this.count.ticket}`;
     const options = words.options.map(option => this.t(option));
-    this.write('ticket.opened', { id, kind: 'question', agentId: member.id, question: this.t(words.question), options, ifNoAnswer: words.otherwise === null ? null : options[words.otherwise]!, until: null, blocking: true, about: null }, member.id);
+    const otherwise = words.otherwise === null ? null : options[words.otherwise]!;
+    const until = otherwise === null ? null : new Date(this.now + PATIENCE * MINUTE).toISOString();
+    this.write('ticket.opened', { id, kind: 'question', agentId: member.id, question: this.t(words.question), options, ifNoAnswer: otherwise, until, blocking: true, about: null }, member.id);
     this.write('agent.status', { id: member.id, status: 'waiting', wait: { for: 'owner', until: null } });
-    this.later(minutes, () => {
-      this.write('ticket.answered', { id, answer: options[0]!, by: 'owner' }, 'owner');
+    this.later(otherwise === null ? minutes : Math.min(minutes, PATIENCE), () => {
+      if (otherwise !== null && minutes > PATIENCE) this.write('ticket.answered', { id, answer: otherwise, by: 'default' });
+      else this.write('ticket.answered', { id, answer: options[0]!, by: 'owner' }, 'owner');
       this.queue(member);
     });
+  }
+
+  /** What is asked with the last step is still open when the mission ends a moment later. */
+  private askLate(): void {
+    this.count.ticket += 1;
+    this.late = `t${this.count.ticket}`;
+    this.write('ticket.opened', { id: this.late, kind: 'question', agentId: this.lead.id, question: this.t(LATE_QUESTION), options: [], ifNoAnswer: null, until: null, blocking: false, about: null }, this.lead.id);
+  }
+  /** Like the program: what is still open is closed without an answer, and then the person decides about the changes. */
+  private finishUp(): void {
+    if (this.late) this.write('ticket.answered', { id: this.late, answer: this.t(NOBODY_ANSWERED), by: 'nobody' });
+    if (this.count.landed) {
+      this.count.ticket += 1;
+      this.write('ticket.opened', { id: `t${this.count.ticket}`, kind: 'final', agentId: null, question: this.t(FINAL_QUESTION).replace('{n}', String(this.count.landed)), options: ['promote', 'leave'], ifNoAnswer: null, until: null, blocking: false, about: null });
+    }
+    this.write('mission.status', { status: 'finished', why: null });
   }
 
   /** Changed files go through the lane, one after the other; some come back once. */
@@ -267,6 +296,7 @@ class Simulation {
         return;
       }
       const landed = this.commit();
+      this.count.landed += 1;
       this.write('candidate.state', { id, state: 'landed', landed, receiptId, verdict: 'passed' });
       this.write('mission.workspace', { tip: landed });
       this.report(member, { files: member.paths, commit: landed, receiptId, verdict: 'passed' });
@@ -276,6 +306,8 @@ class Simulation {
 
   private report(member: Member, landed: Partial<HostFacts> = {}): void {
     const stopped = member.children.length - member.done - member.failed;
+    // Whoever answers for others also answers for those further down.
+    const failed = planned(member).reduce((sum, below) => sum + (below as Member).failed, 0);
     const alert = this.nextAlert();
     // Said without proof: that is seen in a report, and here only by somebody whose tests the program has not run.
     const claim = alert?.kind === 'claim-without-proof' && !member.children.length && !member.paths.length ? alert : null;
@@ -284,9 +316,9 @@ class Simulation {
       steps: member.steps, tokens: member.tokens, files: [], commit: null, receiptId: null, verdict: null, filesRead: between(this.random, 3, 24), refusals: member.refused, toolFailures: 0,
       children: { done: member.done, failed: member.failed, stopped }, ...landed,
     };
-    const words = member.children.length ? RESULT.manage : member.role === 'checker' ? RESULT.check : member.paths.length ? RESULT.write : RESULT.read;
+    const words = member.children.length ? RESULT.manage({ all: member.children.length, done: member.done, failed }) : member.role === 'checker' ? RESULT.check : member.paths.length ? RESULT.write : RESULT.read;
     const report: ReportRow = {
-      outcome: member.failed + stopped ? 'partial' : 'completed', plain: this.words(words, member, { done: member.done, failed: member.failed }), ref: `result-${member.id}`,
+      outcome: failed + stopped ? 'partial' : 'completed', plain: this.words(words, member), ref: `result-${member.id}`,
       verdict: member.role === 'checker' ? 'pass' : 'none', claims: claim ? [{ kind: 'tests', text: said, done: null, of: null }] : [], failures: [], decisions: [], open: [], facts,
       gate: claim ? [{ kind: 'no-receipt', said, fact }] : [],
     };
@@ -299,14 +331,15 @@ class Simulation {
     member.ended = true;
     this.count.ended += 1;
     this.write('agent.status', why ? { id: member.id, status, why } : { id: member.id, status });
-    if (member.next) {
-      if (status === 'done') this.queue(member.next);
-      else this.end(member.next, 'stopped', 'upstream');
+    for (const next of member.next) {
+      if (next.ended) continue;
+      if (status !== 'done') this.end(next, 'stopped', 'upstream');
+      else if (next.after.every(other => other.ended)) this.queue(next);
     }
     const { parent } = member;
     if (!parent) {
       this.endReading?.();
-      this.write('mission.status', { status: 'finished', why: null });
+      this.finishUp();
       return;
     }
     parent.living -= 1;
@@ -365,10 +398,11 @@ class Simulation {
 
   /** null: it is too early for another one. */
   private nextAlert(): AlertWords | null {
-    const { alert, step } = this.count;
-    return alert < Math.min(12, 1 + this.agents / 100) && step > 8 + alert * this.agents / 12 ? ALERTS[alert % ALERTS.length]! : null;
+    const { odd, step } = this.count;
+    return odd < Math.min(12, 1 + this.agents / 100) && step > 8 + odd * this.agents / 12 ? ALERTS[odd % ALERTS.length]! : null;
   }
   private alert(member: Member, words: AlertWords): void {
+    this.count.odd += 1;
     const args = Object.fromEntries(Object.entries(words.args).map(([key, value]) => [key, typeof value === 'number' ? value : this.t(value)]));
     this.raise({ kind: words.kind, level: words.level, agentIds: [member.id], args, cause: [this.events.length], by: 'program', quote: null });
   }
@@ -396,10 +430,11 @@ export function agentDetail(mission: MissionState, events: readonly FleetEvent[]
     if (event.type === 'message.sent' && (event.data.from === agentId || event.data.to === agentId)) messages.push({ ...event.data, at: event.at, read: !row.unread.includes(event.data.id), body: event.data.bodyRef && event.data.plain });
     if (event.type === 'refusal.recorded' && event.data.agentId === agentId) refusals.push({ ...event.data, at: event.at });
   }
+  const [may, mayEn] = row.role === 'worker' ? ['可以改', 'May change'] : ['可以分派', 'May hand out'];
   const files = row.grant.paths.map(path => path === '.' ? zh ? '整个项目' : 'the whole project' : path).join(zh ? '、' : ', ');
   return {
     row, steps, messages, refusals,
-    brief: `${row.goal}\n\n${files ? zh ? `可以改：${files}` : `May change: ${files}` : zh ? '只读，不改文件。' : 'Reads only, changes nothing.'}`,
+    brief: `${row.goal}\n\n${files ? zh ? `${may}：${files}` : `${mayEn}: ${files}` : zh ? '只读，不改文件。' : 'Reads only, changes nothing.'}`,
     notes: row.steps ? row.said : null,
     result: row.report && `## ${row.title}\n\n${row.report.plain}`,
   };

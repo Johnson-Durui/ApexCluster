@@ -3,7 +3,7 @@ import test from 'node:test';
 import { openingEvents, type MissionOrder } from '../src/fleet/opening.js';
 import type { DelegateItem } from '../src/fleet/output.js';
 import { overlaps, planDelegation } from '../src/fleet/policy.js';
-import { applyEvent, branchOf, emptyMission, ended, left, livingChildren, subtree, summarize } from '../src/fleet/state.js';
+import { applyEvent, branchOf, emptyMission, ended, left, livingChildren, subtree, summarize, workedMs } from '../src/fleet/state.js';
 import { DEFAULT_LIMITS, KEEP, type AgentRow, type FleetEvent, type FleetEventInput, type Limits, type MissionState } from '../src/fleet/types.js';
 
 const seat = { runner: 'scripted', model: 'none', effort: 'low', family: 'none' } as const;
@@ -364,6 +364,7 @@ test('an agent starts when those before it are done, and the times are those of 
   const [after] = mission.hire('a1', { goal: 'Later', after: [early] }) as [string];
   assert.equal(mission.agent(after).status, 'ready');
 
+  mission.start(after);
   mission.now += 60_000;
   mission.add({ type: 'mission.status', by: 'owner', data: { status: 'paused', why: 'owner' } });
   mission.now += 60_000;
@@ -374,6 +375,64 @@ test('an agent starts when those before it are done, and the times are those of 
   mission.add({ type: 'mission.status', by: 'program', data: { status: 'interrupted', why: null } });
   assert.equal(mission.state.activeMs, 90_000, 'neither the pause nor the night in which the program was off');
   assert.equal(mission.state.totals.lastOwnerAt, '2026-12-25T08:02:00.000Z');
+});
+
+test('only the time in which a step, a reading or the checks of a change run is time at work', () => {
+  const mission = new Mission();
+  const [worker] = mission.hire('a1', { write: true, paths: ['src'] }) as [string];
+  const { state } = mission;
+  const later = (minutes: number) => { mission.now += minutes * 60_000; return workedMs(state, mission.now) / 60_000; };
+  assert.equal(later(60), 0, 'everybody waits for the person');
+  mission.start(worker);
+  assert.equal(later(2), 2);
+  mission.start('a1');
+  mission.finish('a1');
+  assert.equal(later(3), 5, 'one of the two still runs');
+  mission.finish(worker);
+  assert.equal(later(30), 5);
+  mission.add({ type: 'candidate.made', by: worker, data: { id: 'c1', agentId: worker, title: 'x', commit: '1', files: [] } });
+  mission.add({ type: 'candidate.state', by: 'program', data: { id: 'c1', state: 'testing' } });
+  assert.equal(later(4), 9, 'the checks run');
+  mission.add({ type: 'candidate.state', by: 'program', data: { id: 'c1', state: 'held', why: 'conflict' } });
+  assert.equal(later(500), 9, 'a change that waits for an answer is not work');
+  mission.add({ type: 'reading.started', by: 'program', data: { id: 'r1', from: 1, to: 2, lines: 1, left: 0, promptRef: 'p' } });
+  assert.equal(later(1), 10);
+  mission.add({ type: 'mission.status', by: 'program', data: { status: 'interrupted', why: null } });
+  assert.equal(state.activeMs, 9 * 60_000, 'the program was off, so nobody knows when the reading ended');
+});
+
+test('while the mission stands still so does the time for a question, however often it stops', () => {
+  const mission = new Mission();
+  const [asker, other] = mission.hire('a1', {}, { goal: 'Two' }) as [string, string];
+  const { state } = mission;
+  const clock = (at: string) => { mission.now = Date.parse(`2026-12-25T${at}:00.000Z`); };
+  const until = (id: string) => state.tickets[id]!.until?.slice(11, 16);
+  const ask = (id: string, agentId: string, end: string, ifNoAnswer: string | null = 'a') => {
+    const at = `2026-12-25T${end}:00.000Z`;
+    mission.add({ type: 'ticket.opened', by: agentId, data: { id, kind: 'question', agentId, question: '?', options: [], ifNoAnswer, until: at, blocking: true, about: null } });
+    mission.add({ type: 'agent.status', by: 'program', data: { id: agentId, status: 'waiting', wait: { for: 'owner', until: at } } });
+  };
+  const status = (status: 'paused' | 'interrupted' | 'running') => { mission.add({ type: 'mission.status', by: 'program', data: { status, why: null } }); };
+  ask('t1', asker, '08:30');
+  ask('t2', other, '08:40', null); // the pause of a model, which ends when it ends
+  clock('08:05');
+  status('paused');
+  const asked = state.tickets.t1;
+  clock('08:20');
+  ask('t3', 'a1', '08:50'); // a last step asked something while nothing new started
+  clock('09:00');
+  status('interrupted');
+  clock('10:05');
+  status('running');
+  assert.deepEqual([until('t1'), until('t2'), until('t3'), state.stoodSince], ['10:30', '08:40', '10:35', null]);
+  assert.deepEqual([asker, other, 'a1'].map(id => mission.agent(id).wait!.until!.slice(11, 16)), ['10:30', '08:40', '10:35']);
+  assert.notEqual(state.tickets.t1, asked, 'the page compares rows');
+  clock('10:10');
+  mission.write(asker, 'a1');
+  clock('12:10'); // the program was off since the last line, and only the next start says so
+  status('interrupted');
+  status('running');
+  assert.equal(until('t1'), '12:30');
 });
 
 test('a landed change counts until it is taken back, and a returned one counts for its author', () => {
@@ -442,6 +501,15 @@ test('the tree: everybody below, the branch, the living children, the summary', 
   mission.add({ type: 'ticket.opened', by: 'program', data: { id: 't1', kind: 'final', agentId: null, question: '', options: [], ifNoAnswer: null, until: null, blocking: false, about: null } });
   const { agents, running, done, failed, tickets, alerts, title } = summarize(state);
   assert.deepEqual({ agents, running, done, failed, tickets, alerts, title }, { agents: 5, running: 1, done: 1, failed: 0, tickets: 1, alerts: 0, title: 'A mission' });
+  assert.equal(summarize(state).usdKnown, true);
+  mission.start(below[1]!);
+  mission.finish(below[1]!, { usage: { input: 5, cachedInput: 0, cacheWrite: 0, output: 5, reasoning: 0 }, usd: 1, basis: 'unknown' });
+  assert.equal(summarize(state).usdKnown, false, 'the list must not show an estimate as exact');
+  assert.deepEqual([below[1]!, worker].map(id => mission.agent(id).usdKnown), [false, true]);
+  assert.deepEqual([summarize(state).outcome, summarize(state).costsNothing], [null, true]);
+  mission.add({ type: 'report.filed', by: 'a1', data: { agentId: 'a1', report: { outcome: 'partial', plain: 'Half of it.', ref: null, verdict: 'none', claims: [], failures: [], decisions: [], open: [], facts: { steps: 1, tokens: 0, files: [], commit: null, receiptId: null, verdict: null, filesRead: null, refusals: 0, toolFailures: 0, children: { done: 0, failed: 0, stopped: 0 } }, gate: [] } } });
+  assert.equal(summarize(state).outcome, 'partial');
+  assert.equal(summarize({ ...state, profile: { ...state.profile, checker: { ...seat, runner: 'codex' } } }).costsNothing, false, 'one of them is a real model');
 });
 
 test('2,000 agents and 60,000 events are applied quickly', () => {

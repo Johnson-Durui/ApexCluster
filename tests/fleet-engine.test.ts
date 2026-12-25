@@ -188,13 +188,13 @@ test('a question to the owner: with a default it ends by itself, without one it 
   assert.equal(tickets().length, 2);
   await pass(OWNER_MS);
   assert.deepEqual([agent('Patient').status, agent('Hasty').status], ['waiting', 'done']);
-  assert.match(prompts[0]!, /Go on as you said: red/);
+  assert.match(prompts[0]!, /did not answer question t2 of a3 in time: “Which colour, red\?”\. What was written with it applies: “red”/);
   await pass(48 * 3_600_000); // days later nothing has been decided for the person
   assert.deepEqual([agent('Patient').status, tickets().map(ticket => ticket.kind)], ['waiting', ['question']]);
   await assert.rejects(engine.answer('t9', 'blue'), /没有这个问题/);
   await engine.answer(tickets()[0]!.id, 'blue');
   await engine.settled();
-  assert.match(prompts[1]!, /The owner answered .*: blue/);
+  assert.match(prompts[1]!, /The owner answered question t1 of a2: “Which colour, null\?”\n> The answer is: blue/);
   assert.equal(state.status, 'finished');
 });
 
@@ -216,7 +216,7 @@ test('words of the person wake a waiting agent and carry their name', async () =
 });
 
 test('what the person has said or answered stays their word, however much is said after it', async () => {
-  const quotes = ['keep the lights on', 'dark blue', 'never on a Monday'];
+  const quotes = ['keep the lights on', 'The dark blue one', 'never on a Monday'];
   const { engine, log, run, state, tickets } = await openMission({
     script: ({ n }) => n === 1 ? { askOwner: [{ question: 'Which colour?', options: [], ifNoAnswer: null, blocking: true }], next: 'wait' }
       : n === 2 ? { next: 'wait' } : { rules: quotes.map(quote => ({ text: `Mind this: ${quote}`, reason: 'asked for', quote })), ...done() },
@@ -230,7 +230,7 @@ test('what the person has said or answered stays their word, however much is sai
   assert.ok(!state.messages.some(row => row.from === 'owner'), 'the state does not keep it any more');
   await engine.answer(tickets()[0]!.id, 'The dark blue one.');
   await engine.settled();
-  assert.deepEqual(Object.values(state.rules).map(rule => rule.origin.kind), ['owner', 'owner', 'agent']);
+  assert.deepEqual(Object.values(state.rules).map(({ origin }) => origin.kind !== 'program' && origin.quote), [quotes[0], quotes[1], null]);
 });
 
 test('the lead cannot be done while somebody below it still works', async () => {

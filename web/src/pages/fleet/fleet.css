@@ -8,19 +8,23 @@
 .fleet-problem{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:12px var(--gutter)}
 
 /* ---------- band ---------- */
-.fleet-band{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));flex:none;border-bottom:1px solid var(--line-2);background:var(--surface)}
-.fleet-view .fleet-band{grid-template-columns:var(--fleet-words) minmax(0,1.45fr) minmax(0,.95fr) minmax(0,1.2fr)}
+.fleet-band{display:grid;grid-template-columns:minmax(0,.9fr) minmax(0,.9fr) minmax(0,1fr) minmax(0,1.2fr);flex:none;border-bottom:1px solid var(--line-2);background:var(--surface)}
+.fleet-view .fleet-band{grid-template-columns:var(--fleet-words) minmax(0,1.45fr) minmax(0,.9fr) minmax(0,1.25fr)}
 /* as high as three lines of words, so that a longer number does not push the picture down */
 .fleet-view .fleet-cell{min-height:84px;padding-inline:18px}
 .fleet-band>*+*{border-left:1px solid var(--line)}
-.fleet-cell{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;align-content:center;column-gap:14px;min-width:0;min-height:76px;padding:12px var(--gutter)}
+/* words that do not fit beside a long number go below it */
+.fleet-cell{display:flex;flex-wrap:wrap;align-items:center;align-content:center;column-gap:14px;min-width:0;min-height:76px;padding:12px var(--gutter)}
 .fleet-num{color:var(--ink);font-size:30px;font-weight:400;line-height:1;white-space:nowrap}
-.fleet-cell-words{display:grid;min-width:0}
-.fleet-cell-words:first-child{grid-column:1/-1}
+.fleet-rough{font-size:.6em}
+.fleet-cell-words{display:grid;flex:1 1 min-content;min-width:0}
+.fleet-cell-words:first-child,.fleet-progress{flex:1 0 100%}
 .fleet-cell-words strong{display:flex;align-items:baseline;gap:6px;color:var(--ink-2);font-size:var(--fs-ui);font-weight:600;line-height:1.45}
 .fleet-cell-words:first-child strong{color:var(--ink);font-size:var(--fs-h1);line-height:var(--lh-tight)}
 .fleet-cell-words small{display:flex;flex-wrap:wrap;gap:0 12px;color:var(--muted);font-size:var(--fs-dense);line-height:1.45;font-variant-numeric:tabular-nums}
-.fleet-cell-words small span{white-space:nowrap}
+.fleet-cell-words small span{max-width:18em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* a sentence breaks between its parts, never inside a number and its unit */
+.fleet-view .fleet-cell-words small span:only-child{max-width:none;white-space:normal;word-break:keep-all}
 .fleet-cell.is-you{background:var(--gate-bg)}
 .fleet-cell.is-you :is(.fleet-num,strong){color:var(--gate-ink)}
 .fleet-cell.is-quiet .fleet-num{color:var(--faint)}
@@ -29,7 +33,7 @@
 .fleet-band-open:hover .fleet-cell{background:var(--hover)}
 .fleet-band-open:hover .fleet-cell.is-you{background:color-mix(in srgb,var(--gate-bg) 86%,var(--gate))}
 .fleet-band-open:focus-visible{outline-offset:-3px}
-.fleet-progress{display:flex;grid-column:1/-1;gap:1px;height:4px;margin-top:8px;overflow:hidden;background:var(--surface-3)}
+.fleet-progress{display:flex;gap:1px;height:4px;margin-top:8px;overflow:hidden;background:var(--surface-3)}
 .fleet-progress i{flex-basis:0;min-width:2px;background:var(--line-3)}
 .fleet-progress [data-part=ok]{background:var(--ok)}
 .fleet-progress [data-part=err]{background:var(--err)}
@@ -76,8 +80,19 @@
 .fleet-ticket header .st:not(:has(.fleet-name)){white-space:normal}
 .fleet-ticket header time{flex:none;color:var(--muted);font-variant-numeric:tabular-nums}
 .fleet-ticket-question{margin:0;font-size:var(--fs-section);line-height:1.6;overflow-wrap:anywhere;white-space:pre-line}
+.fleet-ticket-question p{margin:0}
+.fleet-ticket-question pre{margin:6px 0;color:var(--ink-2);font-family:var(--mono);font-size:var(--fs-dense);line-height:1.55;overflow-wrap:anywhere;white-space:pre-wrap}
+.fleet-ticket-question pre:last-child{margin-bottom:0}
 .fleet-options{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
 .fleet-options .btn{height:auto;min-height:32px;text-align:left;white-space:normal}
+/* Only in the bar at the top a question hangs on its button. Everywhere else it opens in the line, so that it covers no name and no edge cuts it off. */
+:is(.fleet-words,.fleet-menu) .popover{display:contents}
+:is(.fleet-words,.fleet-menu) .popover-panel.fleet-ask{position:static;order:1;flex:1 0 100%;width:auto;min-width:0;max-width:none;border-radius:var(--r2);box-shadow:none}
+.fleet-acts:has(.fleet-ask){display:contents}
+/* and what was pressed stays where it is */
+.fleet-acts:has(.fleet-ask)>:first-child,.fleet-acts>.popover:first-child:has(.fleet-ask)>.btn-reset{margin-left:auto}
+.fleet-lines .popover-panel.fleet-ask{margin-top:5px}
+.fleet-insp-nav .popover-panel.fleet-ask{flex-basis:calc(100% - 10px);margin:6px 0 8px 10px}
 .fleet-silence{color:var(--muted);font-size:var(--fs-dense);line-height:1.5}
 .fleet-say{display:flex;align-items:flex-end;gap:8px}
 .fleet-say textarea{flex:1;min-width:0;min-height:34px;max-height:140px;padding:6px 10px;field-sizing:content;font-size:var(--fs-ui);line-height:1.5;resize:none}
@@ -101,6 +116,7 @@
 .fleet-lines>li:first-child{padding-top:4px;border-top:0}
 .fleet-lines p{margin:0;font-size:var(--fs-ui);line-height:1.6;overflow-wrap:anywhere}
 .fleet-lines p>.st{margin-right:6px}
+.fleet-lines p>time{float:right;margin-left:12px;color:var(--muted);font-size:var(--fs-dense);font-variant-numeric:tabular-nums}
 .fleet-lines small{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 10px;min-width:0;color:var(--muted);font-size:var(--fs-dense);line-height:1.5}
 .fleet-lines small time{margin-left:auto;font-variant-numeric:tabular-nums}
 /* the time and what can be done stay together and at the end, also when they need a line of their own */
@@ -120,16 +136,18 @@ button.fleet-name:hover,.fleet-act:hover{color:var(--ink);text-decoration:underl
 .fleet-terms>div{display:grid;grid-template-columns:minmax(80px,auto) minmax(0,1fr);gap:12px}
 .fleet-terms dt{font-weight:600}
 .fleet-terms dd{margin:0;color:var(--ink-2)}
-.fleet-branch{display:flex;align-items:center;justify-content:space-between;gap:12px;padding-bottom:12px;border-bottom:1px solid var(--line-2)}
-.fleet-branch p{display:grid;min-width:0;margin:0;overflow-wrap:anywhere}
+.fleet-branch{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;padding-bottom:12px;border-bottom:1px solid var(--line-2)}
+.fleet-branch p{display:grid;flex:1;min-width:0;margin:0;overflow-wrap:anywhere}
 .fleet-branch small{color:var(--muted);font-size:var(--fs-dense)}
+.fleet-branch [data-tone=wait]{color:var(--wait)}
+.fleet-branch+.fleet-lines>li:first-child{padding-top:10px}
 .fleet-result .row{margin-top:6px}
 
 /* ---------- one agent ---------- */
 /* waiting for each other is not waiting for the person, so it is not amber here */
 :is(.fleet-insp-state,.fleet-people) .st.child{color:var(--muted)}
 .fleet-insp-head{display:grid;grid-template-columns:minmax(0,1fr);flex:none;gap:4px;padding:8px 18px 14px;border-bottom:1px solid var(--line)}
-.fleet-insp-nav{display:flex;align-items:center;justify-content:space-between;margin-left:-10px}
+.fleet-insp-nav{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;margin-left:-10px}
 .fleet-chain{display:flex;flex-wrap:wrap;gap:0 6px;color:var(--muted);font-size:var(--fs-dense)}
 .fleet-chain>*{font-weight:400;color:var(--muted)}
 .fleet-chain>:not(:last-child)::after{margin-left:6px;color:var(--ghost);content:"/"}
@@ -173,18 +191,19 @@ button.fleet-name:hover,.fleet-act:hover{color:var(--ink);text-decoration:underl
 
 /* ---------- small panels ---------- */
 .fleet-ask{width:300px;padding:14px}
-.fleet-ask p{margin:0 0 12px;font-size:var(--fs-ui);line-height:1.6;white-space:normal}
-.fleet-ask .row{justify-content:flex-end}
+.popover-panel.fleet-ask p{display:block;margin:0 0 12px;color:var(--ink);font-size:var(--fs-ui);line-height:1.6;white-space:normal}
+/* as far as the edge of the panel, not only of the buttons */
+.fleet-ask .row{justify-content:flex-end;scroll-margin-bottom:28px}
 .fleet-menu{display:grid;min-width:200px;padding:6px}
-.fleet-menu .btn{display:grid;grid-auto-flow:column;gap:2px 8px;justify-content:start;width:100%;height:auto;min-height:34px;padding:6px 10px;text-align:left}
-.fleet-menu .btn:has(small){grid-auto-flow:row}
-.fleet-menu small{color:var(--muted);font-size:var(--fs-dense);font-weight:400}
+.fleet-menu:has(.fleet-ask){width:300px}
+.fleet-menu .popover-panel.fleet-ask{order:0;margin:2px 4px 6px}
+.fleet-menu>.btn,.fleet-menu>.popover>.btn{display:grid;grid-auto-flow:column;gap:2px 8px;justify-content:start;width:100%;height:auto;min-height:34px;padding:6px 10px;text-align:left}
 
 /* ---------- all missions ---------- */
 .fleet-missions{margin:0;padding:0;list-style:none}
 .fleet-missions li{border-bottom:1px solid var(--line)}
 /* what is over stands in the same columns, only smaller */
-:is(.fleet-mission,.fleet-past){display:grid;grid-template-columns:minmax(0,1fr) 110px 210px 110px 84px;align-items:center;gap:24px;padding-inline:var(--gutter);color:var(--ink);text-decoration:none}
+:is(.fleet-mission,.fleet-past){display:grid;grid-template-columns:minmax(0,1fr) 110px 210px 144px 84px;align-items:center;gap:24px;padding-inline:var(--gutter);color:var(--ink);text-decoration:none}
 :is(.fleet-mission,.fleet-past):hover{background:var(--hover)}
 :is(.fleet-mission,.fleet-past):focus-visible{outline-offset:-3px}
 :is(.fleet-mission,.fleet-past) time{text-align:right}
@@ -199,7 +218,10 @@ button.fleet-name:hover,.fleet-act:hover{color:var(--ink);text-decoration:underl
 .fleet-mission-bar{grid-column:1/-1;height:3px;background:var(--surface-3)}
 .fleet-mission-bar i{display:block;height:100%;background:var(--ok)}
 .fleet-mission-bar~small{grid-column:1/-1}
-.fleet-mission-cost{display:grid}
+.fleet-mission-cost{display:grid;white-space:nowrap}
+.fleet-mission-cost .is-none{color:var(--muted);font-size:var(--fs-ui);font-weight:400}
+/* where the column of money has no room */
+.fleet-mission-money{display:none}
 .fleet-pasts h2{display:flex;align-items:baseline;gap:8px;margin:0;padding:26px var(--gutter) 8px;border-bottom:1px solid var(--line);color:var(--muted);font-size:var(--fs-dense);font-weight:600}
 .fleet-pasts h2 small{font-size:var(--fs-dense);font-weight:400}
 .fleet-past{min-height:42px;padding-block:6px;color:var(--muted);font-size:var(--fs-dense);font-variant-numeric:tabular-nums}
@@ -214,7 +236,7 @@ button.fleet-name:hover,.fleet-act:hover{color:var(--ink);text-decoration:underl
 .fleet-empty .empty-state h3{font-size:var(--fs-welcome);font-weight:600;line-height:var(--lh-tight)}
 .fleet-empty .empty-state p{margin:4px 0 14px;font-size:var(--fs-section);line-height:1.7}
 @media (min-width:1600px){
-  :is(.fleet-mission,.fleet-past){grid-template-columns:minmax(0,1fr) 120px 280px 130px 90px;gap:36px}
+  :is(.fleet-mission,.fleet-past){grid-template-columns:minmax(0,1fr) 120px 280px 170px 90px;gap:36px}
   .fleet-mission{min-height:96px}
   .fleet-mission-title>b{font-size:var(--fs-h1)}
   .fleet-mission :is(.fleet-mission-agents,.fleet-mission-cost) .numeral{font-size:26px}
@@ -224,6 +246,7 @@ button.fleet-name:hover,.fleet-act:hover{color:var(--ink);text-decoration:underl
 }
 
 /* ---------- a new mission ---------- */
+.fleet-new-around{display:contents}
 .fleet-new .modal-body{padding:0}
 .fleet-new form>.alert{margin:16px 24px 0}
 .fleet-new-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);height:clamp(360px,calc(100vh - 250px),720px)}
@@ -240,7 +263,7 @@ button.fleet-name:hover,.fleet-act:hover{color:var(--ink);text-decoration:underl
 .fleet-new legend{margin-bottom:8px;padding:0;color:var(--muted);font-size:var(--fs-dense);font-weight:600}
 .fleet-new select{width:100%;min-width:0}
 .fleet-sizes{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));min-height:92px;border:1px solid var(--line-2);border-radius:var(--r2);overflow:hidden}
-.fleet-sizes button{display:grid;align-content:center;justify-content:start;justify-items:start;gap:1px;padding:10px 14px;text-align:left}
+.fleet-sizes button{display:grid;align-content:start;justify-content:start;justify-items:start;gap:1px;padding:10px 14px;text-align:left}
 .fleet-sizes button+button{border-left:1px solid var(--line-2)}
 .fleet-sizes button:hover{background:var(--hover)}
 .fleet-sizes button:focus-visible{outline-offset:-3px}
@@ -257,13 +280,18 @@ button.fleet-name:hover,.fleet-act:hover{color:var(--ink);text-decoration:underl
 .fleet-switches input{flex:none;margin-top:4px}
 .fleet-switches small{display:block;color:var(--muted);font-size:var(--fs-dense);line-height:1.5}
 .fleet-note{color:var(--muted);font-size:var(--fs-dense);line-height:1.5}
+/* what one would rather know before the start than after it */
+.fleet-checks>.fleet-mind{margin-bottom:4px}
+.fleet-confirm>.fleet-mind{margin:0;font-size:var(--fs-section)}
+.fleet-confirm>.fleet-mind p{margin:0}
+.fleet-confirm>.fleet-mind p+p{margin-top:4px}
 .fleet-checks{display:grid;gap:4px}
 .fleet-checks>small{color:var(--muted);font-size:var(--fs-dense)}
 .fleet-checks .mono{font-size:var(--fs-dense);overflow-wrap:anywhere}
 .fleet-check-new{display:flex;gap:8px}
 .fleet-check-new input{flex:1;min-width:0}
 .fleet-seats{display:grid;margin:0;padding:0;list-style:none}
-.fleet-seats li{display:grid;grid-template-columns:68px minmax(0,1fr) 96px;align-items:center;gap:0 8px;padding:6px 0;border-top:1px solid var(--line)}
+.fleet-seats li{display:grid;grid-template-columns:68px minmax(0,1fr) 132px;align-items:center;gap:0 8px;padding:6px 0;border-top:1px solid var(--line)}
 .fleet-seats li:first-child{padding-top:0;border-top:0}
 .fleet-seats b{font-size:var(--fs-ui);font-weight:600}
 .fleet-seats small{grid-column:2/-1;color:var(--muted);font-size:var(--fs-meta)}
@@ -283,7 +311,7 @@ button.fleet-name:hover,.fleet-act:hover{color:var(--ink);text-decoration:underl
 .fleet-confirm-seats small{color:var(--muted);font-size:var(--fs-dense)}
 
 /* ---------- one column ---------- */
-.fleet-example{flex:none;margin:0;padding:6px 16px;border-bottom:1px solid var(--line);background:var(--surface);font-size:var(--fs-meta)}
+.fleet-example{display:flex;flex:none;align-items:center;gap:10px;margin:0;padding:6px 16px;border-bottom:1px solid var(--line);background:var(--surface);font-size:var(--fs-meta)}
 .fleet-switch{display:grid;grid-auto-columns:1fr;grid-auto-flow:column;flex:none;margin:10px 14px}
 @media (max-width:1099px){
   .fleet-view .fleet-band,.fleet-band{grid-template-columns:repeat(2,minmax(0,1fr))}
@@ -294,7 +322,8 @@ button.fleet-name:hover,.fleet-act:hover{color:var(--ink);text-decoration:underl
   .fleet-words{border-right:0}
   .fleet-mission{grid-template-columns:minmax(0,1fr) auto auto;gap:4px 20px}
   .fleet-mission :is(.fleet-mission-cost,time){display:none}
-  .fleet-past{grid-template-columns:minmax(0,1fr) 80px 120px 72px;gap:20px}
+  .fleet-mission-money{display:inline}
+  .fleet-past{grid-template-columns:minmax(0,1fr) 100px 190px 72px;gap:20px}
   .fleet-past-cost{display:none}
 }
 @media (max-width:759px){
@@ -302,16 +331,21 @@ button.fleet-name:hover,.fleet-act:hover{color:var(--ink);text-decoration:underl
   .fleet-new-words textarea{min-height:140px}
   .fleet-new-side{border-top:1px solid var(--line);border-left:0}
   .fleet-new-sum{display:none}
+  .fleet-new .modal-foot{flex-wrap:wrap;padding-inline:14px}
   .fleet-confirm{padding:20px}
   .fleet-confirm-numbers{display:block;padding:8px 0}
   .fleet-confirm-numbers>div,.fleet-confirm-numbers>div+div{display:flex;align-items:baseline;gap:10px;padding:5px 0;border:0}
-  .fleet-confirm-numbers dd{min-width:122px;font-size:30px}
+  .fleet-confirm-numbers dd{flex:none;min-width:122px;font-size:30px}
   .fleet-confirm-seats li{grid-template-columns:64px minmax(0,1fr)}
   .fleet-confirm-seats small{grid-column:2}
 }
 @media (max-width:640px){
   .fleet-num{font-size:var(--fs-num-s)}
   .fleet-cell{column-gap:10px}
+  /* a question before an act takes the width of its line, so that no part of it lies beyond the screen */
+  .app-top .popover:has(>.fleet-ask){position:static}
+  .app-top .fleet-ask.popover-panel{right:12px;left:12px;width:auto;max-width:none}
+  .app-top:has(.fleet-ask){position:relative}
   .fleet-cell-words:first-child strong{font-size:var(--fs-gate)}
   .fleet-cell-words small{font-size:var(--fs-meta)}
   .fleet-mission{gap:3px 12px;min-height:0;padding:14px 16px;grid-template-columns:minmax(0,1fr) auto}
@@ -328,5 +362,5 @@ button.fleet-name:hover,.fleet-act:hover{color:var(--ink);text-decoration:underl
   .fleet-seats :is(.fleet-effort,span){grid-column:2}
   .fleet-seats small{grid-column:2}
   .fleet-lines small time{margin-left:0}
-  .fleet-acts{margin-left:0}
+  .fleet-acts,.fleet-acts:has(.fleet-ask)>:first-child,.fleet-acts>.popover:first-child:has(.fleet-ask)>.btn-reset{margin-left:0}
 }

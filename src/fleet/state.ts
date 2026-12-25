@@ -13,7 +13,7 @@ import {
   type MessageRow, type MissionState, type MissionSummary, type PauseRow, type ReadingRow, type Seat,
 } from './types.js';
 
-/** `minutes` counts these. */
+/** Only then can there be time at work. What a step still does after a pause was asked for does not count. */
 const ACTIVE: readonly MissionState['status'][] = ['running', 'finishing'];
 /** Long lists are shortened in portions, so that the cost of looking through them is spread over many events. */
 const PORTION = 50;
@@ -23,7 +23,7 @@ const CAUSES = 20;
 export function emptyMission(id: string): MissionState {
   const nobody = { runner: 'scripted', model: '', effort: '', family: '' } as const;
   return {
-    id, title: '', status: 'stopped', why: null, createdAt: '', updatedAt: '', activeMs: 0, language: 'zh',
+    id, title: '', status: 'stopped', why: null, stoodSince: null, createdAt: '', updatedAt: '', activeMs: 0, language: 'zh',
     request: { text: '', ref: null, hash: '' },
     limits: { agents: 0, depth: 0, children: 0, running: 0, steps: 0, tokens: 0, usd: 0, minutes: 0, messages: 0, returns: 0 },
     profile: { lead: nobody, manager: nobody, worker: nobody, checker: nobody },
@@ -60,6 +60,17 @@ function usdLeft(state: MissionState, agent: AgentRow): number | null {
   return null;
 }
 
+/**
+ * How long the mission has worked by now; `minutes` limits this. Only the time in which a step, a reading or the checks
+ * of a change run is work. A mission that waits for a person, or for an account that is used up, does not run out of time.
+ */
+export function workedMs(state: MissionState, now: number): number {
+  const { status, next, totals, reading, candidates } = state;
+  // Every step that has begun and not ended yet: counted, because looking at all agents after each event would take too long.
+  const works = ACTIVE.includes(status) && (next.step - 1 > totals.steps || reading.open !== null || Object.values(candidates).some(row => row.state === 'testing'));
+  return state.activeMs + (works ? Math.max(0, now - Date.parse(state.updatedAt)) : 0);
+}
+
 export function livingChildren(state: MissionState, id: string): AgentRow[] {
   return (state.agents[id]?.children ?? []).map(child => state.agents[child]!).filter(child => !ended(child));
 }
@@ -86,6 +97,10 @@ export const pauseKey = ({ runner, family, model }: Pick<PauseRow, 'runner' | 'f
 export const pauseOf = (state: MissionState, seat: Seat): PauseRow | undefined => Object.values(state.pauses).find(pause =>
   pause.runner === seat.runner && (pause.family === null || pause.family === seat.family) && (pause.model === null || pause.model === seat.model));
 
+/** All answers were written in advance, so no model was paid. */
+export const costsNothing = ({ simulated, profile, reader, agents }: Pick<MissionState, 'simulated' | 'profile' | 'reader' | 'agents'>): boolean =>
+  simulated && [...Object.values(profile), ...reader ? [reader] : [], ...Object.values(agents).map(row => row.seat)].every(seat => seat.runner === 'scripted');
+
 /** Tickets: open ones. Alerts: open ones that ask a person to decide. */
 export function summarize(state: MissionState): MissionSummary {
   const agents = Object.values(state.agents);
@@ -95,7 +110,8 @@ export function summarize(state: MissionState): MissionSummary {
     agents: agents.length, running: count('running'), done: count('done'), failed: count('failed'),
     tickets: Object.values(state.tickets).filter(ticket => ticket.answer === null).length,
     alerts: Object.values(state.alerts).filter(alert => !alert.closed && alert.level === 'act').length,
-    tokens: state.totals.tokens, usd: state.totals.usd, simulated: state.simulated,
+    tokens: state.totals.tokens, usd: state.totals.usd, usdKnown: state.totals.usdKnown, simulated: state.simulated,
+    costsNothing: costsNothing(state), outcome: state.agents[state.order[0] ?? '']?.report?.outcome ?? null,
   };
 }
 
@@ -208,6 +224,25 @@ function messageMayGo(state: MissionState): (row: MessageRow) => boolean {
   };
 }
 
+/**
+ * The mission stood still and goes on. Whoever pressed that has perhaps not looked at the questions yet, so for each
+ * the time that was left goes on too. The pause of a model ends at a real time and is not moved.
+ */
+function goOn(state: MissionState, since: string, at: string): void {
+  const moved = new Map<string, string>();
+  for (const ticket of Object.values(state.tickets)) {
+    const { id, until, ifNoAnswer, answer } = ticket;
+    if (answer !== null || ifNoAnswer === null || until === null) continue;
+    const later = new Date(Date.parse(until) + Date.parse(at) - Math.max(Date.parse(since), Date.parse(ticket.at))).toISOString();
+    moved.set(until, later);
+    state.tickets[id] = { ...ticket, until: later };
+  }
+  for (const agent of Object.values(state.agents)) {
+    const until = agent.wait?.for === 'owner' ? moved.get(agent.wait.until ?? '') : undefined;
+    if (until) agent.wait = { ...agent.wait!, until };
+  }
+}
+
 /** What a call to a model has used goes into the sums of the mission. */
 function charge({ totals }: MissionState, { usage, usd, basis, failure }: FleetEventData<'step.ended'> | FleetEventData<'reading.ended'>) {
   const runnersFault = (RUNNER_FAILURES as readonly (string | undefined)[]).includes(failure?.kind);
@@ -215,9 +250,10 @@ function charge({ totals }: MissionState, { usage, usd, basis, failure }: FleetE
   const tokens = usage ? usage.input + usage.output : 0;
   totals.tokens += tokens;
   totals.usd = money(totals.usd + (usd ?? 0));
-  // A price of unknown basis is an estimate; no price at all is only right when the runner did not get to work.
-  if (usd === null ? !runnersFault : basis === 'unknown') totals.usdKnown = false;
-  return { tokens, usd: usd ?? 0, runnersFault };
+  // A price of unknown basis is an estimate; no price at all is only right when the runner did not get to work, and then nothing was used.
+  const known = usd === null ? usage === null && runnersFault : basis !== 'unknown';
+  totals.usdKnown &&= known;
+  return { tokens, usd: usd ?? 0, runnersFault, known };
 }
 
 const SETTLED: readonly CandidateRow['state'][] = ['landed', 'returned', 'dropped', 'taken-back'];
@@ -235,9 +271,15 @@ const handlers: Handlers = {
     } satisfies Partial<MissionState>);
     state.totals.lastOwnerAt = at;
   },
-  'mission.status'(state, { status, why }) {
+  'mission.status'(state, { status, why }, { at }) {
     state.status = status;
     state.why = why;
+    // That it was interrupted is only written at the next start.
+    if (status === 'paused' || status === 'interrupted') state.stoodSince ??= status === 'paused' ? at : state.updatedAt;
+    else {
+      if (state.stoodSince) goOn(state, state.stoodSince, at);
+      state.stoodSince = null;
+    }
   },
   'mission.limits'(state, { limits }) {
     const before = state.limits;
@@ -259,7 +301,7 @@ const handlers: Handlers = {
       ...data, added: [...data.added], after: [...data.after], seat: { ...data.seat }, grant: { ...data.grant, paths: [...data.grant.paths] },
       spent: { tokens: 0, usd: 0, steps: 0 }, given: { tokens: 0, usd: 0, agents: 0 },
       status: waits ? 'waiting' : 'ready', wait: waits ? { for: 'siblings', since: at, until: null } : null, why: null,
-      children: [], steps: 0, misses: 0, idle: 0, stopping: false, unread: [], notices: [], notesRef: null, said: '', report: null,
+      children: [], steps: 0, usdKnown: true, misses: 0, idle: 0, stopping: false, unread: [], notices: [], notesRef: null, said: '', report: null,
       sent: 0, refusals: 0, returns: 0, createdAt: at, updatedAt: at,
     };
     state.agents[agent.id] = agent;
@@ -325,7 +367,7 @@ const handlers: Handlers = {
     const agent = state.agents[data.agentId];
     const ok = data.status === 'ok';
     const missed = data.status === 'failed' || data.status === 'timed_out';
-    const { tokens, usd, runnersFault } = charge(state, data);
+    const { tokens, usd, runnersFault, known } = charge(state, data);
     totals.steps += 1;
     if (missed) totals.failedSteps += 1;
     if (!agent) return;
@@ -335,6 +377,7 @@ const handlers: Handlers = {
       const { spent } = agent;
       agent.spent = { tokens: spent.tokens + tokens, usd: money(spent.usd + usd), steps: spent.steps + (counts ? 1 : 0) };
     });
+    agent.usdKnown &&= known;
     if (ok) agent.misses = 0;
     else if (missed && counts) agent.misses += 1;
     if (counts) agent.idle = data.progress ? 0 : agent.idle + 1;
@@ -450,8 +493,9 @@ const handlers: Handlers = {
     if (candidate.state === 'landed') state.totals.landed += 1;
     if (candidate.state !== 'returned') return;
     state.totals.returned += 1;
+    // What the person sends back, or wants to add something to, is no failed try.
     const author = state.agents[candidate.agentId];
-    if (author) author.returns += 1;
+    if (author && candidate.why !== 'owner') author.returns += 1;
   },
 
   'runner.paused'(state, { key, ...pause }) {
@@ -462,19 +506,16 @@ const handlers: Handlers = {
   },
 };
 
-/**
- * Applies one event. The cost does not depend on how many agents there are. `activeMs` goes up to the time of the last
- * event: while the mission is active, add the time since `updatedAt` to know how long it has worked by now.
- */
+/** Applies one event. The cost does not depend on how many agents there are. `activeMs` goes up to the time of the last event; see workedMs. */
 export function applyEvent(state: MissionState, event: FleetEvent): void {
   const passed = state.updatedAt ? Date.parse(event.at) - Date.parse(state.updatedAt) : 0;
   // `interrupted` is written at the next start. Nobody knows how much of the time before it was work, so none of it counts.
   const wasOff = event.type === 'mission.status' && event.data.status === 'interrupted';
-  const worked = ACTIVE.includes(state.status) && !wasOff ? Math.max(0, passed) : 0;
+  const worked = wasOff ? state.activeMs : workedMs(state, Date.parse(event.at));
   // A log written by a later version may hold events that are unknown here.
   const handler = handlers[event.type] as ((state: MissionState, data: unknown, event: FleetEvent) => void) | undefined;
   handler?.(state, event.data, event);
-  state.activeMs += worked;
+  state.activeMs = worked;
   if (passed > 0 || !state.updatedAt) state.updatedAt = event.at;
   if (event.by === 'owner') state.totals.lastOwnerAt = event.at;
 }

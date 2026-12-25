@@ -4,6 +4,7 @@
 import { DEFAULT_LIMITS, HARD_LIMITS, OVER, type FleetEvent, type FleetEventInput, type MissionState } from '../../../src/fleet/types';
 import { applyEvent, emptyMission, summarize } from '../../../src/fleet/state';
 import { agentDetail, makeMission } from '../../src/pages/fleet/fixture';
+import { openTickets } from '../../src/pages/fleet/fleetWords';
 import type { FleetSetup, RunnerInfo } from '../../src/lib/fleet-api';
 import { DEMO_CHECKS } from '../scenario/receipts';
 import { after } from './clock';
@@ -44,21 +45,35 @@ class Replay {
   }
 
   write(event: FleetEventInput, at = Date.now()): void {
-    const { type, by, cause, data } = event;
+    const { type, by, cause } = event;
+    const data = event.type === 'ticket.opened' && event.data.until ? { ...event.data, until: this.endOf(event.data.id) } : event.data;
     const written = { type, by, ...(cause === undefined ? {} : { cause }), data, seq: this.log.length + 1, at: new Date(at).toISOString() } as FleetEvent;
     this.log.push(written);
     applyEvent(this.state, written);
     for (const listener of this.listeners) listener(written);
   }
 
+  /** The script runs faster than its own clock. So a question says when its default really comes. */
+  private endOf(id: string): string {
+    const index = this.script.findIndex(event => event.type === 'ticket.answered' && event.data.id === id);
+    return new Date(Date.now() + (index + 1) * NEXT_MS).toISOString();
+  }
+
   /** Never one that the script uses later. */
   newId(): string { return `visitor-${this.log.length + 1}`; }
 
   answer(id: string, answer: string): void {
+    if (this.state.tickets[id]?.kind === 'final' && answer === 'promote') return this.promote();
     this.answered.add(id);
     this.write({ type: 'ticket.answered', by: 'owner', data: { id, answer, by: 'owner' } });
     const asker = this.state.tickets[id]?.agentId;
     if (asker) this.write({ type: 'agent.status', by: 'program', data: { id: asker, status: 'ready' } });
+  }
+
+  /** The branch of the person is invented like the rest, so it can move. */
+  promote(): void {
+    this.write({ type: 'mission.promoted', by: 'owner', data: { commit: this.state.workspace!.tip! } });
+    for (const { id, kind } of openTickets(this.state)) if (kind === 'final') this.write({ type: 'ticket.answered', by: 'owner', data: { id, answer: 'promote', by: 'owner' } });
   }
 
   private play(): void {
@@ -130,6 +145,7 @@ export function install(): void {
   route('GET', `/api/fleet/missions/${ID}/receipts/:receipt`, () => fail(409, '在线演示不保存文件。'));
 
   order('/tickets/:about', (play, id, { answer }) => play.answer(id, answer!));
+  order('/promote', play => play.promote());
   order('/alerts/:about/close', (play, id) => play.write({ type: 'alert.closed', by: 'owner', data: { id } }));
   order('/rules', (play, _id, { text: words, scope }) => play.write({ type: 'rule.added', by: 'owner', data: { id: play.newId(), text: words!, origin: { kind: 'owner', quote: words! }, scope: scope ?? null, expiresAt: null } }));
   order('/rules/:about/revoke', (play, id) => play.write({ type: 'rule.ended', by: 'owner', data: { id, status: 'revoked' } }));

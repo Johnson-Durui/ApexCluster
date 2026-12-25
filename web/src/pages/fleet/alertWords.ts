@@ -1,8 +1,10 @@
 // One sentence in both languages for every kind of alert and of question. The program names the kind and the facts;
 // the page writes the sentence, so no text of an agent can pass for a word of the program.
-import type { AlertKind, AlertRow, PauseRow, TicketKind, TicketRow } from '../../../../src/fleet/types';
+import { workedMs } from '../../../../src/fleet/state';
+import { HARD_LIMITS, type AlertKind, type AlertRow, type MissionState, type PauseRow, type TicketKind, type TicketRow } from '../../../../src/fleet/types';
 import type { Locale } from '../../lib/i18n';
-import { pausedName, REFUSAL_WORDS, RUNNER_WORDS, span, type Pair } from './fleetWords';
+import { pausedName, REFUSAL_WORDS, RUNNER_WORDS, short, span, usd, type Pair } from './fleetWords';
+import { isOver, standstill } from './pulse';
 
 type NameOf = (id: string, locale: Locale) => string;
 interface Facts {
@@ -108,52 +110,80 @@ export const alertSentence = (alert: Pick<AlertRow, 'kind' | 'agentIds' | 'args'
 
 const TICKETS: Record<TicketKind, Pair> = {
   question: ['问你', 'asks you'],
-  budget: ['额度到了，要不要继续', 'The limit is reached. Go on?'],
+  budget: ['额度不够了，要不要继续', 'Not enough left. Go on?'],
   runner: ['有个模型用不了，靠它的成员都停着', 'A model cannot be used. The agents that need it stand still'],
   doubt: ['这件事程序不替你定', 'The program will not decide this for you'],
   landing: ['有处改动没能撤回', 'A change could not be taken back'],
-  final: ['做完了，改动还没有进你的分支', 'The work is done, but not yet in your branch'],
+  final: ['改动还没有进你的分支', 'Not in your branch yet'],
   alert: ['有件事要你看一眼', 'Something needs a look from you'],
 };
 /** What a question is about, in one line above it. A pause that has not ended yet has a name. */
-export function ticketWords({ kind }: Pick<TicketRow, 'kind'>, pause?: PauseRow): Pair {
+export function ticketWords({ kind, about }: Pick<TicketRow, 'kind' | 'about'>, pause?: PauseRow): Pair {
+  // Not about one change: the branch they all land on is in use.
+  if (kind === 'landing' && about === 'trunk') return ['改动暂时落不了地', 'Changes cannot land at the moment'];
+  if (kind === 'budget' && about === 'minutes') return ['时间用完了，要不要继续', 'The time is used up. Go on?'];
+  if (kind === 'final' && about === 'own') return ['没有合进去，你的分支没有变', 'Failed. Your branch is unchanged'];
   if (kind !== 'runner' || !pause) return TICKETS[kind];
   const [zh, en] = pausedName(pause);
   return [`${zh} 用不了，靠它的成员都停着`, `${en} cannot be used. The agents that need it stand still`];
 }
 
+/** What is asked once more has its words in askWords.ts, and the price of more has a function of its own. */
 const OPTION_WORDS: Record<string, Pair> = {
-  raise: ['加一半额度', 'Raise it by half'],
-  finish: ['收尾', 'Wrap up'],
-  stop: ['停下', 'Stop'],
-  resume: ['继续', 'Resume'],
+  resume: ['现在就试', 'Try now'],
   accept: ['收下', 'Accept'],
   'send back': ['退回重做', 'Send back'],
   drop: ['不要了', 'Drop it'],
   ok: ['知道了', 'Understood'],
-  promote: ['合进我的分支', 'Bring it into my branch'],
+  // Only after a failure is this taken at once.
+  promote: ['再试一次', 'Try again'],
   leave: ['先放着', 'Leave it for now'],
+  land: ['照样落地', 'Land them'],
 };
 /** The program's own answers are code words. An agent's answers are shown as it wrote them. */
 export const optionWords = (ticket: Pick<TicketRow, 'kind'>, option: string): Pair =>
   ticket.kind === 'question' ? [option, option] : OPTION_WORDS[option] ?? [option, option];
 
+const round = (dollars: number): string => usd(dollars).replace(/\.00$/, '');
+/**
+ * What a higher limit lets the mission use from now on, counted as the server does it (owner.ts, raise), and the money that
+ * so many tokens have cost so far. null: it is as high as it can be.
+ */
+export function raiseWords(mission: MissionState, about: string | null, now: number): Pair | null {
+  const { limits, totals, simulated } = mission;
+  const key = about as 'tokens' | 'usd' | 'minutes';
+  const used = { tokens: totals.tokens, usd: totals.usd, minutes: workedMs(mission, now) / 60_000 }[key];
+  const from = Math.max(limits[key] ?? 0, used);
+  const more = Math.min(from * 1.5, HARD_LIMITS[key]!) - from;
+  if (!(more > 0)) return null;
+  if (key === 'usd') return [`再加 ${round(more)}`, `Add ${round(more)}`];
+  if (key === 'minutes') return [`再加 ${span(more * 60_000, 'zh')}`, `Add ${span(more * 60_000, 'en')}`];
+  const price = simulated || !totals.usd ? null : round(more * totals.usd / totals.tokens);
+  return [`再加 ${short(Math.round(more), 'zh')} token${price ? `，约 ${price}` : ''}`, `Add ${short(Math.round(more), 'en')} tokens${price ? `, about ${price}` : ''}`];
+}
 /** What happens if the person says nothing. */
-export function silence(ticket: Pick<TicketRow, 'kind' | 'ifNoAnswer' | 'until' | 'blocking'>, now: number): Pair {
+export function silence(ticket: Pick<TicketRow, 'kind' | 'ifNoAnswer' | 'until' | 'blocking' | 'about'>, mission: Pick<MissionState, 'status' | 'why'>, now: number): Pair {
+  // The answer is kept, but it moves nobody. Only the question about the limit itself does.
+  const still = standstill(mission);
+  if (still && ticket.kind !== 'budget') return still;
+  // The agent goes on with it at once, so nobody can take it back.
+  const [final, last] = ticket.kind === 'question' ? ['。答了不能改', '. An answer is final'] : ['', ''];
   if (ticket.ifNoAnswer !== null) {
     const [zh, en] = optionWords(ticket, ticket.ifNoAnswer);
-    if (ticket.until === null) return [`你不回答，就按「${zh}」办`, `Without an answer: “${en}”`];
-    const left = Date.parse(ticket.until) - now;
-    return [`你不回答，${span(left, 'zh')}后就按「${zh}」办`, `Without an answer, in ${span(left, 'en')}: “${en}”`];
+    const left = ticket.until === null ? null : Date.parse(ticket.until) - now;
+    return [`你不回答，${left === null ? '就' : `${span(left, 'zh')}后`}按「${zh}」办${final}`, `No answer${left === null ? '' : ` in ${span(left, 'en')}`} means “${en}”${last}`];
   }
   if (ticket.kind === 'runner') {
     if (ticket.until === null) return ['你处理好之前，用它的成员都停着', 'Until that is solved, the agents that use it stand still'];
     const left = Date.parse(ticket.until) - now;
     return [`你不管它，${span(left, 'zh')}后自己再试`, `Without you it tries again in ${span(left, 'en')}`];
   }
+  if (ticket.kind === 'landing' && ticket.about === 'trunk') return ['切换之前什么都落不了地', 'Nothing lands until you switch'];
   // Asked when the work is over, so no other work goes on.
-  if (ticket.kind === 'final') return ['不急，先放着也行', 'No hurry, it can stay where it is'];
+  if (ticket.kind === 'final') return ticket.about === 'own' ? ['会先合在一起再检查，通过了再问你', 'Both are checked together, then you are asked'] : ['不急，以后在「落地」里也能合', 'No hurry. You can still do it under “Landed”'];
+  if (isOver(mission)) return ['不急', 'No hurry'];
   return ticket.blocking
-    ? ['你不回答，它就一直等着', 'It waits until you answer']
-    : ['不急，别的工作照常进行', 'No hurry, the other work goes on'];
+    ? [`你不回答，它就一直等着${final}`, `It waits until you answer${last}`]
+    : ticket.kind === 'doubt' ? ['改动先等着，别的照常进行', 'The changes wait, the other work goes on']
+      : ['不急，别的工作照常进行', 'No hurry, the other work goes on'];
 }

@@ -4,7 +4,7 @@ import { MarkdownRich } from '../../components/markdown/MarkdownRich';
 import { Modal } from '../../components/ui';
 import { fleetApi, type AgentRow, type HostFacts, type MissionState } from '../../lib/fleet-api';
 import { useI18n } from '../../lib/i18n';
-import { short, usd, type Pair } from './fleetWords';
+import { spent, tokensOf, type Pair } from './fleetWords';
 
 const VERDICTS: Record<NonNullable<HostFacts['verdict']>, { words: Pair; tone: string }> = {
   passed: { words: ['检查通过', 'Checks passed'], tone: 'ok' },
@@ -36,10 +36,10 @@ export function Facts({ mission, row }: { mission: MissionState; row: AgentRow }
     <h3>{t('事实', 'Facts')}<small>{t('程序量的', 'measured by the program')}</small></h3>
     <dl>
       <Line label={t('步数', 'Steps')}>{facts.steps}</Line>
-      <Line label={t('token', 'Tokens')}>{short(facts.tokens, locale)}{row.spent.usd ? ` · ${usd(row.spent.usd)}` : ''}</Line>
+      <Line label={t('token', 'Tokens')}>{tokensOf({ tokens: facts.tokens, usdKnown: row.usdKnown }, locale)}{row.spent.usd ? ` · ${spent({ ...row.spent, usdKnown: row.usdKnown }, locale).value}` : ''}</Line>
       {writes || facts.files.length ? <Line label={t('改了几个文件', 'Files changed')}>{facts.files.length}</Line> : null}
       {facts.filesRead ? <Line label={t('读了几个文件', 'Files read')}>{facts.filesRead}</Line> : null}
-      {writes || facts.receiptId ? <Line label={t('收据', 'Receipt')}>{verdict
+      {writes || facts.receiptId ? <Line label={t('测试收据', 'Test receipt')}>{verdict
         ? <span data-tone={verdict.tone}>{facts.receiptId ? <a href={fleetApi.receiptUrl(mission.id, facts.receiptId)} target="_blank" rel="noreferrer">{t(...verdict.words)}</a> : t(...verdict.words)}</span>
         : t('没有', 'None')}</Line> : null}
       {ended && children ? <Line label={t('下级', 'Its own agents')}>{[t(`${children.done} 个做完`, `${children.done} done`), children.failed ? t(`${children.failed} 个没做成`, `${children.failed} failed`) : '', children.stopped ? t(`${children.stopped} 个停了`, `${children.stopped} stopped`) : ''].filter(Boolean).join(' · ')}</Line> : null}

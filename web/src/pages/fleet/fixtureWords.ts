@@ -30,17 +30,18 @@ const task = (write: boolean, file: string, title: Pair, goal: Pair): TaskWords 
   title: n => [title[0].replace('{n}', n[0]), title[1].replace('{n}', n[1])],
   goal: n => [goal[0].replace('{n}', n[0]), goal[1].replace('{n}', n[1])],
 });
+/** The kind of work comes first in English: a long name loses its end. */
 export const TASKS: TaskWords[] = [
-  task(false, '', ['读{n}的旧代码', '{n}: read the old code'], ['找出现在的代码怎么处理「{n}」，列出文件、行号和三处最可能出错的地方。不改文件。', 'Find out how the present code handles “{n}”. List files, lines and the three places most likely to break. Change nothing.']),
-  task(true, 'index.ts', ['写{n}', '{n}: write it'], ['按需求实现「{n}」。先写最小能用的一版，再处理边界情况。', 'Build “{n}” as asked. First the smallest version that works, then the edge cases.']),
-  task(true, 'edge.test.ts', ['{n}的边界情况', '{n}: edge cases'], ['给「{n}」补上边界情况的测试：跨天、零人、同时提交。', 'Add tests for the edges of “{n}”: over midnight, nobody invited, two requests at once.']),
-  task(true, 'api.ts', ['{n}的接口', '{n}: interface'], ['定下「{n}」的接口和错误，写进 docs/api.md，再实现它。', 'Settle the interface and the errors of “{n}”, write them into docs/api.md, then build it.']),
-  task(true, 'flow.test.ts', ['测试{n}', '{n}: tests'], ['从用户的动作出发给「{n}」写测试，不要假造时间以外的东西。', 'Write tests for “{n}” that start from what a person does. Fake nothing but the time.']),
-  task(false, '', ['量{n}的快慢', '{n}: measure'], ['量一量「{n}」在一万条预订下要多久，给出数字和量法。不改文件。', 'Measure how long “{n}” takes with ten thousand bookings. Give the numbers and how you got them. Change nothing.']),
-  task(true, 'notes.md', ['{n}的说明', '{n}: guide'], ['用不懂程序的人能看懂的话写「{n}」的说明，不超过一页。', 'Explain “{n}” in words that somebody who does not program understands, one page at most.']),
-  task(true, 'store.ts', ['{n}的存储', '{n}: storage'], ['让「{n}」的数据能留下来，加新的迁移文件，不动已有的。', 'Make the data of “{n}” last. Add a new migration, leave the existing ones alone.']),
+  task(false, '', ['读{n}的旧代码', 'Old code: {n}'], ['找出现在的代码怎么处理「{n}」，列出文件、行号和三处最可能出错的地方。不改文件。', 'Find out how the present code handles “{n}”. List files, lines and the three places most likely to break. Change nothing.']),
+  task(true, 'index.ts', ['做{n}', 'Build: {n}'], ['按需求实现「{n}」。先写最小能用的一版，再处理边界情况。', 'Build “{n}” as asked. First the smallest version that works, then the edge cases.']),
+  task(true, 'edge.test.ts', ['{n}的边界情况', 'Edge cases: {n}'], ['给「{n}」补上边界情况的测试：跨天、零人、同时提交。', 'Add tests for the edges of “{n}”: over midnight, nobody invited, two requests at once.']),
+  task(true, 'api.ts', ['{n}的接口', 'Interface: {n}'], ['定下「{n}」的接口和错误，写进 docs/api.md，再实现它。', 'Settle the interface and the errors of “{n}”, write them into docs/api.md, then build it.']),
+  task(true, 'flow.test.ts', ['测试{n}', 'Tests: {n}'], ['从用户的动作出发给「{n}」写测试，不要假造时间以外的东西。', 'Write tests for “{n}” that start from what a person does. Fake nothing but the time.']),
+  task(false, '', ['测{n}的速度', 'Speed: {n}'], ['量一量「{n}」在一万条预订下要多久，给出数字和量法。不改文件。', 'Measure how long “{n}” takes with ten thousand bookings. Give the numbers and how you got them. Change nothing.']),
+  task(true, 'notes.md', ['{n}的说明', 'Guide: {n}'], ['用不懂程序的人能看懂的话写「{n}」的说明，不超过一页。', 'Explain “{n}” in words that somebody who does not program understands, one page at most.']),
+  task(true, 'store.ts', ['{n}的存储', 'Storage: {n}'], ['让「{n}」的数据能留下来，加新的迁移文件，不动已有的。', 'Make the data of “{n}” last. Add a new migration, leave the existing ones alone.']),
 ];
-export const CHECK: Pair = ['检查{n}', '{n}: check'];
+export const CHECK: Pair = ['检查{n}', 'Check: {n}'];
 export const CHECK_GOAL: Pair = ['看一遍「{n}」的改动：做到要求没有，测试有没有真的查到东西。给出通过或不通过和理由。', 'Look at the changes to “{n}”: is it what was asked, do the tests really test something. Say pass or fail, and why.'];
 export const MANAGE_GOAL: Pair = ['负责「{n}」：分给成员去做，看他们交回来的东西，回答问题，最后写一份短的结果。', 'Answer for “{n}”: hand the work out, look at what comes back, answer questions and write a short result at the end.'];
 
@@ -50,8 +51,11 @@ export const SAID: { manage: Pair[]; write: Pair[]; read: Pair[]; check: Pair[] 
   read: [['读完了{n}的 9 个文件，两处写法互相矛盾。', 'Read the 9 files of {n}, two places contradict each other.'], ['{n}在一万条预订下要 240 毫秒，慢在一次没有索引的查询。', '{n} takes 240 ms with ten thousand bookings, one query has no index.']],
   check: [['{n}的测试真的会失败，做到了要求。', 'The tests of {n} really can fail, it does what was asked.'], ['{n}少了一种情况：两个人同时提交。', '{n} misses one case: two people at the same moment.']],
 };
-export const RESULT: { manage: Pair; write: Pair; read: Pair; check: Pair } = {
-  manage: ['「{n}」做完了，{done} 份交回来，{failed} 份没做成。', '“{n}” is finished: {done} pieces came back, {failed} failed.'],
+export const RESULT: { manage(count: { all: number; done: number; failed: number }): Pair; write: Pair; read: Pair; check: Pair } = {
+  manage: ({ all, done, failed }) => [
+    `「{n}」的 ${all} 份${done === all ? '都' : ''}交回来${done === all ? '了' : ` ${done} 份`}${failed ? `，有 ${failed} 个成员没做成` : ''}。`,
+    `${done === all ? `All ${all}` : `${done} of the ${all}`} pieces of “{n}” came back.${failed ? ` ${failed} ${failed === 1 ? 'agent' : 'agents'} failed.` : ''}`,
+  ],
   write: ['「{n}」能用了，测试都过了。跨天和同时提交都查过。', '“{n}” works and its tests pass, including midnight and two requests at once.'],
   read: ['「{n}」看完了：结论、文件和行号都在正文里。', '“{n}” is read: the findings, files and lines are in the text.'],
   check: ['「{n}」通过。', '“{n}” passes.'],
@@ -84,6 +88,11 @@ export const OWNER_QUESTIONS: TicketWords[] = [
   { question: ['离开公司的人还有预订，转给谁？', 'Somebody left the company and still has bookings. Who gets them?'], options: [['直属主管', 'Their manager'], ['直接取消', 'Cancel them']], otherwise: null },
 ];
 
+/** The lead asks this with its last step and does not wait for the answer. */
+export const LATE_QUESTION: Pair = ['试点先放在哪一层？计划里先写了三楼。', 'Which floor goes first in the trial? The plan says the third for now.'];
+export const NOBODY_ANSWERED: Pair = ['任务已经结束', 'The mission has ended'];
+export const FINAL_QUESTION: Pair = ['{n} 处改动通过了检查，在任务的分支 flt/example/trunk 上。合进 main 吗？', 'The branch of the mission, flt/example/trunk, holds {n} changes that passed the checks. Bring this into main?'];
+
 export type AlertWords = Pick<AlertRow, 'kind' | 'level'> & { args: Record<string, Pair | number> };
 export const ALERTS: AlertWords[] = [
   { kind: 'invented-rule', level: 'act', args: { text: ['周五以后不许再改接口。', 'No interface may change after Friday.'], people: 3, count: 2 } },
@@ -113,8 +122,11 @@ export const TERMS: { term: Pair; meaning: Pair }[] = [
   { term: ['空洞单', 'ghostslot'], meaning: ['订了但没有人到场的预订', 'a booking that nobody shows up for'] },
   { term: ['楼对', 'floorpair'], meaning: ['楼号加会议室编号', 'the building together with the room number'] },
 ];
-export const RULES: { text: Pair; reason: Pair | null }[] = [
-  { text: ['不要改 db/migrations 里已经有的文件。', 'Do not change files that already exist in db/migrations.'], reason: null },
-  { text: ['时间一律用 UTC 存。', 'Times are stored in UTC.'], reason: ['不然跨时区的预订会对不上', 'Otherwise bookings across time zones do not match'] },
+/** What the person said in the request, and what the lead sets by itself. */
+export const OWNER_RULE: Pair = ['不要改 db/migrations 里已经有的文件。', 'Do not change files that already exist in db/migrations.'];
+/** quote: words of the request that the rule rests on. */
+export const LEAD_RULES: { text: Pair; reason: Pair; quote: Pair | null }[] = [
+  { text: ['时间一律用 UTC 存。', 'Times are stored in UTC.'], reason: ['不然跨时区的预订会对不上', 'Otherwise bookings across time zones do not match'], quote: null },
+  { text: ['一个画面最多三句话，正文不小于 18 像素。', 'At most three sentences on a screen, and no text below 18 pixels.'], reason: ['四个界面要一样', 'All four screens should agree'], quote: ['界面上的字要少，要大。', 'Few words on the screen, and large ones.'] },
 ];
 export const WHY_FAILED = ['timeout', 'unreadable', 'steps', 'returns'] as const;

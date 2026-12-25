@@ -36,12 +36,30 @@ describe('a large mission', () => {
 
   it('counts everybody in the legend, each state with its mark and its word', () => {
     page = show(FleetField, store);
-    const items = page.all('.ff-legend li');
+    const items = page.all('.ff-legend li:not(.is-alert)');
     expect(items.reduce((sum, item) => sum + Number(item.querySelector('b')!.textContent), 0)).toBe(400);
     for (const item of items) {
       expect(item.querySelector('svg')).not.toBeNull();
       expect(item.querySelector('span')!.textContent).not.toBe('');
     }
+  });
+
+  it('explains the ring of an alert, only where there is one, and counts nobody twice', () => {
+    page = show(FleetField, store);
+    const ring = page.find('.ff-legend .is-alert')!;
+    expect(ring.textContent).toBe('有告警');
+    expect(ring.querySelector('circle')!.classList.contains('is-act')).toBe(true);
+    page.close();
+    const calm = exampleStore(400);
+    calm.load({ state: { ...missionOf(calm), alerts: {} }, seq: calm.get().seq });
+    page = show(FleetField, calm);
+    expect(page.find('.ff-legend .is-alert')).toBeNull();
+  });
+
+  it('does not say in the legend that somebody works on in a pause', () => {
+    page = show(FleetField, exampleStore(400, 'paused'));
+    expect(page.find('.ff-legend')!.textContent).toContain('做完这步就停');
+    expect(page.find('.ff-legend')!.textContent).not.toContain('在做');
   });
 
   it('says who is under the pointer and picks it with a click', () => {

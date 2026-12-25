@@ -13,15 +13,17 @@ export const SHAPES: Record<MarkKind, Shape> = {
   run: { d: circle(1) },
   you: { d: 'M0-1.4L1.4 0L0 1.4L-1.4 0Z' },
   err: { d: 'M-.82-.82L.82 .82M.82-.82L-.82 .82', line: 0.48 },
+  cut: { d: 'M-.4-.9A.9 .9 0 0 1-.4 .9Z' },
   hand: { d: circle(0.6), line: 0.5 },
   ready: { d: circle(0.84), line: 0.24 },
-  wait: { d: 'M-.4-.62V.62M.4-.62V.62', line: 0.34 },
+  // Two lines beside each other would be the sign of a pause.
+  wait: { d: 'M-.7 0H.7', line: 0.34 },
   ok: { d: circle(0.46) },
   stop: { d: 'M-.56-.56H.56V.56H-.56Z' },
 };
 /** Colours of tokens.css. */
 export const MARK_INK: Record<MarkKind, string> = {
-  run: '--run', you: '--gate', err: '--err', hand: '--ok', ready: '--queued', wait: '--faint', ok: '--ok', stop: '--idle',
+  run: '--run', you: '--gate', err: '--err', cut: '--queued', hand: '--ok', ready: '--queued', wait: '--faint', ok: '--ok', stop: '--idle',
 };
 const LINE_MIN = 1.1;
 export const strokeOf = (line: number, r: number): number => Math.max(LINE_MIN / r, line);

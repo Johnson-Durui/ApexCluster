@@ -26,7 +26,8 @@ export const HEAD = { branch: 36, crew: 20, bare: 6 } as const;
 /** How much lower the line above a crew inside a crew is drawn. */
 export const DROP = 7;
 const GAP = { column: 36, branch: 20, crew: 14, shelf: 12 } as const;
-const NAME_MIN = 80;
+/** Below this the names of crews lose the word in which they differ, although there is room beside them. */
+const NAME_MIN = 130;
 const COLUMN_MIN = 280;
 /** Columns that end early share out this much between their branches, not more: one branch should not float alone. */
 const AIR = 64;

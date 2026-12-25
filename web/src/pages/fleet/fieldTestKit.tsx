@@ -4,16 +4,18 @@ import { act, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { vi } from 'vitest';
 import { applyEvent, emptyMission } from '../../../../src/fleet/state';
+import type { MissionStatus } from '../../lib/fleet-api';
 import type { FieldProps } from './FleetField';
 import { makeMission } from './fixture';
 import { createFleetStore, type FleetStore } from './fleetStore';
 
 export const VIEW = { w: 1_300, h: 700 };
 
-export function exampleStore(agents: number): FleetStore {
+export function exampleStore(agents: number, status?: MissionStatus): FleetStore {
   const events = makeMission({ agents, seed: 9 });
   const state = emptyMission('example');
   for (const event of events) applyEvent(state, event);
+  if (status) state.status = status;
   const store = createFleetStore();
   store.load({ state, seq: events.length });
   return store;

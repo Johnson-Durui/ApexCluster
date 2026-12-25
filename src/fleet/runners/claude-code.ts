@@ -16,6 +16,7 @@ import { extractJson } from '../../core/validate.js';
 import type { ModelSpec } from '../../providers/types.js';
 import type { RunnerInfo, StepRequest, StepResult, StepRunner } from '../contracts.js';
 import { say } from '../say.js';
+import { CLOSED_PATTERNS } from '../tool-files.js';
 import { ToolTally } from '../tool-tally.js';
 import type { Seat, StepUsage, ToolDigest } from '../types.js';
 import { Cli, cliFailure, exitKnown, projectPath, runCli, stoppedEarly } from './cli.js';
@@ -23,18 +24,12 @@ import { answered, failed, UNSENT } from './common.js';
 
 const FILE_TOOLS = { none: [], read: ['Read', 'Glob', 'Grep'], write: ['Read', 'Glob', 'Grep', 'Edit', 'Write'] } as const;
 const WEB_TOOLS = ['WebSearch', 'WebFetch'];
-/** What private-paths.ts keeps from the host tools. */
-const SECRET = [
-  '.env', '.env.*', '.git', '.ssh', '.aws', '.azure', '.claude', '.codex', '.docker', '.gnupg', '.kube', '.terraform.d', '.npmrc', '.pypirc', '.netrc',
-  '.git-credentials', 'credentials.json', 'secrets.json', 'auth.json', 'id_rsa', 'id_dsa', 'id_ecdsa', 'id_ed25519', '*.pem', '*.key', '*.p12', '*.pfx',
-  '**/.config/gcloud', '**/.config/gh',
-];
 /**
  * As rules of Claude Code; one for Read also blocks Edit and Write. They go on the command line: a file with settings that
  * a version does not accept is ignored without a word. In a checkout for agents node_modules is a link to packages that
  * others use too.
  */
-const CLOSED = [...SECRET.map(name => `Read(${name})`), 'Edit(node_modules)'];
+const CLOSED = [...CLOSED_PATTERNS.map(name => `Read(${name})`), 'Edit(node_modules)'];
 /** A flagged request ends as a refusal. It must not go on with another model than the seat names. */
 const SETTINGS = { switchModelsOnFlag: false };
 /** This one would win over --effort. */

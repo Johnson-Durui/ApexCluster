@@ -1105,6 +1105,13 @@
   font-size: 12px;
 }
 
+/* On a phone the path has a line of its own: beside three buttons only its first letters could be read. */
+@media (max-width: 640px) {
+  .fp-path-bar { flex-wrap: wrap; }
+  .fp-path-bar input { order: -1; flex: 1 0 100%; }
+  .fp-path-bar .is-primary { margin-left: auto; }
+}
+
 .fp-list {
   max-height: 320px;
   overflow-y: auto;

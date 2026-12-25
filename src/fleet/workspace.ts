@@ -16,10 +16,11 @@ import path from 'node:path';
 import { usualChecks } from '../../receipt/src/setup.mjs';
 import { openRepository } from '../adapters/git.js';
 import { writeFileAtomicSync } from '../core/files.js';
-import type { FleetWorkspace, Landing } from './contracts.js';
+import { FilesInTheWay, type FleetWorkspace, type Landing } from './contracts.js';
 import { FleetGit, sharedFolder } from './git.js';
 import { Gate } from './heavy.js';
-import { Lane, localName, receiptPage, type FleetReceipts } from './lane.js';
+import { Lane, listed, localName, receiptPage, type FleetReceipts } from './lane.js';
+import { moveForward, type Promotion } from './promote.js';
 import { say } from './say.js';
 import { enter, installedPackages, Rooms } from './slots.js';
 import type { Language, WorkspaceInfo } from './types.js';
@@ -78,12 +79,15 @@ const laneRoom = (top: string): string => `lane/${path.basename(top)}`;
 
 class Workspace implements FleetWorkspace {
   info: WorkspaceInfo;
+  onBlocked: FleetWorkspace['onBlocked'];
   private ready: Ready | null = null;
   /** The lane takes nothing more. The rooms may still be there, so that agents can hand in and leave. */
   private closed = false;
   private readonly slots = new Map<string, Promise<string>>();
   private readonly reads: ReadingRoom[] = ['read-1', 'read-2'].map(name => ({ name, commit: null, readers: 0 }));
   private newest: ReadingRoom | null = null;
+  /** Slots that are being cleared away. The end of an agent and the end of the mission may both be at it. */
+  private readonly leaving = new Map<string, Promise<void>>();
   /** One at a time opens or closes the rooms, or chooses and refreshes one for readers. After that they all read together. */
   private readonly door = new Gate(1);
 
@@ -116,6 +120,7 @@ class Workspace implements FleetWorkspace {
       missionId: this.deps.missionId, rooms, room: laneRoom(start.top), trunk: `refs/heads/${trunk}`, base, inside: start.inside,
       checks: this.deps.checks, language: this.deps.language, receipts: this.deps.receipts, heavy: this.deps.heavy,
       landed: commit => { this.info = { ...this.info, tip: commit }; },
+      blocked: folder => { this.onBlocked?.(folder); },
     });
     this.ready = { rooms, lane, top: start.top, inside: start.inside };
     this.closed = false;
@@ -152,7 +157,7 @@ class Workspace implements FleetWorkspace {
   async checkpoint(agentId: string, title: string): Promise<{ commit: string; files: string[]; patch: string } | null> {
     const { rooms, inside } = this.writable();
     const room = await this.room(agentId);
-    const commit = await rooms.commit(room, this.branch(agentId), title);
+    const commit = await rooms.commit(room, this.branch(agentId), title).catch(error => { throw this.forAuthor(error); });
     const git = await FleetGit.open(room);
     const { base, files } = await git.ownChange(this.trunkRef, commit);
     if (!files.length) return null;
@@ -167,20 +172,35 @@ class Workspace implements FleetWorkspace {
     return { state, files: files.map(file => localName(inside, file)) };
   }
 
-  /** What was left in the folder is committed first. The branch stays while it holds work that has not landed. */
-  async drop(agentId: string): Promise<void> {
+  drop(agentId: string): Promise<void> {
+    let leaving = this.leaving.get(agentId);
+    if (!leaving) {
+      leaving = this.leave(agentId).finally(() => this.leaving.delete(agentId));
+      this.leaving.set(agentId, leaving);
+    }
+    return leaving;
+  }
+
+  /**
+   * What was left in the folder is committed first, and the branch stays while it holds work that has not landed. Files
+   * that git could not take are nowhere else, so then the folder stays too.
+   */
+  private async leave(agentId: string): Promise<void> {
     if (!this.ready) return;
     const { rooms, top } = this.ready;
     if (rooms.names(AGENT_ID).includes(agentId)) {
-      try { await rooms.commit(await this.room(agentId), this.branch(agentId), 'What was left when the agent ended'); } catch { /* a broken folder has nothing to save */ }
+      // A room that is not complete was half made or half gone. Nobody has worked there since.
+      if (this.slots.has(agentId) || await rooms.complete(agentId)) {
+        try { await rooms.commit(await this.room(agentId), this.branch(agentId), 'What was left when the agent ended'); } catch (error) { throw this.stillThere(agentId, error as Error); }
+      }
       this.slots.delete(agentId);
       await rooms.close(agentId);
     }
     await this.forgetBranch(await FleetGit.open(top), `refs/heads/${this.branch(agentId)}`);
   }
 
-  async land(candidate: Parameters<FleetWorkspace['land']>[0], onTesting: () => void): Promise<Landing> {
-    return this.ready ? this.ready.lane.land(candidate, onTesting) : this.noTrunk();
+  async land(candidate: Parameters<FleetWorkspace['land']>[0], onTesting: () => void, mayLand?: () => boolean): Promise<Landing> {
+    return this.ready ? this.ready.lane.land(candidate, onTesting, mayLand) : this.noTrunk();
   }
 
   async takeBack(candidateId: string, commit: string): Promise<Landing> {
@@ -191,37 +211,21 @@ class Workspace implements FleetWorkspace {
     return this.ready ? this.ready.lane.accept(candidateId) : this.noTrunk();
   }
 
+  async takeIn(commit: string): Promise<Landing> {
+    return this.ready ? this.ready.lane.takeIn(commit) : this.noTrunk();
+  }
+
   async landedSince(commit: string): Promise<{ candidateId: string; takenBack: boolean; landing: Landing }[]> {
     return this.ready ? this.ready.lane.landedSince(commit) : [];
   }
 
-  async promote(): Promise<{ commit: string }> {
+  async promote(): Promise<Promotion> {
     const { top } = this.writable();
     const { branch, trunk } = this.info;
     const git = await FleetGit.open(top);
-    const by = this.say(`需要时可以自己合并：git merge ${trunk}`, `You can also merge it yourself: git merge ${trunk}`);
     const tip = await git.commitOf(this.trunkRef);
     if (!tip) throw new Error(this.say(`分支 ${trunk} 不见了。`, `The branch ${trunk} is gone.`));
-
-    const now = await git.value(['symbolic-ref', '--quiet', '--short', 'HEAD'], { ok: [0, 1] }) || null;
-    if (!branch) throw new Error(this.say(`任务开始时，你的文件夹不在任何分支上，所以没有可以前进的分支。${by}`, `Your folder was on no branch when the mission began, so there is none to move forward. ${by}`));
-    if (now !== branch) {
-      const at = now ?? this.say('没有分支（游离状态）', 'no branch (detached)');
-      throw new Error(this.say(`任务是从分支 ${branch} 开始的，你的文件夹现在在：${at}。请先切换回去。${by}`, `The mission began on the branch ${branch}, and your folder is now on: ${at}. Switch back first. ${by}`));
-    }
-    const edited = await git.names(['diff', '--name-only', '-z', 'HEAD']);
-    if (edited.length) {
-      const names = `${edited.slice(0, 5).join(', ')}${edited.length > 5 ? ' …' : ''}`;
-      throw new Error(this.say(`你的文件夹里有 ${edited.length} 个没有提交的文件：${names}。请先提交或收起它们。`, `Your folder has ${edited.length} uncommitted files: ${names}. Commit or stash them first.`));
-    }
-    if (await git.holds(['merge-base', '--is-ancestor', tip, 'HEAD'])) return { commit: tip };
-    if (!await git.holds(['merge-base', '--is-ancestor', 'HEAD', tip])) {
-      throw new Error(this.say(`任务期间，分支 ${branch} 上有了新的提交，不能直接前进。${by}`, `The branch ${branch} got commits of its own during the mission, so it cannot simply move forward. ${by}`));
-    }
-    const merge = await git.run(['merge', '--ff-only', '--no-verify', '--no-autostash', '--quiet', tip], { ok: [0, 1, 2, 128] });
-    if (merge.code) throw new Error(this.say(`git 没有执行，你的文件没有变化：${merge.stderr.trim()}`, `Git did not do it, and your files are as they were: ${merge.stderr.trim()}`));
-    await git.fillLargeFiles();
-    return { commit: tip };
+    return moveForward(git, { branch, trunk: trunk!, tip, language: this.deps.language });
   }
 
   receipt(receiptId: string): { html: Buffer; name: string } | null {
@@ -242,12 +246,43 @@ class Workspace implements FleetWorkspace {
     // A program that was killed may have removed a folder and not its branch any more.
     const git = await FleetGit.open(top);
     const branches = (await git.text(['for-each-ref', '--format=%(refname:lstrip=4)', `refs/heads/${this.branch('')}`])).split('\n').filter(name => AGENT_ID.test(name));
-    await Promise.all([...new Set([...rooms.names(AGENT_ID), ...branches])].map(agentId => few.run(() => this.drop(agentId))));
+    const failed = new Map<string, string>();
+    await Promise.all([...new Set([...rooms.names(AGENT_ID), ...branches])].map(agentId => few.run(async () => {
+      try { await this.drop(agentId); } catch (error) { failed.set(agentId, (error as Error).message); }
+    })));
     for (const name of [...this.reads.map(room => room.name), laneRoom(top)]) await rooms.close(name);
-    await rooms.sweep();
+    await rooms.sweep(new Set(failed.keys()));
     for (const room of this.reads) room.commit = null;
     this.slots.clear();
     this.ready = null;
+    if (failed.size) throw new Error([...failed.values()].join('\n'));
+  }
+
+  private forAuthor(error: unknown): unknown {
+    if (!(error instanceof FilesInTheWay)) return error;
+    const { links, names } = error;
+    const advice = [
+      ...links.length ? [this.say('请去掉这些链接本身，不要动它们指向的内容。需要的文件直接放进项目。', 'Remove the links themselves and leave alone what they lead to. Put files that you need into the project.')] : [],
+      ...names.length ? [this.say('请给这些文件换个名字。没有办法删掉旧文件的话，把它清空就行。', 'Give these files other names. If you have no way to delete the old file, make it empty.')] : [],
+    ];
+    return new FilesInTheWay(links, names, [this.inTheWay(error), ...advice].join('\n'));
+  }
+
+  private stillThere(agentId: string, error: Error): Error {
+    const folder = this.ready!.rooms.folder(agentId);
+    const reason = error instanceof FilesInTheWay ? this.inTheWay(error) : error.message;
+    return new Error(this.say(
+      `${agentId} 最后写的文件没能存进 git，所以它的文件夹没有删：${folder}\n${reason}\n请从那里拿走你要的内容，然后自己删掉这个文件夹。`,
+      `Git could not save the last files of ${agentId}, so its folder was not removed: ${folder}\n${reason}\nTake what you want from there, and delete the folder yourself when you are done.`));
+  }
+
+  private inTheWay({ links, names }: FilesInTheWay): string {
+    // In quotation marks, because a space at the end is one of the things that git refuses.
+    const list = (all: string[]) => listed(all.map(name => `"${localName(this.ready!.inside, name)}"`), this.deps.language);
+    return [
+      ...links.length ? [this.say(`这些链接通向别处，git 会穿过它们去读写别处的文件：\n${list(links)}`, `These links lead somewhere else, and git would read and write files there:\n${list(links)}`)] : [],
+      ...names.length ? [this.say(`Windows 上的 git 存不了这些名字：\n${list(names)}`, `Git on Windows cannot store these names:\n${list(names)}`)] : [],
+    ].join('\n');
   }
 
   /** The room of this commit, or else one that nobody is in. When both are being read, the newer one has to do. */

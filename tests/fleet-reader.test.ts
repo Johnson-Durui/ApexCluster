@@ -377,3 +377,27 @@ test('a full disk and a program that is killed leave nothing behind that cannot 
     assertSound(next);
   }
 });
+
+test('a reading whose use nobody knows is charged with an estimate, however it ended', async t => {
+  t.mock.method(process.stderr, 'write', () => true);
+  const parts = { Lead: leadsAndEnds('Loud'), Loud: teller(facts(20)) };
+  const estimated = ({ state, events }: Mission) => {
+    const { usage, basis } = events('reading.ended')[0]!.data;
+    assert.deepEqual([basis, state.totals.usdKnown], ['unknown', false]);
+    assert.ok(usage!.output > 0 && usage!.input > 0 && state.reading.tokens >= usage!.input + usage!.output);
+  };
+  const late = await open(parts, () => failure('timeout', { text: 'half an answer', basis: 'unknown' }));
+  await late.run();
+  estimated(late);
+
+  // Not a result at all, so what we do with it breaks.
+  const broken = await open(parts, () => failure('timeout', { text: null as never }));
+  await broken.run();
+  estimated(broken);
+
+  const { mission } = await whileReading({ Lead: leads('Loud') });
+  const next = await openMission({ script: () => done(), reads: () => [], before: { ...mission, events: mission.log.events } });
+  await next.run();
+  estimated(next);
+  await mission.engine.shutdown(1);
+});

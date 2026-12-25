@@ -5,7 +5,7 @@ import { useI18n } from '../../lib/i18n';
 import { EmptyState } from '../../components/ui';
 import type { FieldProps } from './FleetField';
 import { FleetMark } from './FleetMark';
-import { countMarks, filterTree, leadOf, MARK_KINDS, MARK_WORDS, markOf, stateWord, treeOf, visibleRange, type MarkKind } from './fleetModel';
+import { countMarks, filterTree, leadOf, MARK_KINDS, markOf, markWords, stateWord, treeOf, visibleRange, type MarkKind } from './fleetModel';
 import { useFleet } from './fleetStore';
 import { ROLE_WORDS } from './fleetWords';
 
@@ -22,7 +22,7 @@ export function FleetList({ store, selected, onPick, focus, onFocus, at = null, 
   const box = useRef<HTMLDivElement>(null);
   const name = useId();
   const root = mission && (mission.agents[focus ?? ''] ?? leadOf(mission));
-  const rows = useMemo(() => mission && root ? filterTree(treeOf(mission, root.id), { text, kind }, asking) : [], [mission, root, text, kind, asking]);
+  const rows = useMemo(() => mission && root ? filterTree(treeOf(mission, root.id), { text, kind }, asking, mission.status) : [], [mission, root, text, kind, asking]);
   const counts = useMemo(() => mission && root ? countMarks(mission, root.id, asking) : null, [mission, root, asking]);
   const here = onWalk ? at : selected;
   const go = onWalk ?? onPick;
@@ -65,7 +65,7 @@ export function FleetList({ store, selected, onPick, focus, onFocus, at = null, 
       <input type="search" className="ff-search" value={text} onChange={event => setText(event.target.value)} aria-label={t('按名字、编号或内容查找', 'Find by name, number or words')} placeholder={t('查找成员', 'Find an agent')} />
       <div className="ff-legend" role="group" aria-label={t('按状态筛选', 'Filter by state')}>
         {MARK_KINDS.filter(item => counts?.[item] || item === kind).map(item => <button key={item} type="button" className="btn-reset" aria-pressed={item === kind} onClick={() => setKind(item === kind ? null : item)}>
-          <FleetMark kind={item} /><span>{t(...MARK_WORDS[item])}</span><b>{counts?.[item] ?? 0}</b>
+          <FleetMark kind={item} /><span>{t(...markWords(item, mission!.status))}</span><b>{counts?.[item] ?? 0}</b>
         </button>)}
       </div>
     </header>
@@ -74,8 +74,8 @@ export function FleetList({ store, selected, onPick, focus, onFocus, at = null, 
       <div style={{ height: rows.length * ROW }}>
         {rows.slice(from, to).map(({ row, level }, index) => <div key={row.id} id={`${name}${row.id}`} className="ff-row" role="treeitem" aria-level={level + 1} aria-selected={row.id === here} aria-posinset={from + index + 1} aria-setsize={rows.length}
           style={{ transform: `translateY(${(from + index) * ROW}px)`, paddingLeft: 20 + level * 22 }} onClick={() => onPick(row.id)} onDoubleClick={() => { if (row.children.length) onFocus(row.parentId ? row.id : null); }}>
-          <FleetMark kind={markOf(row, asking)} /><b className={row.children.length ? 'is-head' : undefined}>{row.parentId ? row.title : t(...ROLE_WORDS.lead)}</b>
-          <span className="ff-state">{stateWord(row, asking, t)}</span><span className="ff-said">{row.said}</span>{row.parentId ? <span className="mono">{row.place}</span> : null}
+          <FleetMark kind={markOf(row, asking, mission!.status)} /><b className={row.children.length ? 'is-head' : undefined}>{row.parentId ? row.title : t(...ROLE_WORDS.lead)}</b>
+          <span className="ff-state">{stateWord(row, asking, mission!.status, t)}</span><span className="ff-said">{row.said}</span>{row.parentId ? <span className="mono">{row.place}</span> : null}
         </div>)}
       </div>
       {mission && !rows.length ? <EmptyState title={t('没有找到', 'Nothing found')} icon="search" /> : null}

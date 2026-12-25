@@ -147,8 +147,9 @@ async function contentOf(event: LineEvent, state: MissionState, blobs: Blobs, wo
     }
     case 'rule.added': {
       const { text, origin } = event.data;
-      if (origin.kind !== 'agent') return { to: `${words.below} (${words.ruleFrom(inline(origin.quote, BESIDE))})`, pieces: alone(text) };
-      return { to: `${words.below} (${words.rule})`, pieces: [...alone(text), { label: words.because, text: origin.reason }] };
+      if (origin.kind !== 'agent') return { to: `${words.below} (${words.ownersRule})`, pieces: alone(text) };
+      const source = origin.quote === null ? '' : words.restsOn(inline(origin.quote, BESIDE));
+      return { to: `${words.below} (${words.rule}${source})`, pieces: [...alone(text), { label: words.because, text: origin.reason }] };
     }
     case 'term.added': return { to: words.everybody, pieces: [{ label: words.newWord, text: event.data.term }, { label: words.means, text: event.data.meaning }] };
     case 'report.filed': {
@@ -162,14 +163,11 @@ async function contentOf(event: LineEvent, state: MissionState, blobs: Blobs, wo
 const answersOf = (state: MissionState) => Object.values(state.tickets).filter(ticket => ticket.kind === 'question' && ticket.answeredBy === 'owner');
 const activeRules = (state: MissionState): RuleRow[] => Object.values(state.rules).filter(rule => rule.status === 'active');
 
-/**
- * Everything the owner has said in this mission, in one piece, to look for a quote in it. Of a rule that an agent put
- * into words of its own only the quote belongs here: that something was lost in between is just what should be found.
- */
+/** Everything the owner has said in this mission, to look for a quote in it. An empty line stands between two texts, so that nothing goes on from one into the next. */
 export async function ownersWords({ state, owner, blobs }: Material): Promise<string> {
   const messages = await Promise.all(owner.map(({ plain, bodyRef }) => textOf(blobs, bodyRef, plain)));
   const rules = activeRules(state).flatMap(({ origin }) => origin.kind === 'agent' ? [] : [origin.quote]);
-  return [await textOf(blobs, state.request.ref, state.request.text), ...messages, ...answersOf(state).map(ticket => ticket.answer!), ...rules].join('\n');
+  return [await textOf(blobs, state.request.ref, state.request.text), ...messages, ...answersOf(state).map(ticket => ticket.answer!), ...rules].join('\n\n');
 }
 
 async function requestPart({ state: { request }, blobs }: Material, words: ReaderWords): Promise<string> {
@@ -186,8 +184,8 @@ async function laterPart({ state, owner, blobs }: Material, words: ReaderWords):
 function rulesPart(state: MissionState, words: ReaderWords): string {
   const entries = activeRules(state).map(({ id, text, origin, scope }) => {
     const said = `- ${id} ${inline(text, PIECE)}`;
-    if (origin.kind === 'agent') return `${said}${words.setBy(origin.agentId, inline(origin.reason, PIECE))}`;
-    return origin.quote === text ? `${said}${words.setByOwner(origin.kind, scope)}` : `${said}${words.writtenFrom(scope ?? '', inline(origin.quote, PIECE))}`;
+    if (origin.kind !== 'agent') return `${said}${words.setByOwner(origin.kind, scope)}`;
+    return `${said}${words.setBy(origin.agentId, inline(origin.reason, PIECE))}${origin.quote === null ? '' : words.restsOn(inline(origin.quote, PIECE))}`;
   });
   return entries.length ? listing(words.rules, entries, MOST.rules, words.more).text : words.noRules;
 }

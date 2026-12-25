@@ -111,6 +111,13 @@ test('the setup names the checks of the chosen folder, and only folders that are
   const setup = await service.setup(PROJECT.id);
   assert.deepEqual([setup.git, setup.checks, setup.workspaces, setup.limits], [true, ['npm test'], [PROJECT], DEFAULT_LIMITS]);
   assert.equal((await service.setup()).git, null);
+  assert.deepEqual([setup.committed, setup.uncommitted], [true, 0]);
+  // Without a commit there is nothing to work from, so agents can only read. The form has to say so before the start.
+  for (const [base, uncommitted, committed] of [[null, 12, false], ['c1', 3, true]] as const) {
+    const other = fleetKit({ describe: async () => ({ git: true, base, uncommitted, checks: [] }) });
+    const facts = await other.service.setup(PROJECT.id);
+    assert.deepEqual([facts.git, facts.committed, facts.uncommitted], [true, committed, uncommitted]);
+  }
   await assert.rejects(service.setup('gone'), refused(404, /授权/));
   await assert.rejects(service.create(order({ workspaceId: 'gone' })), refused(404, /授权/));
 });
@@ -234,6 +241,43 @@ test('stop everything reaches every running mission, and is still remembered whe
   await kit.service.shutdown().catch(() => undefined);
 });
 
+test('stop everything also reaches a mission that is just being resumed, and a change on its way back in one that is over', async () => {
+  const kit = fleetKit();
+  const [resuming, over, asleep, finished] = [await start(kit), await start(kit), await start(kit), await start(kit)];
+  kit.engines[0]!.write('interrupted');
+  kit.engines[2]!.write('interrupted');
+  for (const at of [1, 3]) kit.engines[at]!.write('finished');
+  kit.engines[1]!.landing = true;
+  let ready = () => {};
+  kit.engines[0]!.before = call => call === 'control' ? new Promise<void>(resolve => { const before = ready; ready = () => { before(); resolve(); }; }) : undefined;
+  const resumed = kit.service.act(resuming.id, { goesOn: true, run: engine => engine.control('resume') });
+  await new Promise(resolve => setImmediate(resolve));
+  const halting = kit.service.halt();
+  ready();
+  assert.deepEqual((await halting).map(({ id }) => id), [resuming.id, over.id]);
+  await resumed;
+  assert.deepEqual(kit.engines.map(({ calls }) => calls.filter(([name, action]) => name === 'control' && action === 'stop').length), [1, 1, 0, 0]);
+  assert.deepEqual([asleep.id, finished.id].map(id => kit.service.list().find(row => row.id === id)!.status), ['interrupted', 'finished']);
+  await kit.service.shutdown();
+});
+
+test('stop everything also ends a mission that was paused before the program began', async () => {
+  const kit = fleetKit();
+  const [paused, asleep] = [await start(kit), await start(kit)];
+  await kit.service.act(paused.id, { run: engine => engine.control('pause') });
+  kit.engines[1]!.write('interrupted');
+  await kit.service.shutdown();
+
+  const next = kit.again({ createEngine: deps => new MissionEngine(deps) });
+  await next.service.recover();
+  assert.equal(next.service.list().find(({ id }) => id === paused.id)!.status, 'paused');
+  assert.deepEqual((await next.service.halt()).map(({ id, status }) => [id, status]), [[paused.id, 'stopped']]);
+  assert.deepEqual(next.service.list().find(({ id }) => id === asleep.id)!.status, 'interrupted');
+  assert.equal((await next.service.snapshot(paused.id)).state.agents.a1!.status, 'stopped');
+  assert.equal(existsSync(path.join(kit.root, 'halted.json')), false, 'nothing left to remember');
+  await next.service.shutdown();
+});
+
 test('an order from before everything was stopped starts nothing afterwards', async () => {
   let ready = () => {};
   const kit = fleetKit();
@@ -313,6 +357,31 @@ test('the end of the program lets every engine end first, and starts nothing any
   await assert.rejects(kit.service.create(order()), refused(503, /正在停止/));
   await assert.rejects(kit.service.snapshot(id), refused(503, /正在停止/));
   assert.equal((JSON.parse(readFileSync(missionFile(kit, id), 'utf8')) as { summary: { status: string } }).summary.status, 'interrupted');
+});
+
+test('the end of the program takes about the time that was given, whatever hangs, and what is left behind is named', async t => {
+  const said: string[] = [];
+  t.mock.method(console, 'warn', (line: string) => { said.push(line); });
+  const forEver = () => new Promise<never>(() => undefined);
+  const kit = fleetKit({ dispose: forEver });
+  const { openWorkspace } = kit.parts;
+  kit.parts.openWorkspace = wanted => ({ ...openWorkspace(wanted), dispose: forEver });
+  const { id } = await start(kit, { workspaceId: PROJECT.id });
+  const began = Date.now();
+  await kit.service.shutdown(100);
+  assert.ok(Date.now() - began < 5_000);
+  assert.deepEqual([said.some(line => line.includes(`任务 ${id} 的文件夹`)), said.some(line => line.includes('收据的程序'))], [true, true]);
+  assert.equal((JSON.parse(readFileSync(missionFile(kit, id), 'utf8')) as { summary: { status: string } }).summary.status, 'interrupted');
+});
+
+test('a limit in dollars is refused for a model whose price nobody knows, before anything is written', async () => {
+  const kit = fleetKit();
+  const wanted = { profile: profile(seat('claude-code', 'claude')), confirmCost: true };
+  await assert.rejects(kit.service.create(order({ ...wanted, limits: { usd: 5 } })), refused(409, /不知道 claude-1 的价格.*去掉金额上限/));
+  assert.equal(existsSync(kit.root), false);
+  await start(kit, wanted);
+  await start(kit, { limits: { usd: 5 } }); // nobody pays for the scripted one
+  await kit.service.shutdown();
 });
 
 test('a refused action changes nothing', async () => {

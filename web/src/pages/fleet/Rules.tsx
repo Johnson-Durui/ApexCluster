@@ -34,10 +34,10 @@ export function Rules({ mission, onPick }: { mission: MissionState; onPick(agent
       {yours.length ? <ul className="fleet-lines">{yours.map(rule => line(rule, quoted(rule), revokeButton(rule)))}</ul> : <p className="fleet-calm">{t('你还没有定规则。', 'You have set no rules.')}</p>}
     </section>
     {managers.length ? <section className="fleet-section">
-      <h3>{t('负责人定的', 'Set by managers')}<em>{t('不是你说的，下面的成员会照做', 'not your words, but the agents below follow them')}</em></h3>
+      <h3>{t('负责人定的', 'Set by managers')}<em>{t('不是你说的，下面的成员会照做', 'not yours, but in force below')}</em></h3>
       <ul className="fleet-lines">{managers.map(rule => line(rule,
-        rule.origin.kind === 'agent' ? <><AgentLink mission={mission} id={rule.origin.agentId} onPick={onPick} />{rule.origin.reason ? <span>{rule.origin.reason}</span> : null}</> : null,
-        <><button type="button" className="btn-reset fleet-act" disabled={busy} onClick={() => void adopt(rule)}>{t('改成我定的', 'Make it mine')}</button>{revokeButton(rule)}</>))}</ul>
+        rule.origin.kind === 'agent' ? <><AgentLink mission={mission} id={rule.origin.agentId} onPick={onPick} />{rule.origin.quote ? <span>{t(`依据你说的：「${rule.origin.quote}」`, `Rests on your words: “${rule.origin.quote}”`)}</span> : null}{rule.origin.reason ? <span>{rule.origin.reason}</span> : null}</> : null,
+        <><button type="button" className="btn-reset fleet-act" disabled={busy} onClick={() => void adopt(rule)}>{t('算我定的', 'Count it as mine')}</button>{revokeButton(rule)}</>))}</ul>
     </section> : null}
     {program.length ? <section className="fleet-section">
       <h3>{t('程序定的', 'Set by the program')}</h3>

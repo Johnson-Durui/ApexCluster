@@ -2,25 +2,31 @@
 import path from 'node:path';
 import { setTimeout as pause } from 'node:timers/promises';
 import { notice as tellServer } from '../core/files.js';
-import { RUNNER_FAILURES, type FleetWorkspace, type StepFailure, type StepRequest, type StepResult, type StepRunner } from './contracts.js';
+import { RUNNER_FAILURES, type EngineClock, type FleetWorkspace, type StepFailure, type StepRequest, type StepResult, type StepRunner } from './contracts.js';
+import { priceOf } from './order.js';
 import { stepOutputJsonSchema, stepOutputSchema, type StepOutput } from './output.js';
-import { MAX_OUTPUT, LAST_WORDS } from './schedule.js';
+import { say } from './say.js';
+import { MAX_OUTPUT, LAST_WORDS, type Means } from './schedule.js';
 import { left } from './state.js';
 import type { HostTools } from './tools.js';
-import type { AgentRow, MissionState, StepStatus, ToolDigest } from './types.js';
+import type { AgentRow, MissionState, RunnerKind, Seat, StepStatus, ToolDigest } from './types.js';
 
 export interface Folder { path: string | null; access: StepRequest['access']; release(): void }
 export interface Launch {
   stepId: string; tools: HostTools; request: StepRequest;
   /** Why this is the last step of the agent, or null. */
-  last: 'budget' | 'steps' | 'finish' | null;
+  last: Means | null;
   /** It was told that some of its work could not be handed down, and answers to that now. */
   afterRefusal: boolean;
 }
 
 const STEP_MS = 20 * 60_000;
-/** What one step may use while the mission is wrapping up, even if its money is gone. */
-const FINISH_TOKENS = 60_000;
+/** What one step may use while the mission is wrapping up, whatever is left. Enough for the longest prompt, a look at a file and the whole answer. */
+export const FINISH_TOKENS = 60_000;
+/** In bytes: as long as prompts.ts lets one become. */
+const LONGEST_PROMPT = 60 * 1024;
+/** A program that was told to end gets this long. After that nobody waits for it any more. */
+export const DEAF_MS = 60_000;
 
 /** For work on files that can be repeated. What a program holds open, or a lock of git, is often gone a moment later. */
 export async function steadily<T>(work: () => Promise<T>): Promise<T> {
@@ -71,21 +77,85 @@ export function requestFor(input: {
     timeoutMs: STEP_MS, maxOutputTokens: finishing ? MAX_OUTPUT : Math.min(MAX_OUTPUT, Math.max(LAST_WORDS / 4, room)),
     mayspend: (tokens, usd) => {
       const rest = left(state, agent.id);
-      if (finishing) return tokens <= Math.max(FINISH_TOKENS, rest.tokens);
+      if (finishing) return tokens <= FINISH_TOKENS;
       return tokens <= rest.tokens && (usd === null || rest.usd === null || usd <= rest.usd);
     },
     signal,
   };
 }
 
-/** A runner should not throw. When one does, nobody knows whether something of it still runs. */
-export async function runStep(runner: StepRunner, request: StepRequest): Promise<StepResult> {
+/** A step of which nobody knows how it went, and whether something of it still runs. */
+const unknownEnd = (status: 'failed' | 'cancelled', message: string): StepResult => ({
+  status, text: '', json: null, usage: null, usd: null, basis: 'unknown', failure: { kind: status === 'failed' ? 'unknown' : 'cancelled', message }, exitConfirmed: false, tools: [],
+});
+
+/** A runner should not throw, and it should end when it is told to. One that does neither must not hold up the mission. */
+export async function runStep(runner: StepRunner, request: StepRequest, clock: EngineClock): Promise<StepResult> {
+  const { signal, language } = request;
+  let patience: { cancel(): void } | undefined;
+  let told = (): void => undefined;
+  const deaf = new Promise<StepResult>(resolve => {
+    told = () => {
+      patience = clock.setTimeout(() => { resolve(unknownEnd('cancelled', say(language, '它没有听从停止，已经不再等它', 'It did not stop when it was told to, so nobody waits for it any more'))); }, DEAF_MS);
+    };
+  });
+  signal.addEventListener('abort', told, { once: true });
+  if (signal.aborted) told();
   try {
-    return await runner.run(request);
+    return await Promise.race([runner.run(request), deaf]);
   } catch (error) {
-    const failure = { kind: 'unknown' as const, message: error instanceof Error ? error.message : String(error) };
-    return { status: 'failed', text: '', json: null, usage: null, usd: null, basis: 'unknown', failure, exitConfirmed: false, tools: [] };
+    return unknownEnd('failed', error instanceof Error ? error.message : String(error));
+  } finally {
+    patience?.cancel();
+    signal.removeEventListener('abort', told);
   }
+}
+
+type Cost = Pick<StepResult, 'usage' | 'usd' | 'basis'>;
+interface Call {
+  state: MissionState; seat: Seat; runners: ReadonlyMap<RunnerKind, StepRunner>;
+  status: StepStatus;
+  /** Its length in bytes. Left out when nobody knows it any more. */
+  prompt?: number;
+  /** The most tokens that the answer could have. */
+  answer: number;
+}
+
+/** What a step is charged with: what its runner says, or an estimate when that does not know it. */
+export function costOf(result: StepResult, call: Omit<Call, 'status'>): Cost {
+  const { usage, usd, basis, status } = result;
+  if (usage || nothingUsed(result)) return { usage, usd, basis };
+  const guess = estimate({ ...call, status });
+  return { ...guess, usd: usd ?? guess.usd };
+}
+
+/**
+ * If a step of unknown cost counted as nothing, the dearest of all would be free, those that were cut off after a long
+ * time, and no limit would ever be reached. So the prompt counts once, and the whole answer that was allowed. The truth
+ * lies on either side of that: less when the step was cut off early, more when a program worked with tools, because it
+ * reads everything again after each call. One that ran out of its time has surely not used less than an ordinary step of
+ * this mission.
+ */
+export function estimate({ state: { totals }, seat, runners, status, prompt = LONGEST_PROMPT, answer }: Call): Cost {
+  const input = Math.ceil(prompt / 3);
+  const price = priceOf(runners, seat);
+  const ordinary = (sum: number): number => status === 'timed_out' && totals.steps ? sum / totals.steps : 0;
+  return {
+    usage: { input: Math.max(input, Math.round(ordinary(totals.tokens)) - answer), cachedInput: 0, cacheWrite: 0, output: answer, reasoning: 0 },
+    usd: price && Math.max(ordinary(totals.usd), (input * price.input + answer * price.output) / 1e6),
+    basis: 'unknown',
+  };
+}
+
+/**
+ * The runner says so, or it left nothing at all and its account or its program is to blame, so it never got to work. One
+ * whose account was used up after it had worked for a while has left something.
+ */
+function nothingUsed(result: StepResult): boolean {
+  const { status, usd, failure, tools, exitConfirmed } = result;
+  if (usd === 0) return true;
+  if (!wasDead(result) || tools.length) return false;
+  return (failure !== null && isRunnersFault(failure.kind)) || (status === 'failed' && exitConfirmed);
 }
 
 export interface Verdict { status: StepStatus; output: StepOutput | null; failure: { kind: StepFailure; message: string; retryAfterMs?: number } | null }

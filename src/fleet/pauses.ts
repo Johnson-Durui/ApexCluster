@@ -20,7 +20,7 @@ export const DEAD_LAUNCHES = 4;
 const NAMES: Record<RunnerKind, string> = { 'claude-code': 'Claude Code', codex: 'Codex', api: 'API', scripted: 'scripted' };
 type Reason = StepFailure | 'dead-launches';
 const REASONS: Partial<Record<Reason, [string, string]>> = {
-  rate_limited: ['用量到了上限', 'its limit is reached'], auth_failed: ['没有登录，或者登录已经失效', 'nobody is logged in, or the login has expired'],
+  rate_limited: ['那边暂时限量了', 'it takes no more requests for now'], auth_failed: ['没有登录，或者登录已经失效', 'nobody is logged in, or the login has expired'],
   not_installed: ['没有装好，或者版本不合适', 'it is not installed, or its version does not fit'], model_unavailable: ['选的模型现在用不了', 'the chosen model cannot be used now'],
   'dead-launches': ['连着几次启动都什么也没有做', 'it started several times in a row and did nothing'],
 };
@@ -43,16 +43,18 @@ export class Pauses {
     if (before && (before.until === null || (until !== null && until <= before.until))) return;
     this.ledger.write({ type: 'runner.paused', by: 'program', data: { key, ...reach, until, reason } });
     if (openTickets(state).some(ticket => ticket.kind === 'runner' && ticket.about === key)) return;
-    const next = until === null
-      ? say(state.language, '处理好之后请按继续。', 'Press resume when that is solved.')
-      : say(state.language, '到时间会自动继续，也可以现在就试。', 'It goes on by itself after a while, or now if you want to try.');
     const why = say(state.language, ...REASONS[reason] ?? [reason, reason]);
     const name = [NAMES[seat.runner], reach.model ?? reach.family].filter(Boolean).join(' · ');
-    const words = message.trim() ? say(state.language, `它说：${cut(message, 600)}\n`, `It says: ${cut(message, 600)}\n`) : '';
+    const lines = [
+      say(state.language, `${name} 暂停了：${why}。`, `${name} is paused: ${why}.`),
+      message.trim() && say(state.language, `它说：${cut(message, 600)}`, `It says: ${cut(message, 600)}`),
+      // Whether it is tried again by itself also depends on how the mission stands, and that changes while the question is open. The page says it.
+      until === null && say(state.language, '处理好之后请按「现在就试」。', 'Press “Try now” when that is solved.'),
+    ];
     this.ledger.write({
       type: 'ticket.opened', by: 'program', data: {
         id: `t${state.next.ticket}`, kind: 'runner', agentId: null, about: key, options: ['resume'], ifNoAnswer: null, until, blocking: false,
-        question: say(state.language, `${name} 暂停了：${why}。\n`, `${name} is paused: ${why}.\n`) + words + next,
+        question: lines.filter(Boolean).join('\n'),
       },
     });
   }

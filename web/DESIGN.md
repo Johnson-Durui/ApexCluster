@@ -24,13 +24,16 @@ The workbench is a restrained tool for decisions in the colours of the receipt: 
 - In both pictures a mark has its shape for the state and is never told apart by colour alone. The legend counts them.
 - Words of an agent stand as a quotation with its name. What a model believes (the reader) is called an opinion; what the program recorded is not.
 - "Nothing odd was found" always stands beside how much the program misses.
-- Its words: 任务 mission, 总负责人 lead, 负责人 manager, 检查 checker, 成员 worker and also any agent.
+- A button that asks once more ends in "…". The question says what changes, for how long, and what is left. Among the words on the left it opens in its own line and covers no name. All these questions stand in `askWords.ts`.
+- "Landed" means in the branch of the mission. Whether that is in the branch of the user as well is said beside it, with the name of that branch.
+- "About" stands before a number that is partly estimated, smaller than the number.
+- Its words: 任务 mission, 总负责人 lead, 负责人 manager, 检查 checker, 成员 worker and also any agent. 停止 ends a mission, 停掉 ends one agent, 落地 brings a change into the branch of the mission, 合进 brings that branch into the one of the user.
 
 ## Colour and status
 
 - Planes: canvas, sidebar, pane, paper and white surfaces from the token file. Text uses `--ink`, `--ink-2` and `--muted` only (≥4.5:1); `--faint`, `--ghost`, `--queued` and `--idle` are for glyphs and rules.
 - **Amber (`--gate*`) means "waiting on you"** (等你决定 / 等你回答 / 等你处理) and nothing else. What only needs a look has the tokens `--wait*`, which are nearly the same amber, so words or a glyph have to tell the two apart. Primary actions are ink. Focus rings are ink. A filled `.gate` button resolves a pending decision, at most one per visible pane; links that jump to a decision use `.gate.outline`.
-- **Status is always glyph + word + colour**, never colour alone: ▶ 运行 · ✓ 完成 · ◆ 等你 · ‖ 等待子任务 · ⋯ 排队 · ✕ 失败 · ■ 停止 · ○ 未开始 · ⊘ 阻塞 · ▷ 演示 (`Status` in `components/ui.tsx`).
+- **Status is always glyph + word + colour**, never colour alone: ▶ 运行 · ✓ 完成 · ◆ 等你 · – 等待子任务 · ⋯ 排队 · ✕ 失败 · ■ 停止 · ○ 未开始 · ⊘ 阻塞 · ▷ 演示 (`Status` in `components/ui.tsx`).
 - Seat inks identify a seat (dot, rule, strand) and never carry status alone. Known seats resolve `--ink-s` from `[data-seat]`; other seats get `seatInk()` inline.
 - The chamfered `.decision-card` is the one shape that means "a decision is yours to make".
 - No neon, no purple gradients, no classical or rococo ornament, no script fonts.

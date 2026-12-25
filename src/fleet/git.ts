@@ -44,9 +44,10 @@ const separate = (text: string): string[] => text.split('\0').filter(Boolean);
 export class FleetGit {
   private constructor(private readonly command: GitCommand, readonly folder: string) {}
 
-  static async open(folder: string): Promise<FleetGit> {
+  /** `steer`: variables that tell git where to work, for a folder in which the settings could say something else. */
+  static async open(folder: string, steer: NodeJS.ProcessEnv = {}): Promise<FleetGit> {
     await myTurn();
-    const command = await openGit(folder, { env: IDENTITY });
+    const command = await openGit(folder, { env: { ...IDENTITY, ...steer } });
     await myTurn();
     const names = separate(await gitText(command, ['config', '--list', '--name-only', '-z'], { cwd: folder }));
     const programs = new Set(names.flatMap(name => /^merge\.(.+)\.[^.]+$/s.exec(name)?.[1] ?? []));
@@ -82,6 +83,12 @@ export class FleetGit {
   /** For questions that git answers with its exit code. */
   async holds(args: readonly string[]): Promise<boolean> {
     return (await this.run(args, { ok: [0, 1] })).code === 0;
+  }
+
+  /** Those of the paths that git ignores. One with files of the project in it is never among them. */
+  async ignored(paths: readonly string[]): Promise<string[]> {
+    if (!paths.length) return [];
+    return this.names(['check-ignore', '-z', '--stdin'], { ok: [0, 1], input: paths.map(name => `${name}\0`).join('') });
   }
 
   async commitOf(ref: string): Promise<string | null> {
@@ -124,6 +131,12 @@ export class FleetGit {
   async unresolved(tree: string): Promise<string[]> {
     const found = await this.names(['grep', '-l', '-z', '-I', '-E', `^>>>>>>> ([^ ]+/)?${OTHER_SIDE}`, tree], { ok: [0, 1] });
     return found.map(name => name.slice(tree.length + 1));
+  }
+
+  /** Folders in which this branch (a full ref) is checked out. Git also remembers those that somebody has deleted. */
+  async checkoutsOf(ref: string): Promise<string[]> {
+    const checkouts = (await this.text(['worktree', 'list', '--porcelain', '-z'])).split('\0\0').map(entry => entry.split('\0'));
+    return checkouts.filter(lines => lines.includes(`branch ${ref}`)).map(([first = '']) => path.normalize(first.replace(/^worktree /, ''))).filter(folder => existsSync(folder));
   }
 
   /** Git leaves large files (LFS) as short notes. What this computer already has is filled in; nothing is downloaded. */

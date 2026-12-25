@@ -10,7 +10,7 @@ import { createMonitors } from '../src/fleet/monitors/index.js';
 import type { StepOutput } from '../src/fleet/output.js';
 import { isLine } from '../src/fleet/reading.js';
 import { applyEvent, emptyMission, ended, livingChildren } from '../src/fleet/state.js';
-import { OVER, type CandidateRow } from '../src/fleet/types.js';
+import { OVER, type AgentRow, type CandidateRow } from '../src/fleet/types.js';
 import { nextDeadline, openTickets } from '../src/fleet/waits.js';
 import { done, failure, FakeWorkspace, openMission, question, result, task, writer, type MissionOptions, type Reads, type Script } from './fleet-engine-kit.js';
 
@@ -38,10 +38,12 @@ function assertSound({ state, log }: Mission, trunk: ReadonlySet<string>): void 
   assert.equal(reading.open, null, 'a reading without an end');
   for (const row of agents) {
     const below = row.children.map(id => state.agents[id]!);
-    // The lead pays for the reader too.
-    assert.equal(below.reduce((sum, child) => sum + (ended(child) ? child.spent.tokens + child.given.tokens : child.grant.tokens), row.parentId ? 0 : reading.tokens), row.given.tokens, `what ${row.id} has handed down`);
+    const used = (child: AgentRow) => child.spent.tokens + child.given.tokens;
+    // The lead pays for the reader too. A step can use more than was granted, and that counts as well.
+    assert.equal(below.reduce((sum, child) => sum + (ended(child) ? used(child) : Math.max(used(child), child.grant.tokens)), row.parentId ? 0 : reading.tokens), row.given.tokens, `what ${row.id} has handed down`);
     assert.ok(!ended(row) || !livingChildren(state, row.id).length, `${row.id} has ended before its children`);
     assert.ok(!over || ended(row), `${row.id} is ${row.status} at the end`);
+    assert.ok(row.spent.steps <= state.limits.steps, `${row.id} made ${row.spent.steps} steps of ${state.limits.steps}`);
   }
   const replayed = emptyMission(state.id);
   for (const event of log.events) applyEvent(replayed, structuredClone(event));
@@ -49,13 +51,24 @@ function assertSound({ state, log }: Mission, trunk: ReadonlySet<string>): void 
   if (!over) return;
   if (state.reader) assert.equal(reading.lines + reading.left, log.events.filter(isLine).length, 'every line was read or is named as left out');
   const steps = new Set<string>();
+  /** Steps that began while the mission wrapped up, and how often each agent made one that cost something. */
+  const lastSteps = new Set<string>();
+  const wrapUps = new Map<string, number>();
+  let finishing = false;
   for (const event of log.events) {
+    if (event.type === 'mission.status') finishing = event.data.status === 'finishing';
     if (event.type === 'step.started') steps.add(event.data.id);
-    if (event.type === 'step.ended') steps.delete(event.data.id);
+    if (event.type === 'step.started' && finishing) lastSteps.add(event.data.id);
+    if (event.type !== 'step.ended') continue;
+    const { id, agentId, usage, status } = event.data;
+    steps.delete(id);
+    if (lastSteps.has(id) && usage && status !== 'cancelled') wrapUps.set(agentId, (wrapUps.get(agentId) ?? 0) + 1);
   }
+  assert.ok(Math.max(0, ...wrapUps.values()) <= 2, 'nobody goes on for ever after "finish"');
   const candidates = Object.values(state.candidates);
   assert.deepEqual([...steps], [], 'steps without an end');
-  assert.deepEqual(openTickets(state).filter(ticket => !['final', 'landing'].includes(ticket.kind)), [], 'questions of a mission that is over');
+  // An alert may be left: it says what of the person or of an agent was never read or answered.
+  assert.deepEqual(openTickets(state).filter(ticket => !['final', 'landing', 'alert'].includes(ticket.kind)), [], 'questions of a mission that is over');
   assert.deepEqual(candidates.filter(row => MOVING.includes(row.state)), [], 'changes on their way');
   assert.deepEqual(candidates.filter(row => row.state === 'landed').map(row => row.id).sort(), [...trunk].sort(), 'what the mission says has landed, and the trunk');
   assert.equal(state.totals.landed, trunk.size);

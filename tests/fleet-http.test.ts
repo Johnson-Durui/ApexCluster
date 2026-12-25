@@ -132,6 +132,7 @@ test('an order that makes no sense is refused before the engine hears of it', as
 
   assert.equal((await post(`${url}/control`, { action: 'finish' })).status, 200);
   assert.match(await refusal(409, post(`${url}/control`, { action: 'resume' })), /已经结束/);
+  assert.equal((await post(`${url}/control`, { action: 'stop' })).status, 200); // a change may be on its way back, so the engine decides
   assert.match(await refusal(409, post(`${url}/messages`, { to: 'a1', text: '还在吗' })), /已经结束/);
 });
 

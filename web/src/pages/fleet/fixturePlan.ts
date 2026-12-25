@@ -93,7 +93,7 @@ export function planMission(agents: number, random: Random): Plan {
       members(crew, own, words.folder, index);
       shares(random, size - 1 - own, parts).forEach((count, number) => {
         const [subject, part] = [words.crews[place]!, PARTS[number]!];
-        const inside = manager(crew, [`${subject[0]}的${part[0]}`, `${subject[1]}: ${part[1]}`]);
+        const inside = manager(crew, [`${subject[0]}的${part[0]}`, `${subject[1]} ${part[1].toLowerCase()}`]);
         inside.title = part;
         members(inside, count - 1, words.folder, number);
       });

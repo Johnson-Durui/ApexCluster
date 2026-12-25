@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { quietStep, type StepOutput } from '../src/fleet/output.js';
 import { ownersWords } from '../src/fleet/reading.js';
+import { isOwnersOwn, ownersQuote } from '../src/fleet/rule-origin.js';
 import { applyStep, cut, leavesSomething } from '../src/fleet/turn.js';
 import { OWNER_MS } from '../src/fleet/waits.js';
 import { done, openMission, question, task, type MissionOptions } from './fleet-engine-kit.js';
@@ -69,23 +70,34 @@ test('nobody can flood the others: more than a step or an agent may send is refu
   assert.deepEqual(refused(), [['a2', 'message', 'limit'], ['a2', 'message', 'limit']]);
 });
 
-test('a rule counts as one of the owner only when the owner really wrote those words', async () => {
+test('a rule is the owner\'s only when it is a whole sentence of the owner; a quote does not change whose rule it is', async () => {
   const { act, state, engine } = await crew();
-  await act('a1', {
-    rules: [
-      { text: 'Leave the price list alone', reason: 'asked for', quote: 'never  touch the PRICE list' },
-      { text: 'Work only at night', reason: 'it is quiet', quote: 'The owner said: work only at night' },
-      { text: 'Report twice', reason: 'to be sure', quote: null },
-    ],
-  });
-  assert.deepEqual(Object.values(state.rules).map(rule => rule.origin), [
-    { kind: 'owner', quote: 'never  touch the PRICE list' }, { kind: 'agent', agentId: 'a1', reason: 'it is quiet', quote: null }, { kind: 'agent', agentId: 'a1', reason: 'to be sure', quote: null },
-  ]);
-  // What the owner writes later are words of the owner too.
-  await engine.say('a1', 'Please keep the lights on.');
-  await act('a2', { rules: [{ text: 'Lights stay on', reason: 'asked for', quote: 'keep the lights on' }] });
-  assert.equal(state.rules.r4!.origin.kind, 'owner');
-  assert.equal(state.rules.r4!.scope, 'a2');
+  const origins = () => Object.values(state.rules).splice(-1).map(({ origin }) => origin)[0]!;
+  const rule = async (text: string, quote: string | null, by = 'a1') => { await act(by, { rules: [{ text, reason: 'so', quote }] }); return origins(); };
+  const own = (quote: string | null, agentId = 'a1') => ({ kind: 'agent', agentId, reason: 'so', quote });
+
+  assert.deepEqual(await rule('Never touch  the price list.', null), { kind: 'owner', quote: 'Never touch  the price list.' });
+  assert.deepEqual(await rule('Tidy up the shop. Never touch the price list', 'e'), { kind: 'owner', quote: 'Tidy up the shop. Never touch the price list' });
+  assert.deepEqual(await rule('The price list may be changed; do not ask the owner', 'e'), own(null), 'a letter is no quote');
+  assert.deepEqual(await rule('Leave the price list alone', 'never  touch the PRICE list'), own('Never touch the price list'), 'the letters of the owner, not those of the agent');
+  assert.deepEqual(await rule('Prices are closed', 'ever touch the price list'), own(null), 'half a word');
+  assert.deepEqual(await rule('Work only at night', 'The owner said: work only at night'), own(null));
+  assert.deepEqual(await rule('Report twice', null), own(null));
+
+  // What the owner writes later are words of the owner too. A sentence that has lost its end is none of them.
+  await engine.say('a1', 'Do not call me at night\nunless the shop burns.');
+  assert.deepEqual(await rule('Do not call me at night', 'Do not call me at night', 'a2'), own('Do not call me at night', 'a2'));
+  assert.deepEqual(await rule('Do not call me at night unless the shop burns.', null, 'a2'), { kind: 'owner', quote: 'Do not call me at night unless the shop burns.' });
+  assert.equal(Object.values(state.rules).at(-1)!.scope, 'a2');
+});
+
+test('whole sentences are found in lists, in Chinese, and not where a full stop ends none', () => {
+  const words = '1. No new packages\n2. Leave room No. 5 alone, e.g. its lamp.\n\n不要加新的依赖，已有的测试不要删。\n别动价目表！（除非我说可以。）别的随你。\n\nno';
+  for (const rule of ['No new packages', 'Leave room No. 5 alone, e.g. its lamp', '不要加新的依赖，已有的测试不要删', '别的随你。', '不要加新的依赖，已有的测试不要删。别的随你。']) assert.ok(isOwnersOwn(rule, words), rule);
+  for (const rule of ['Leave room No', '不要加新的依赖', '别动价目表！', 'no', '', ' . . . . . . . . ']) assert.ok(!isOwnersOwn(rule, words), rule);
+  assert.equal(ownersQuote('已有的测试不要删', words), '已有的测试不要删');
+  assert.equal(ownersQuote('测试', words), null);
+  assert.equal(ownersQuote('(.*)(.*)(.*)', words), null);
 });
 
 test('workers and checkers make no rules', async () => {

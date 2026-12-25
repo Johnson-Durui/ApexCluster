@@ -9,6 +9,7 @@
 import { sensitivePath, unsafeWindowsSegment } from '../chat/private-paths.js';
 import { GOAL_CHARS } from './opening.js';
 import type { DelegateItem } from './output.js';
+import { inline } from './prompt-text.js';
 import { say } from './say.js';
 import { ended, left, livingChildren } from './state.js';
 import { HARD_LIMITS, type AgentRow, type FleetEventData, type Limits, type MissionState, type RefusalClass } from './types.js';
@@ -20,6 +21,8 @@ export interface ChildPlan { key: string; item: DelegateItem; data: Omit<FleetEv
 const KEPT = 0.2;
 /** Enough for one real step and the last words. With less an agent would only be told to stop. A manager also has to pay somebody. */
 const LEAST = { manager: 100_000, worker: 40_000, checker: 40_000 } as const;
+/** Kept back for the look at the change of every author, when the mission wants another family to look. */
+export const CHECK_TOKENS = LEAST.checker;
 const LOWEST: Limits = { agents: 1, depth: 0, children: 1, running: 1, steps: 1, tokens: 1, usd: 0, minutes: 1, messages: 0, returns: 0 };
 /** Windows also opens "LongFolderName" as "LONGFO~1". */
 const SHORT_NAME = /^[^.~]{1,6}~\d{1,6}(?:\.[^.]{0,3})?$/u;
@@ -57,8 +60,12 @@ export function clampLimits(input: Partial<Limits>, base: Limits): Limits {
 
 /** One way to write a path: "./src\\app/" becomes "src/app". Only for paths that segments() accepts. */
 const tidy = (name: string): string => name.replaceAll('\\', '/').split('/').filter(part => part !== '' && part !== '.').join('/') || '.';
-const cut = (text: string, length = 60): string => text.length > length ? `${text.slice(0, length)}…` : text;
-const named = (agent: Pick<AgentRow, 'id' | 'title'>): string => `${agent.id} (${cut(agent.title, 40)})`;
+/** A name that an agent wrote, inside a sentence of the program: on one line, and it cannot close the marks around it. */
+const cut = (text: string, length = 60): string => {
+  const line = text.replace(/\s+/g, ' ').replace(/["“”「」]/g, "'");
+  return line.length > length ? `${line.slice(0, length)}…` : line;
+};
+const named = (agent: Pick<AgentRow, 'id' | 'title'>): string => `${agent.id} ${inline(agent.title, 120)}`;
 
 /** One item of the list, with the names in `after` looked up. */
 interface Wish { item: DelegateItem; first: Wish[]; siblings: string[]; unknown: string[] }
@@ -172,7 +179,7 @@ class Batch {
   plans(): ChildPlan[] {
     const { state, parent, room, drafts } = this;
     const managers = drafts.filter(({ wish }) => wish.item.role === 'manager').length;
-    const crowd = Math.max(1, Math.floor((this.agents - drafts.length) * (1 - KEPT) / Math.max(1, managers)));
+    const crowd = Math.floor((this.agents - drafts.length - this.looks(drafts.map(({ wish }) => wish.item))) * (1 - KEPT) / Math.max(1, managers));
     const tokens = this.divided();
     return drafts.map(({ wish, id, paths }, index): ChildPlan => {
       const { item } = wish;
@@ -184,7 +191,7 @@ class Batch {
           role: item.role, title: item.title, added: item.added, seat: state.profile[item.role], after: this.waitsFor(wish), checks: null,
           grant: {
             write: item.write, paths, web: parent.grant.web,
-            depth: manager ? levelsBelow(state, parent) - 1 : 0, agents: manager ? crowd : 0, tokens: tokens[index]!,
+            depth: manager ? levelsBelow(state, parent) - 1 : 0, agents: manager ? Math.max(this.least(item).agents, crowd) : 0, tokens: tokens[index]!,
             usd: room.usd === null ? null : Math.floor(room.usd * tokens[index]! / room.tokens * 1e6) / 1e6,
           },
         },
@@ -198,11 +205,25 @@ class Batch {
     const items = this.drafts.map(({ wish }) => wish.item);
     const asked = items.map(item => Math.min(1, Math.max(0, item.share)) * this.room.tokens);
     const open = asked.filter(tokens => tokens === 0).length;
-    const even = Math.max(0, this.pot - sum(asked)) / Math.max(1, open);
-    const least = items.map(item => LEAST[item.role]);
+    const pot = this.pot - this.looks(items) * CHECK_TOKENS;
+    const even = Math.max(0, pot - sum(asked)) / Math.max(1, open);
+    const least = items.map(item => this.least(item).tokens);
     const more = asked.map((tokens, index) => Math.max(0, (tokens || even) - least[index]!));
-    const factor = Math.min(1, (this.pot - sum(least)) / Math.max(1, sum(more)));
+    const factor = Math.min(1, (pot - sum(least)) / Math.max(1, sum(more)));
     return more.map((tokens, index) => Math.floor(least[index]! + tokens * factor));
+  }
+
+  /** With less it would be of no use. A manager needs somebody below it, and when that one writes also somebody for the look. */
+  private least({ role, write }: DelegateItem): { tokens: number; agents: number } {
+    const look = role === 'manager' && write && this.state.review !== 'none' ? 1 : 0;
+    return { tokens: LEAST[role] + look * CHECK_TOKENS, agents: (role === 'manager' ? 1 : 0) + look };
+  }
+
+  /** Changes that a model of another family will look at: one for each author. Every look takes an agent and a part of the budget. */
+  private looks(items: Pick<DelegateItem, 'role' | 'write'>[]): number {
+    if (this.state.review === 'none') return 0;
+    const authors = [...items, ...this.crew.map(({ role, grant }) => ({ role, write: grant.write }))];
+    return authors.filter(({ role, write }) => role === 'worker' && write).length;
   }
 
   private waitsFor(wish: Wish): string[] {
@@ -222,7 +243,7 @@ class Batch {
     const { language, agents } = this.state;
     const gone = wish.first.find(first => !this.ids.has(first));
     if (gone) {
-      return { class: 'address', text: say(language, `它要等「${gone.item.key}」，而那一项没有建成。先改好那一项，再一起交上来。`, `It should wait for "${gone.item.key}", which was refused. Correct that one and hand in both again.`) };
+      return { class: 'address', text: say(language, `它要等「${cut(gone.item.key)}」，而那一项没有建成。先改好那一项，再一起交上来。`, `It should wait for "${cut(gone.item.key)}", which was refused. Correct that one and hand in both again.`) };
     }
     if (wish.unknown.length) {
       const names = wish.unknown.map(name => cut(name)).join(', ');
@@ -261,18 +282,21 @@ class Batch {
   }
 
   private noRoom(item: DelegateItem): Problem | null {
-    const { state: { language, limits }, drafts, crew, room, agents, pot } = this;
-    const roles = [...drafts.map(({ wish }) => wish.item.role), item.role];
-    if (crew.length + roles.length > limits.children) {
+    const { state, drafts, crew, room, agents, pot } = this;
+    const { language, limits } = state;
+    const items = [...drafts.map(({ wish }) => wish.item), item];
+    const looks = this.looks(items);
+    if (crew.length + items.length > limits.children) {
       return { class: 'limit', text: say(language, `一个智能体同时最多有 ${limits.children} 个下级，你已有 ${crew.length} 个。请等其中一个结束，或把几项合并交给一个 manager。`, `One agent may have ${limits.children} children at a time, and you have ${crew.length}. Wait until one has ended, or put several pieces under one manager.`) };
     }
-    // A manager without anybody below it would be of no use, so it counts for two.
-    if (roles.length + roles.filter(role => role === 'manager').length > agents) {
-      return { class: 'limit', text: say(language, `你还能增加 ${Math.max(0, agents)} 个智能体（一个 manager 至少算两个）。请减少项数，或自己完成其余部分。`, `You can add ${Math.max(0, agents)} more agents (a manager counts for at least two). Ask for fewer, or do the rest yourself.`) };
+    if (items.reduce((sum, one) => sum + 1 + this.least(one).agents, looks) > agents) {
+      const more = state.review === 'none' ? '' : say(language, '，会改文件的每项再加一个，用来检查', ', and everyone who writes for one more, who checks it');
+      return { class: 'limit', text: say(language, `你还能增加 ${Math.max(0, agents)} 个智能体（一个 manager 至少算两个${more}）。请减少项数，或自己完成其余部分。`, `You can add ${Math.max(0, agents)} more agents (a manager counts for at least two${more}). Ask for fewer, or do the rest yourself.`) };
     }
-    if (roles.reduce((sum, role) => sum + LEAST[role], 0) > pot || room.usd === 0) {
+    if (items.reduce((sum, one) => sum + this.least(one).tokens, looks * CHECK_TOKENS) > pot || room.usd === 0) {
+      const more = state.review === 'none' ? '' : say(language, `，会改文件的每项再加 ${CHECK_TOKENS}，用来检查`, `, and everyone who writes ${CHECK_TOKENS} more for the check`);
       const money = room.usd === null ? '' : say(language, `和 ${room.usd} 美元`, ` and ${room.usd} dollars`);
-      return { class: 'budget', text: say(language, `你还剩 ${room.tokens} token${money}，其中五分之一留给你自己；一个 worker 至少要 ${LEAST.worker}，一个 manager 至少要 ${LEAST.manager}。请减少项数，或自己完成。`, `You have ${room.tokens} tokens${money} left and keep a fifth for yourself; a worker needs at least ${LEAST.worker}, a manager ${LEAST.manager}. Ask for fewer, or do it yourself.`) };
+      return { class: 'budget', text: say(language, `你还剩 ${room.tokens} token${money}，其中五分之一留给你自己；一个 worker 至少要 ${LEAST.worker}，一个 manager 至少要 ${LEAST.manager}${more}。请减少项数，或自己完成。`, `You have ${room.tokens} tokens${money} left and keep a fifth for yourself; a worker needs at least ${LEAST.worker}, a manager ${LEAST.manager}${more}. Ask for fewer, or do it yourself.`) };
     }
     return null;
   }
@@ -303,7 +327,7 @@ class Batch {
     const { language, agents } = this.state;
     const early = this.drafts.find(draft => overlaps(draft.paths, paths) && !ahead.has(draft.id));
     if (early) {
-      const { key } = early.wish.item;
+      const key = cut(early.wish.item.key);
       const target = shared(paths, early.paths);
       return { target, class: 'claimed', text: say(language, `它和同一批的「${key}」会改到相同的文件：${target}。请分开 paths，或在 after 里写 "${key}"，让它排在后面。`, `It would change the same files as "${key}" in this list: ${target}. Divide the paths, or put "${key}" into \`after\` so that it comes later.`) };
     }

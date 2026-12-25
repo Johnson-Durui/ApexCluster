@@ -2,7 +2,7 @@
 import type { FleetSetup, Limits, MissionOrder, Profile, RunnerInfo, Seat } from '../../lib/fleet-api';
 import type { Locale } from '../../lib/i18n';
 import { titleOf } from '../../lib/labels';
-import type { Pair } from './fleetWords';
+import { grouped, many, usd, type Pair } from './fleetWords';
 
 export type SizeId = 'small' | 'medium' | 'large' | 'huge';
 export const SIZE_WORDS: Record<SizeId, Pair> = { small: ['小', 'Small'], medium: ['中', 'Medium'], large: ['大', 'Large'], huge: ['特大', 'Huge'] };
@@ -57,6 +57,14 @@ export function atOnce(limits: Limits, profile: Profile, runners: RunnerInfo[]):
 export type Payer = RunnerInfo['paidBy'];
 export const payers = (profile: Profile, runners: RunnerInfo[]): Payer[] => [...new Set(ROLES.flatMap(role => runnerOf(runners, profile[role])?.paidBy ?? []))];
 
+/** The button that starts names what it takes. Where nothing can be written it says that too: a person who wants files changed turns back here. */
+export function startWords(paid: readonly Payer[], readOnly: boolean): Pair {
+  const money = paid.includes('api-key');
+  const quota = paid.includes('subscription');
+  const [zh, en] = money && quota ? ['，会花钱，也用额度', '. This costs money and quota'] : money ? ['，这会花钱', '. This costs money'] : quota ? ['，这会用掉额度', '. This uses your quota'] : ['', ''];
+  return [`开始${readOnly ? '（只读）' : ''}${zh}`, `Start${readOnly ? ' (read only)' : ''}${en}`];
+}
+
 /** An assumption: one token in five is written by the model, the others are read. The page calls the result a rough guess. */
 const WRITTEN = 0.2;
 /** If all tokens go to the dearest model that is paid by key. null: no such model, or one without a price. */
@@ -73,6 +81,11 @@ export function roughCost(limits: Limits, profile: Profile, runners: RunnerInfo[
   const cost = dearest * limits.tokens / 1_000_000;
   return limits.usd === null ? cost : Math.min(cost, limits.usd);
 }
+/** Cents would look like a price. */
+export function guess(cost: number): Pair {
+  const value = cost < 1 ? usd(cost) : `$${grouped(Math.round(cost))}`;
+  return [`约 ${value}`, `about ${value}`];
+}
 
 export const seatKey = (seat: Pick<Seat, 'runner' | 'model'>) => `${seat.runner}|${seat.model}`;
 export function seatFrom(key: string, runners: RunnerInfo[]): Seat | null {
@@ -83,6 +96,18 @@ export function seatFrom(key: string, runners: RunnerInfo[]): Seat | null {
 }
 /** Two vendors at hand: only then can somebody else look at a change. */
 export const canReview = (runners: RunnerInfo[]): boolean => new Set(runners.filter(runner => runner.ok).flatMap(runner => runner.models.map(model => model.family))).size > 1;
+
+/** Agents can change files only in a git repository, and only with a commit there that they can begin with. */
+export const canWrite = ({ git, committed }: Pick<FleetSetup, 'git' | 'committed'>): boolean => git === true && committed !== false;
+
+/** What the person should know about a folder before anything costs money. */
+export function folderWords({ git, committed, uncommitted }: Pick<FleetSetup, 'git' | 'committed' | 'uncommitted'>): Pair | null {
+  if (git === null) return null;
+  if (!git) return ['不是 git 仓库：成员只能读，不能改。', 'Not a git repository: agents can read, but not change anything.'];
+  if (committed === false) return ['在 git 里还没有提交过：成员只能读，不能改。先提交一次就能改。', 'No git commit yet: agents can only read. Commit once, and they can change files.'];
+  return uncommitted ? [`有 ${uncommitted} 个文件没有提交，成员看不到这些改动。最好先提交。`, `${many(uncommitted, 'file')} not committed. The agents will not see those changes, so better commit first.`] : null;
+}
+export const NO_CHECKS: Pair = ['没有选测试命令，改动不会被测试。', 'No test command is chosen, so no change is tested.'];
 
 /** The reader sits on the seat of the checkers. */
 export const canRead = (profile: Profile, runners: RunnerInfo[]): boolean => runnerOf(runners, profile.checker)?.ok === true;
@@ -97,8 +122,8 @@ export interface Plan {
   profile: Profile;
   limits: Limits;
 }
-export function orderOf(plan: Plan, setup: Pick<FleetSetup, 'git'>, locale: Locale, clientRequestId: string): MissionOrder {
-  const writes = plan.workspaceId !== null && setup.git === true;
+export function orderOf(plan: Plan, setup: Pick<FleetSetup, 'git' | 'committed'>, locale: Locale, clientRequestId: string): MissionOrder {
+  const writes = plan.workspaceId !== null && canWrite(setup);
   return {
     title: titleOf(plan.request),
     request: plan.request,

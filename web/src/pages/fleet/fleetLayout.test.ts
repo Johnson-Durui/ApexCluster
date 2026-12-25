@@ -58,6 +58,13 @@ describe('the field', () => {
     expect(layoutField({ w: 1298, h: 906 }, field(1_200, 9, 11)).cell.reads).toBe('marks');
   });
 
+  it('gives the name of a crew room for its last word, where there is room beside it', () => {
+    const { crews, ...layout } = layoutField({ w: 880, h: 560 }, field(86, 6, 2));
+    const rooms = nameRooms({ crews, ...layout });
+    expect(Math.min(...crews.map(crew => rooms.get(crew.id)!))).toBeGreaterThanOrEqual(130);
+    expect(layout.height).toBeLessThanOrEqual(560);
+  });
+
   it('moves nothing when a crew grows into the room that was kept for it', () => {
     const before = field(500, 8, 5);
     const crew = before[3]!.crews.find(item => roomFor(item.members.length + 1) === roomFor(item.members.length))!;

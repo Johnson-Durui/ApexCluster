@@ -5,10 +5,10 @@ import { Crumb } from '../../components/shell/TopBar';
 import { EmptyState, Icon, Status, Tag } from '../../components/ui';
 import { FLEET_UPDATED, fleetApi, type MissionSummary } from '../../lib/fleet-api';
 import { useI18n } from '../../lib/i18n';
-import { BandCell } from './FleetBand';
-import { ago, grouped, many, MISSION_WORDS, short, usd } from './fleetWords';
+import { BandCell, Figure } from './FleetBand';
+import { ago, grouped, many, spent, tokensOf, usd } from './fleetWords';
 import { HaltButton } from './MissionControls';
-import { atWork, isOver } from './pulse';
+import { atWork, isOver, missionWords, PRESS_GO_ON, workWords } from './pulse';
 import { troubleOf, troubleWords } from './trouble';
 import { useSlowNow } from './useAct';
 
@@ -25,23 +25,27 @@ export const missionHref = (id: string) => `#/fleet?mission=${encodeURIComponent
 
 function MissionRow({ mission, now }: { mission: MissionSummary; now: number }) {
   const { t, locale } = useI18n();
-  const tokens = t('token', 'tokens');
-  const { kind, words } = MISSION_WORDS[mission.status];
+  const you = mission.tickets ? t(`${mission.tickets} 件等你`, `${mission.tickets} for you`) : mission.status === 'paused' || mission.status === 'interrupted' ? t(...PRESS_GO_ON) : null;
+  const cost = spent(mission, locale);
+  const tokens = `${tokensOf(mission, locale)} ${t('token', 'tokens')}`;
+  // Tokens under the name of money would read as a price.
+  const price = !cost.unit ? cost.value : mission.tokens ? null : usd(0);
+  const { kind, words } = missionWords(mission);
   const done = mission.agents ? mission.done / mission.agents : 0;
-  const present = [atWork(mission.status, mission.running) ? t(`${mission.running} 个在做`, `${mission.running} at work`) : '', mission.failed ? t(`${mission.failed} 个没做成`, `${mission.failed} failed`) : ''].filter(Boolean);
+  const present = [mission.running ? t(...workWords(mission.status, mission.running)) : '', mission.failed ? t(`${mission.failed} 个没做成`, `${mission.failed} failed`) : ''].filter(Boolean);
   return <li>
     <a className="fleet-mission" href={missionHref(mission.id)}>
       <div className="fleet-mission-title">
         <b>{mission.title}</b>
         <small><Status kind={kind}>{t(...words)}</Status>{mission.simulated ? <Example /> : null}</small>
       </div>
-      <span className="fleet-mission-you">{mission.tickets ? <Status kind="you">{t(`${mission.tickets} 件等你`, `${mission.tickets} for you`)}</Status> : null}</span>
+      <span className="fleet-mission-you">{you ? <Status kind="you">{you}</Status> : null}</span>
       <span className="fleet-mission-agents">
         <b className="numeral">{grouped(mission.done)}</b><small>{t(`/ ${grouped(mission.agents)} 个成员做完`, `/ ${many(mission.agents, 'agent')} done`)}</small>
         <i className="fleet-mission-bar" aria-hidden="true"><i style={{ width: `${done * 100}%` }} /></i>
-        {present.length ? <small>{present.join(' · ')}</small> : null}
+        {present.length ? <small>{present.join(' · ')}<span className="fleet-mission-money"> · {price ?? tokens}</span></small> : <small className="fleet-mission-money">{price ?? tokens}</small>}
       </span>
-      <span className="fleet-mission-cost"><b className="numeral">{mission.usd > 0 ? usd(mission.usd) : short(mission.tokens, locale)}</b><small>{mission.usd > 0 ? `${short(mission.tokens, locale)} ${tokens}` : tokens}</small></span>
+      <span className="fleet-mission-cost"><b className={price === null ? 'is-none' : 'numeral'}><Figure value={price ?? t('没有标价', 'No price')} /></b><small>{tokens}</small></span>
       <time dateTime={mission.updatedAt}>{ago(mission.updatedAt, now, locale)}</time>
     </a>
   </li>;
@@ -50,14 +54,15 @@ function MissionRow({ mission, now }: { mission: MissionSummary; now: number }) 
 /** What is over: enough to find it again. */
 function PastRow({ mission, now }: { mission: MissionSummary; now: number }) {
   const { t, locale } = useI18n();
-  const { kind, words } = MISSION_WORDS[mission.status];
+  const { kind, words } = missionWords(mission);
+  const cost = spent(mission, locale);
   if (mission.problem) return <li className="fleet-past is-broken"><b>{mission.title || mission.id}</b><small className="bad-text">{mission.problem}</small></li>;
   return <li>
     <a className="fleet-past" href={missionHref(mission.id)}>
       <span className="fleet-past-title"><b>{mission.title}</b>{mission.simulated ? <Example /> : null}</span>
       <Status kind={kind}>{t(...words)}</Status>
-      <span>{t(`${grouped(mission.done)} / ${grouped(mission.agents)} 个成员`, `${grouped(mission.done)} / ${many(mission.agents, 'agent')}`)}</span>
-      <span className="fleet-past-cost">{mission.usd > 0 ? usd(mission.usd) : `${short(mission.tokens, locale)} ${t('token', 'tokens')}`}</span>
+      <span>{t(`${grouped(mission.done)} / ${grouped(mission.agents)} 个成员`, `${grouped(mission.done)} / ${many(mission.agents, 'agent')}`)}{mission.failed ? t(` · ${mission.failed} 个没做成`, ` · ${mission.failed} failed`) : ''}</span>
+      <span className="fleet-past-cost">{cost.value} {cost.unit}</span>
       <time dateTime={mission.updatedAt}>{ago(mission.updatedAt, now, locale)}</time>
     </a>
   </li>;
@@ -65,12 +70,11 @@ function PastRow({ mission, now }: { mission: MissionSummary; now: number }) {
 
 function Example() {
   const { t } = useI18n();
-  return <Tag tone="mock">{t('▷ 写好的例子', '▷ written example')}</Tag>;
+  return <Tag tone="mock">{t('▷ 预设的演示', '▷ Prepared example')}</Tag>;
 }
 
 export function MissionList({ onNew }: { onNew(): void }) {
   const { t, locale } = useI18n();
-  const tokens = t('token', 'tokens');
   const now = useSlowNow();
   const [missions, setMissions] = useState<MissionSummary[] | null>(null);
   const [error, setError] = useState('');
@@ -90,16 +94,21 @@ export function MissionList({ onNew }: { onNew(): void }) {
     return () => window.clearInterval(timer);
   }, [running, load]);
 
-  const sum = (key: 'tickets' | 'agents' | 'tokens' | 'usd') => missions?.reduce((total, mission) => total + mission[key], 0) ?? 0;
+  const add = (rows: MissionSummary[], key: 'tickets' | 'agents' | 'tokens' | 'usd') => rows.reduce((total, mission) => total + mission[key], 0);
+  const sum = (key: 'tickets' | 'agents') => add(missions ?? [], key);
   const tickets = sum('tickets');
   const working = missions?.reduce((total, mission) => total + atWork(mission.status, mission.running), 0) ?? 0;
-  const money = sum('usd');
+  // The dollars of a prepared example are made up, and they must not stand in one sum with real ones.
+  const real = missions?.filter(mission => !mission.costsNothing) ?? [];
+  const counted = real.length ? real : missions ?? [];
+  const totals = { usd: add(counted, 'usd'), tokens: add(counted, 'tokens'), usdKnown: counted.every(mission => mission.usdKnown) };
+  const cost = spent(totals, locale);
   const live = missions?.filter(mission => !isPast(mission)) ?? [];
   const past = missions?.filter(isPast) ?? [];
   return <div className="fleet-home">
     <TopBarTitle><Crumb current={t('集群', 'Fleet')} heading /></TopBarTitle>
     <TopBarActions>
-      {running ? <HaltButton onDone={load} /> : null}
+      {running ? <HaltButton interrupted={!!missions?.some(({ status }) => status === 'interrupted')} onDone={load} /> : null}
       {missions?.length ? <button type="button" className="btn primary" onClick={onNew}><Icon name="plus" size={15} />{t('新任务', 'New mission')}</button> : null}
     </TopBarActions>
     {running ? <StatusCells><StatusCell>{t(`${running} 个任务在进行`, `${many(running, 'mission')} running`)}</StatusCell></StatusCells> : null}
@@ -110,8 +119,8 @@ export function MissionList({ onNew }: { onNew(): void }) {
       {missions.length > 1 ? <section className="fleet-band" aria-label={t('所有任务', 'All missions')}>
         <BandCell value={tickets} kind={tickets ? 'you' : undefined} tone={tickets ? 'you' : 'quiet'} word={t('等你处理', 'Waiting for you')} />
         <BandCell value={running} word={t('个任务在进行', running === 1 ? 'mission running' : 'missions running')} note={t(`一共 ${missions.length} 个`, `${missions.length} in all`)} />
-        <BandCell value={grouped(sum('agents'))} word={t('个成员', 'agents')} note={t(`${working} 个在做`, `${working} at work`)} />
-        <BandCell value={money ? usd(money) : short(sum('tokens'), locale)} word={money ? t('花费', 'spent') : tokens} note={money ? `${short(sum('tokens'), locale)} ${tokens}` : undefined} />
+        <BandCell value={grouped(working)} word={t('个成员在做', working === 1 ? 'agent at work' : 'agents at work')} note={t(`一共 ${grouped(sum('agents'))} 个`, `${grouped(sum('agents'))} in all`)} />
+        <BandCell value={cost.value} word={cost.unit || (real.length ? t('花费', 'spent') : t('演示的花费', 'example cost'))} note={cost.unit ? undefined : `${tokensOf(totals, locale)} ${t('token', 'tokens')}`} />
       </section> : null}
       {live.length ? <ul className="fleet-missions" aria-label={t('在进行的任务', 'Missions under way')}>{live.map(mission => <MissionRow key={mission.id} mission={mission} now={now} />)}</ul> : null}
       {past.length ? <section className="fleet-pasts">

@@ -28,7 +28,7 @@ export const FieldLinks = memo(function FieldLinks({ store, relations, spots, wa
     {near.map(id => {
       const spot = spots.get(id);
       const row = mission?.agents[id];
-      return spot && row && <MarkShape key={id} kind={markOf(row, asking)} x={spot.cx} y={spot.cy} r={spot.r} />;
+      return spot && row && <MarkShape key={id} kind={markOf(row, asking, mission.status)} x={spot.cx} y={spot.cy} r={spot.r} />;
     })}
   </svg>;
 });

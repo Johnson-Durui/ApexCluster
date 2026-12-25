@@ -127,6 +127,7 @@ export class FakeWorkspace implements FleetWorkspace {
   readonly root = realpathSync(tempDir('fleet-engine-'));
   info = { id: 'w', label: 'shop', path: '/shop', base: 'base', branch: 'main', trunk: 'flt/m-test/trunk', tip: 'base' };
   readonly calls: string[] = [];
+  onBlocked: FleetWorkspace['onBlocked'];
   /** What differs from the trunk, by agent. */
   readonly changed = new Map<string, string[]>();
   /** Taken one after the other; when it is empty everything lands. */
@@ -161,10 +162,10 @@ export class FakeWorkspace implements FleetWorkspace {
 
   async drop(agentId: string) { this.calls.push(`drop ${agentId}`); }
 
-  async land(candidate: Parameters<FleetWorkspace['land']>[0], onTesting: () => void): Promise<Landing> {
+  async land(candidate: Parameters<FleetWorkspace['land']>[0], onTesting: () => void, mayLand?: () => boolean): Promise<Landing> {
     this.calls.push(`land ${candidate.id}`);
     onTesting();
-    return this.outcome(candidate.agentId);
+    return this.outcome(candidate.agentId, mayLand);
   }
 
   async accept(candidateId: string) { this.calls.push(`accept ${candidateId}`); return this.outcome(null); }
@@ -172,17 +173,21 @@ export class FakeWorkspace implements FleetWorkspace {
   /** What the trunk got and the program could not write down any more. */
   unwritten: Awaited<ReturnType<FleetWorkspace['landedSince']>> = [];
   async landedSince() { return this.unwritten; }
-  async promote() { this.calls.push('promote'); return { commit: this.info.tip }; }
+  /** Commits of the person that the trunk does not have, up to this one. */
+  ahead: string | null = null;
+  async promote() { this.calls.push('promote'); return this.ahead ? { ahead: this.ahead } : { commit: this.info.tip }; }
+  async takeIn(commit: string) { this.calls.push(`take in ${commit}`); const landing = await this.outcome(null); if (landing.state === 'landed') this.ahead = null; return landing; }
   receipt() { return null; }
   async dispose(remove: boolean) { this.calls.push(`dispose ${remove}`); this.cut?.(); }
 
-  private async outcome(agentId: string | null): Promise<Landing> {
+  private async outcome(agentId: string | null, mayLand = () => true): Promise<Landing> {
     if (this.checksRun) {
       const cut = new Promise<'cut'>(resolve => { this.cut = () => { resolve('cut'); }; });
       if (await Promise.race([this.checksRun, cut]) === 'cut') return landing('dropped', { why: 'error' });
     }
     const { state, ...more } = this.outcomes.shift() ?? { state: 'landed' as const };
     if (state !== 'landed') return landing(state, more);
+    if (!mayLand()) return landing('returned', { why: 'owner' });
     this.info = { ...this.info, tip: `trunk-${++this.commits}` };
     const files = this.changed.get(agentId ?? '') ?? [];
     if (agentId) this.changed.delete(agentId);

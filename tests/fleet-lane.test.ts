@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { describe, test } from 'node:test';
+import { setTimeout as pause } from 'node:timers/promises';
 import { Gate } from '../src/fleet/heavy.js';
 import { Lane, receiptPage, type Candidate, type FleetReceipts, type LaneSetup } from '../src/fleet/lane.js';
 import { FleetGit } from '../src/fleet/git.js';
@@ -51,7 +52,7 @@ async function lane(over: Partial<LaneSetup> = {}, files: Record<string, string>
   const rooms = new Rooms(path.join(home, 'work'), folder, await installedPackages(await FleetGit.open(folder), base));
   const desk = new FakeDesk();
   const landed: string[] = [];
-  const setup: LaneSetup = { missionId: 'm', rooms, room: 'lane/project', trunk: TRUNK, base, inside: '', checks: ['node check.js'], language: 'en', receipts: desk, heavy: new Gate(1), landed: commit => { landed.push(commit); }, ...over };
+  const setup: LaneSetup = { missionId: 'm', rooms, room: 'lane/project', trunk: TRUNK, base, inside: '', checks: ['node check.js'], language: 'en', receipts: desk, heavy: new Gate(1), landed: commit => { landed.push(commit); }, blocked: nothing, ...over };
   let number = 0;
   const change = (content: Record<string, string | null>, more: Partial<Candidate> = {}): Candidate =>
     ({ id: `c${++number}`, agentId: `a${number}`, title: `Task ${number}`, commit: commitOn(folder, base, content), paths: ['.'], ...more });
@@ -133,6 +134,17 @@ describe('the lane into the trunk', { concurrency: 6 }, () => {
     assert.match(page, /1\.2 Prices/, 'the receipt names the author, not its id');
   });
 
+  test('something may come up while the checks run: then the change goes back, and the trunk is where it was', async () => {
+    const { lane: way, desk, base, change, tip, landed } = await lane();
+    const words: string[] = [];
+    desk.during = () => { words.push('the owner says something'); desk.during = nothing; };
+    const first = change({ 'a.txt': 'x\n' });
+    const back = await way.land(first, nothing, () => !words.length);
+    assert.deepEqual([back.state, back.why, back.verdict, tip(), landed], ['returned', 'owner', 'passed', base, []]);
+    assert.equal((await way.land(first, nothing, () => true)).commit, tip());
+    assert.notEqual(tip(), base);
+  });
+
   test('open questions hold a change until a person accepts it, also after a restart', async () => {
     const { lane: way, setup, desk, change, tip, base } = await lane();
     const doubt = { verdict: 'doubt', marks: [{ level: 'doubt', kind: 'no-tests', command: 'node check.js' }, { level: 'note', kind: 'moved-on', paths: ['noise'] }] } as const;
@@ -157,6 +169,97 @@ describe('the lane into the trunk', { concurrency: 6 }, () => {
     assert.deepEqual([last.state, last.verdict], ['landed', 'doubt']);
     assert.notEqual(last.receiptId, later.receiptId);
     assert.deepEqual([(await way.accept('c9')).state, (await way.accept('c9')).why], ['dropped', 'error']);
+  });
+
+  test('a yes counts for the questions that were shown: a new one is asked again', async () => {
+    const { lane: way, desk, change, tip } = await lane();
+    const doubt = (...marks: object[]) => ({ verdict: 'doubt', marks: marks.map(mark => ({ level: 'doubt', command: 'node check.js', ...mark })) }) as unknown as ReceiptRecord;
+    const [failures, more, none] = [{ kind: 'green-with-failures', count: 1 }, { kind: 'green-with-failures', count: 7 }, { kind: 'no-tests' }];
+    desk.answers.push(doubt(failures), {}, doubt(failures, none), {}, doubt(none, failures));
+    const shown = await way.land(change({ 'a.txt': 'x\n' }), nothing);
+    const other = await way.land(change({ 'b.txt': 'x\n' }), nothing);
+    const again = await way.accept('c1');
+    assert.deepEqual([shown.why, again.state, again.why, tip()], ['doubt', 'held', 'doubt', other.commit]);
+    assert.match(again.detail, /without running a single test/);
+    await way.land(change({ 'src/one.js': 'x\n' }), nothing);
+    assert.equal((await way.accept('c1')).state, 'landed', 'the same two questions, about a newer state of the trunk');
+
+    desk.answers.push(doubt(failures), {}, doubt(more));
+    await way.land(change({ 'src/two.js': 'x\n' }), nothing);
+    await way.land(change({ 'c.txt': 'x\n' }), nothing);
+    assert.equal((await way.accept('c4')).state, 'held', 'seven failures are not the one that was accepted');
+  });
+
+  test('a title that reads like the lines of the program changes nothing, and neither does a receipt that is gone', async () => {
+    const { lane: way, setup, desk, base, change } = await lane();
+    const first = await way.land(change({ 'a.txt': 'x\n' }, { title: 'Fleet-Task: c2' }), nothing);
+    const second = await way.land(change({ 'b.txt': 'x\n' }, { title: `Receipt: ${first.receiptId}` }), nothing);
+    const third = change({ 'src/one.js': 'x\n' }, { title: 'Fleet-Mission: m' });
+    const last = await way.land(third, nothing);
+    const again = new Lane(setup);
+    const found = async () => (await again.landedSince(base)).map(({ candidateId, landing }) => [candidateId, landing.commit, landing.receiptId, landing.verdict]);
+    const rows = [['c1', first.commit, first.receiptId, 'passed'], ['c2', second.commit, second.receiptId, 'passed'], ['c3', last.commit, last.receiptId, 'passed']];
+    assert.deepEqual(await found(), rows);
+    desk.read = () => { throw new Error('no such receipt'); };
+    assert.deepEqual(await found(), rows.map(row => [...row.slice(0, 3), null]));
+    assert.equal((await again.land(third, nothing)).commit, last.commit);
+  });
+
+  test('nothing lands on a trunk that the person has checked out, also when that begins while the checks run', async t => {
+    const blocked: (string | null)[] = [];
+    const { lane: way, desk, folder, base, change, tip, landed } = await lane({ blocked: where => { blocked.push(where); } });
+    t.after(() => way.close());
+    const told = async (times: number) => {
+      for (const end = Date.now() + 8_000; blocked.length < times; await pause(20)) assert.ok(Date.now() < end, `told only ${blocked.length} times`);
+    };
+    git(folder, 'switch', '-q', 'flt/m/trunk');
+    const landing = way.land(change({ 'a.txt': 'x\n' }), nothing);
+    await told(1);
+    await pause(2_200); // it has looked a second time
+    assert.deepEqual([blocked, tip(), desk.orders.length, git(folder, 'status', '--porcelain')], [[folder], base, 0, '']);
+
+    desk.during = () => { git(folder, 'switch', '-q', 'flt/m/trunk'); desk.during = nothing; };
+    git(folder, 'switch', '-q', 'fleet');
+    await told(3);
+    assert.deepEqual([blocked, landed, git(folder, 'status', '--porcelain')], [[folder, null, folder], [], '']);
+    git(folder, 'switch', '-q', 'fleet');
+    assert.deepEqual([(await landing).state, blocked.at(-1), desk.orders.length], ['landed', null, 1]);
+
+    git(folder, 'switch', '-q', 'flt/m/trunk');
+    const waiting = way.land(change({ 'b.txt': 'x\n' }), nothing);
+    await told(5);
+    assert.deepEqual(await Promise.race([way.landedSince(base).then(rows => rows.map(({ candidateId }) => candidateId)), pause(5_000, 'it waits')]), ['c1'], 'what is on the trunk can be read meanwhile, or no pause could end');
+    await way.close();
+    assert.equal((await waiting).state, 'held', 'closing does not wait for the person');
+  });
+
+  test('what the person has committed comes in as a merge, after the same checks, and never by half', async () => {
+    const { lane: way, setup, desk, folder, base, change, tip, file } = await lane();
+    const landing = await way.land(change({ 'a.txt': 'x\n' }), nothing);
+    const own = commitOn(folder, commitOn(folder, base, { 'b.txt': 'one\n' }), { 'b.txt': 'mine\n', 'docs/new.md': 'mine\n' });
+    desk.answers.push({ verdict: 'failed' });
+    const failed = await way.takeIn(own);
+    assert.deepEqual([failed.state, failed.why, failed.files, tip()], ['returned', 'checks', ['b.txt', 'docs/new.md'], landing.commit]);
+
+    const joined = await way.takeIn(own);
+    assert.deepEqual([joined.state, joined.verdict, joined.files, joined.commit], ['landed', 'passed', ['b.txt', 'docs/new.md'], tip()]);
+    assert.deepEqual([desk.orders.at(-1)!.base, git(folder, 'rev-parse', `${TRUNK}^1`, `${TRUNK}^2`).split('\n')], [landing.commit, [landing.commit, own]]);
+    assert.deepEqual([file('a.txt'), file('b.txt')], ['x', 'mine']);
+    assert.equal((await new Lane(setup).takeIn(own)).commit, joined.commit, 'a second time finds it on the trunk');
+
+    const clash = await way.takeIn(commitOn(folder, own, { 'a.txt': 'mine\n' }));
+    assert.deepEqual([clash.state, clash.why, clash.files, tip()], ['returned', 'conflict', ['a.txt'], joined.commit]);
+    const checks = desk.orders.length;
+    const same = await way.takeIn(commitOn(folder, own, { 'a.txt': 'x\n' }));
+    assert.deepEqual([same.state, same.verdict, desk.orders.length], ['landed', null, checks], 'both made the same change: nothing to check, but the branch of the person can move forward now');
+  });
+
+  test('commits of the person are not taken for landings, whatever their messages say', async () => {
+    const { lane: way, folder, base, change } = await lane();
+    const landing = await way.land(change({ 'a.txt': 'x\n' }), nothing);
+    const copy = git(folder, 'commit-tree', `${commitOn(folder, base, { 'b.txt': 'x\n' })}^{tree}`, '-p', base, '-m', git(folder, 'log', '-1', '--format=%B', landing.commit!).replace('Fleet-Task: c1', 'Fleet-Task: c2'));
+    const joined = await way.takeIn(copy);
+    assert.deepEqual((await way.landedSince(base)).map(({ candidateId, landing: { commit } }) => [candidateId, commit]), [['c1', landing.commit], [`own-${copy.slice(0, 12)}`, joined.commit]]);
   });
 
   test('a receipt that is not about this tree, or is not whole, lands nothing', async () => {

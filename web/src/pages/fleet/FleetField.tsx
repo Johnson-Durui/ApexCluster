@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import type { AgentRow } from '../../lib/fleet-api';
 import { useI18n } from '../../lib/i18n';
 import { FleetMark } from './FleetMark';
-import { chainOf, countMarks, leadOf, MARK_KINDS, MARK_WORDS, markOf, showsTree, within } from './fleetModel';
+import { chainOf, countMarks, leadOf, MARK_KINDS, markOf, markWords, showsTree, treeOf, within } from './fleetModel';
 import { MarkField } from './MarkField';
 import { useFleet, type FleetStore, type FleetView } from './fleetStore';
 import { ROLE_WORDS } from './fleetWords';
@@ -90,16 +90,20 @@ function FieldHead({ view: { mission, asking }, rootId, onPick, onFocus }: { vie
   return <header className="ff-head">
     <nav className="ff-path" aria-label={t('你在哪里', 'Where you are')}>
       {chain.map(row => <span key={row.id} className="ff-above"><button type="button" className="btn-reset" onClick={() => onFocus(row.parentId ? row.id : null)}>{name(row)}</button><i aria-hidden="true">/</i></span>)}
-      <h2><FleetMark kind={markOf(here, asking)} size={20} /><button type="button" className="btn-reset" onClick={() => onPick(here.id)}>{name(here)}</button></h2>
+      <h2><FleetMark kind={markOf(here, asking, mission!.status)} size={20} /><button type="button" className="btn-reset" onClick={() => onPick(here.id)}>{name(here)}</button></h2>
     </nav>
   </header>;
 }
 
 /** At the foot, like the key of a map: between the lead and its branches it would cut the lines. */
-function FieldKey({ view: { mission, asking }, rootId }: { view: FleetView; rootId: string }) {
+function FieldKey({ view: { mission, asking, flagged }, rootId }: { view: FleetView; rootId: string }) {
   const { t } = useI18n();
   const counts = countMarks(mission!, rootId, asking);
+  const levels = flagged.size ? treeOf(mission!, rootId).map(({ row }) => flagged.get(row.id)) : [];
+  const worst = levels.includes('act') ? 'act' : levels.includes('look') ? 'look' : null;
   return <footer className="ff-key"><ul className="ff-legend" aria-label={t('记号和人数', 'Marks and numbers')}>
-    {MARK_KINDS.filter(kind => counts[kind]).map(kind => <li key={kind}><FleetMark kind={kind} /><span>{t(...MARK_WORDS[kind])}</span><b>{counts[kind]}</b></li>)}
+    {MARK_KINDS.filter(kind => counts[kind]).map(kind => <li key={kind}><FleetMark kind={kind} /><span>{t(...markWords(kind, mission!.status))}</span><b>{counts[kind]}</b></li>)}
+    {/* Without a number: the others add up to all agents, and a ring is drawn around a mark that is counted already. */}
+    {worst ? <li className="is-alert"><svg className="fleet-mark" width={16} height={16} viewBox="-8 -8 16 16" aria-hidden="true" focusable="false"><circle className={`ff-alert is-${worst}`} r={6.4} /></svg><span>{t('有告警', 'Has an alert')}</span></li> : null}
   </ul></footer>;
 }

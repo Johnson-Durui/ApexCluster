@@ -57,6 +57,8 @@ export class FakeEngine implements Engine {
   closeAlert(...args: Parameters<Engine['closeAlert']>) { return this.did('closeAlert', args); }
   promote(...args: Parameters<Engine['promote']>) { return this.did('promote', args); }
   takeBack(...args: Parameters<Engine['takeBack']>) { return this.did('takeBack', args); }
+  /** A change is on its way. */
+  landing = false;
   /** What an action began and has not ended. */
   settled = async (): Promise<void> => undefined;
   async shutdown(...args: Parameters<Engine['shutdown']>): Promise<void> {
@@ -118,6 +120,6 @@ function fakeWorkspace(missionId: string, { id, label, path: folder }: Workspace
     },
     dispose: async remove => { files.push(`dispose ${remove}`); },
     receipt: receiptId => receiptId === 'c1-receipt' ? RECEIPT : null,
-    reading: unused, slot: unused, checkpoint: unused, refresh: unused, drop: unused, land: unused, takeBack: unused, accept: unused, landedSince: unused, promote: unused,
+    reading: unused, slot: unused, checkpoint: unused, refresh: unused, drop: unused, land: unused, takeBack: unused, accept: unused, landedSince: unused, promote: unused, takeIn: unused,
   };
 }

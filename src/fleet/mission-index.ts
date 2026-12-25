@@ -61,7 +61,7 @@ export class MissionIndex {
     } catch { /* the log has everything; the next start reads it */ }
     const summary: MissionSummary = {
       id, title: id, status: 'interrupted', createdAt: '', updatedAt: '', agents: 0, running: 0, done: 0, failed: 0,
-      tickets: 0, alerts: 0, tokens: 0, usd: 0, simulated: false, problem: '正在从记录里读出这个任务',
+      tickets: 0, alerts: 0, tokens: 0, usd: 0, usdKnown: true, simulated: false, costsNothing: false, outcome: null, problem: '正在从记录里读出这个任务',
     };
     return { clientRequestId: null, summary };
   }

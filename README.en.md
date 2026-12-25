@@ -108,15 +108,15 @@ For real use, choose "Fleet" on the left of the workbench, write down what you w
 | tokens of all agents | 5 million | 1 billion |
 | time at work | 4 hours | 7 days |
 
-When the tokens or the time run out, the mission stops and asks you: raise the limit by half, let everybody wrap up, or end it. Money has no default limit. If you pay by key, set one under "More" before the start.
+When the tokens or the time run out, the mission stops and asks you: add half as much again, wrap up and end, or stop. If you choose to wrap up, each agent makes at most two more steps. Only the time in which agents work or checks run counts as time at work; waiting for you does not. If nobody reports what a step has used, the program counts an estimate, and the page says "about". Money has no default limit. If you pay by key, set one under "More" before the start; it cannot be set for a model whose price is not known.
 
 Many agents get confusing quickly. These points keep the work understandable:
 
-- **Everybody reads your own words.** In every step each agent gets the request as you wrote it, not as its manager retold it. If it is too long to fit, a note says that only the beginning is shown. [`src/fleet/prompts.ts`](src/fleet/prompts.ts)
-- **A message is not an order.** What another agent writes counts as information. The program checks rights and budgets, and a manager can only hand down a part of what it has left. A rule that a manager sets for those below carries its name and a reason, and you can revoke it. [`src/fleet/policy.ts`](src/fleet/policy.ts)
+- **Everybody reads your own words.** In every step each agent gets the request as you wrote it, not as its manager retold it. If it is too long to fit, a note says that only the beginning is shown. What you write to an agent on the way gets a step of its own to be read; if the agent cannot make one, its manager gets your words. [`src/fleet/prompts.ts`](src/fleet/prompts.ts)
+- **A message is not an order.** What another agent writes counts as information. The program checks rights and budgets, and a manager can only hand down a part of what it has left. A rule is yours only if you set it, or if it repeats whole sentences of yours. One that a manager sets for those below carries its name and a reason, and you can revoke it. [`src/fleet/policy.ts`](src/fleet/policy.ts)
 - **Facts stand beside the report.** The program records which files changed, whether there is a receipt for the tests, and how many agents below failed. If a report does not fit the records, its author gets one chance to correct it; after that the mismatch is marked on the report. [`src/fleet/gate.ts`](src/fleet/gate.ts)
 - **Checks come before landing.** Each change is merged with what has landed before, the checks you chose run on a clean copy of the result, and a receipt is printed. If a check fails, the change goes back to its author. If you choose no check at all, changes land as they are, without a receipt. [`src/fleet/lane.ts`](src/fleet/lane.ts)
-- **Your branch waits for your button.** Agents work on branches and in copies of their own. The result goes into your branch when you press the button. [`src/fleet/workspace.ts`](src/fleet/workspace.ts)
+- **Your branch waits for your button.** Agents work on branches and in copies of their own. The result goes into your branch when you press the button. You can commit there meanwhile: your new commits first go into the branch of the mission, through the same checks, and then you are asked again. None of your files is written over, not even one that git ignores. [`src/fleet/workspace.ts`](src/fleet/workspace.ts)
 
 ## How a change travels
 
@@ -161,7 +161,7 @@ Two more commands are for the fleet, and you run them yourself: `npm run fleet:s
 - The fleet has not done a mission with real models yet, let alone one of this size. It has carried 2,000 agents with prepared answers: that shows what the program can take, not how well models do the work.
 - The number of agents is not the number at work at once. By default 8 work at the same time, among them no more than 3 on Claude Code and 3 on Codex; the others wait. Changes are checked one at a time, so with checks of 30 seconds about two land per minute.
 - The alerts of the fleet miss a lot. Its self-test plants 80 problems that we made up, and the program finds 39. No alert does not mean no problem.
-- A model of another vendor can look at every change of the fleet first, but only if two vendors are connected. With one, that step is left out.
+- A model of another vendor can look at every change of the fleet first, but only if two vendors are connected. With one, that step is left out. If you chose it and it turns out to be impossible, nothing lands without your yes.
 - Codex in the fleet can read files outside the project, keys included. [Security](SECURITY.md) says what each kind of agent can reach.
 - It has only been used on Windows. On Linux only the checks on GitHub run it, and macOS has not been tried.
 - The pages "Reviews" and "Process" and part of the settings are in Chinese only.

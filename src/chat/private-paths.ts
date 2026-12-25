@@ -8,11 +8,15 @@
 import { existsSync, realpathSync } from 'node:fs';
 import path from 'node:path';
 
-const PRIVATE_NAMES = new Set([
+const PRIVATE_NAMES = [
   '.env', '.git', '.ssh', '.aws', '.azure', '.claude', '.codex', '.docker', '.gnupg', '.kube', '.terraform.d',
   '.npmrc', '.pypirc', '.netrc', '.git-credentials',
   'credentials.json', 'secrets.json', 'auth.json', 'id_rsa', 'id_dsa', 'id_ecdsa', 'id_ed25519',
-]);
+];
+/** 在 .config 里面的这些文件夹。 */
+const PRIVATE_IN_CONFIG = ['gcloud', 'gh'];
+/** 和 sensitivePath 同一份名单，写成通配符：交给自己读写文件、只认规则的程序。 */
+export const PRIVATE_PATTERNS: readonly string[] = [...PRIVATE_NAMES, '.env.*', ...PRIVATE_IN_CONFIG.map(name => `**/.config/${name}`)];
 const PROTECTED = '受保护：可能含有密钥、认证信息或版本控制数据';
 const INVALID_ON_WINDOWS = /[<>:"|?*\u0000-\u001f\u007f]/u;
 const DEVICE_ON_WINDOWS = /^(?:con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])(?:\..*)?$/iu;
@@ -20,8 +24,8 @@ const DEVICE_ON_WINDOWS = /^(?:con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])(?:
 /** 凭证、认证信息和版本控制数据。只对真实名字有意义。 */
 export function sensitivePath(segments: readonly string[]): boolean {
   const lower = segments.map(segment => segment.toLowerCase());
-  return lower.some((segment, index) => PRIVATE_NAMES.has(segment) || segment.startsWith('.env.')
-    || (segment === '.config' && ['gcloud', 'gh'].includes(lower[index + 1] ?? '')));
+  return lower.some((segment, index) => PRIVATE_NAMES.includes(segment) || segment.startsWith('.env.')
+    || (segment === '.config' && PRIVATE_IN_CONFIG.includes(lower[index + 1] ?? '')));
 }
 
 /** Windows 不会按字面打开的写法，返回原因。文件不必存在，所以在任何系统上都能检查。 */

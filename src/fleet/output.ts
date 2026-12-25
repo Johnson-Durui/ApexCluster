@@ -31,7 +31,7 @@ export const stepOutputSchema = z.object({
   }).strict()),
   board: z.array(z.object({ plain: z.string(), detail: z.string(), evidence: z.array(z.string()) }).strict()).describe('Facts that others in the mission may need.'),
   terms: z.array(z.object({ term: z.string(), meaning: z.string() }).strict()).describe('Words or abbreviations you had to make up.'),
-  rules: z.array(z.object({ text: z.string(), reason: z.string(), quote: z.string().nullable().describe('The exact words of the owner it rests on, or null.') }).strict()).describe('Limits you set for the agents below you.'),
+  rules: z.array(z.object({ text: z.string(), reason: z.string(), quote: z.string().nullable().describe('The exact words of the owner it rests on, at least a few in a row, or null.') }).strict()).describe('Limits you set for the agents below you.'),
   askOwner: z.array(z.object({ question: z.string(), options: z.array(z.string()), ifNoAnswer: z.string().nullable(), blocking: z.boolean() }).strict()),
   stop: z.array(z.string()).describe('Ids of your children whose work is no longer needed.'),
   next: z.enum(['continue', 'wait', 'done']),

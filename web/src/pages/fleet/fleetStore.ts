@@ -15,7 +15,7 @@ export interface FleetView {
   connection: ConnState;
   /** Why nothing new comes in, in the words of the server. */
   problem: string | null;
-  /** Agents with an open ticket. */
+  /** Agents that wait for an answer of the person. */
   asking: ReadonlySet<string>;
   /** Agents with an open alert that is more than a note. */
   flagged: ReadonlyMap<string, AlertLevel>;
@@ -52,18 +52,20 @@ export function createFleetStore(): FleetStore {
       return () => { listeners.delete(listener); };
     },
     load({ state, seq }) {
-      publish({ ...view, mission: state, seq, asking: askingOf(state.tickets), flagged: flaggedOf(state.alerts) }, { agents: null, events: [] });
+      publish({ ...view, mission: state, seq, asking: askingOf(state), flagged: flaggedOf(state.alerts) }, { agents: null, events: [] });
     },
     apply(events) {
       const fresh = events.filter(event => event.seq > view.seq);
       if (!fresh.length) return true;
       if (!view.mission || fresh.some((event, index) => event.seq !== view.seq + index + 1)) return false;
       const { mission, touched } = applyBatch(view.mission, fresh);
-      const asking = mission.tickets === view.mission.tickets ? view.asking : askingOf(mission.tickets);
+      const asking = mission.tickets === view.mission.tickets && mission.candidates === view.mission.candidates ? view.asking : askingOf(mission);
       const flagged = mission.alerts === view.mission.alerts ? view.flagged : flaggedOf(mission.alerts);
       for (const id of [...asking, ...view.asking]) if (asking.has(id) !== view.asking.has(id)) touched.add(id);
       for (const id of [...flagged.keys(), ...view.flagged.keys()]) if (flagged.get(id) !== view.flagged.get(id)) touched.add(id);
-      publish({ ...view, mission, seq: fresh[fresh.length - 1]!.seq, asking, flagged }, { agents: touched, events: fresh });
+      // The marks also say whether the mission goes on at all.
+      const agents = mission.status === view.mission.status ? touched : null;
+      publish({ ...view, mission, seq: fresh[fresh.length - 1]!.seq, asking, flagged }, { agents, events: fresh });
       return true;
     },
     setConnection(connection, problem = null) {

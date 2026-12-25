@@ -84,7 +84,7 @@ test('the reader is told what the owner said, then and later, and which rules ho
   write({ type: 'ticket.opened', by: 'a1', data: { id: 't1', kind: 'question', agentId: 'a1', question: 'May I paint?', options: [], ifNoAnswer: null, until: null, blocking: false, about: null } });
   write({ type: 'ticket.answered', by: 'owner', data: { id: 't1', answer: 'Only the door.', by: 'owner' } });
   rule('owner', 'No loud music.', { kind: 'owner', quote: 'No loud music.' }, null);
-  rule('a1', 'Leave the prices alone.', { kind: 'owner', quote: 'Never touch the price list' });
+  rule('a1', 'Leave the prices alone.', { kind: 'agent', agentId: 'a1', reason: 'Asked for.', quote: 'Never touch the price list' });
   rule('a1', 'Sweep first.', { kind: 'agent', agentId: 'a1', reason: 'Dust falls down.', quote: null });
   rule('a1', 'This one has ended.', { kind: 'agent', agentId: 'a1', reason: 'x', quote: null });
   write({ type: 'rule.ended', by: 'owner', data: { id: Object.values(state.rules).at(-1)!.id, status: 'revoked' } });
@@ -94,7 +94,7 @@ test('the reader is told what the owner said, then and later, and which rules ho
   assert.match(prompt, /a1 asked: “May I paint\?”\. The owner answered: “Only the door\.”/);
   const rules = prompt.slice(prompt.indexOf('## Rules in force'), prompt.indexOf('## Lines written'));
   assert.match(rules, /“No loud music\.”, set by the owner, for everybody/);
-  assert.match(rules, /“Leave the prices alone\.”, written by a1 and resting on these words of the owner: “Never touch the price list”/);
+  assert.match(rules, /“Leave the prices alone\.”, set by a1 for those below it, because: “Asked for\.”, resting on these words of the owner: “Never touch the price list”/);
   assert.match(rules, /“Sweep first\.”, set by a1 for those below it, because: “Dust falls down\.”/);
   assert.doesNotMatch(rules, /has ended/);
   for (const said of [REQUEST, 'Leave the ladder where it is.', 'Only the door.', 'No loud music.']) assert.ok(words.includes(said), said);
@@ -160,7 +160,7 @@ test('the room holds for everything that is sent, and a room for hardly any line
 
 test('even the longest line fits into the smallest room', async () => {
   const { rule, read } = await mission('zh', '字'.repeat(50));
-  for (let index = 0; index < 12; index++) rule('a1', `${index} ${'规'.repeat(3_000)}`, { kind: 'owner', quote: '话'.repeat(3_000) });
+  for (let index = 0; index < 12; index++) rule('a1', `${index} ${'规'.repeat(3_000)}`, { kind: 'agent', agentId: 'a1', reason: '因'.repeat(3_000), quote: '话'.repeat(3_000) });
   let room = 10_000;
   let reading = (await read(room)).reading;
   for (; !reading; room += 100) reading = (await read(room)).reading;
@@ -211,7 +211,7 @@ test('who repeats the owner has invented nothing, but who loses a word of it can
   await says('owner', 'a1', 'Leave the ladder where it is.');
   const same = await says('a1', id, 'never touch the price list without asking me');
   const later = await says('a1', id, 'Leave the ladder where it is.');
-  const lost = rule('a1', 'Never touch any price.', { kind: 'owner', quote: 'Never touch the price list without asking me' });
+  const lost = rule('a1', 'Never touch any price.', { kind: 'agent', agentId: 'a1', reason: 'So.', quote: 'Never touch the price list without asking me' });
   const { reading: { lines }, words } = await read();
   const { found, refused } = believed([point(same, 'never touch the price list'), point(later, 'Leave the ladder'), point(lost, 'Never touch any price')], lines, words);
   assert.deepEqual([found.map(({ line }) => line.seq), refused], [[lost], 2]);

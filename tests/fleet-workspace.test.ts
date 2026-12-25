@@ -155,7 +155,11 @@ describe('the files of a mission', { concurrency: 5 }, () => {
     assert.deepEqual(await after.land(candidate, nothing), landing);
     const { commit } = (await after.checkpoint('a1', 'found'))!;
     assert.equal((await after.land({ id: 'c2', agentId: 'a1', title: 'First', commit, paths: ['a.txt'] }, nothing)).state, 'landed', 'the lock of the program that was killed is gone');
-    await assert.rejects(after.promote(), /commits of its own/);
+    const own = git(folder, 'rev-parse', 'HEAD');
+    assert.deepEqual([await after.promote(), git(folder, 'rev-parse', 'fleet')], [{ ahead: own }, own], 'the branch waits until the trunk has the commits of the person');
+    assert.equal((await after.takeIn(own)).state, 'landed');
+    assert.deepEqual(await after.promote(), { commit: after.info.tip });
+    assert.deepEqual([git(folder, 'rev-parse', 'fleet'), git(folder, 'status', '--porcelain')], [after.info.tip, '']);
   });
 
   test('closed, and opened again in the same program', async () => {
@@ -261,8 +265,24 @@ describe('the files of a mission', { concurrency: 5 }, () => {
     await assert.rejects(files.promote(), /Git did not do it[\s\S]*c\.txt/);
     assert.deepEqual([read(folder, 'c.txt'), read(folder, 'a.txt'), git(folder, 'rev-parse', 'HEAD')], ['mine\n', 'a\n', base]);
     git(folder, 'clean', '-fq', 'c.txt');
-    assert.equal((await files.promote()).commit, files.info.tip, 'a new file of the person that is not in the way does not matter');
+    assert.deepEqual(await files.promote(), { commit: files.info.tip }, 'a new file of the person that is not in the way does not matter');
     assert.equal(read(folder, 'unrelated.txt'), 'mine\n');
+  });
+
+  test('while the person has the trunk checked out nothing lands, and the engine is told where', async t => {
+    const { folder, home, base } = repository({ 'a.txt': 'a\n' });
+    const files = mission(folder, home);
+    t.after(() => files.dispose(false));
+    await files.prepare();
+    const told: (string | null)[] = [];
+    let first: (value: unknown) => void = nothing;
+    const blocked = new Promise(resolve => { first = resolve; });
+    files.onBlocked = where => { told.push(where); first(where); };
+    git(folder, 'switch', '-q', 'flt/m-1/trunk');
+    const landing = files.land({ id: 'c1', agentId: 'a1', title: 'b', commit: commitOn(folder, base, { 'b.txt': 'b\n' }), paths: ['.'] }, nothing);
+    assert.equal(await Promise.race([blocked, landing.then(() => 'it landed')]), folder);
+    git(folder, 'switch', '-q', 'fleet');
+    assert.deepEqual([(await landing).state, told[1], git(folder, 'status', '--porcelain')], ['landed', null, '']);
   });
 
   test('a folder inside a repository: names, claims and checks count from there', async () => {

@@ -26,7 +26,7 @@ export function IdChip({ id }: { id: string }) {
   </>;
 }
 
-/** Status-bar counts for the current turn (‖ waiting_children counts as 运行). */
+/** Status-bar counts for the current turn (– waiting_children counts as 运行). */
 export function turnCounts(model: Observatory) {
   const tasks = model.tasks;
   return {

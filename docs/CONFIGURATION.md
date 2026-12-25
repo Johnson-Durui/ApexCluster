@@ -375,12 +375,20 @@ Each limit can be changed for a single mission before it starts, up to the highe
 | `running` | steps at the same time in one mission | 8 | 64 |
 | `steps` | steps of one agent | 24 | 200 |
 | `tokens` | tokens of the whole mission | 5,000,000 | 1,000,000,000 |
-| `usd` | dollars of the whole mission; `null` is no limit | `null` | 10,000 |
-| `minutes` | time at work; pauses do not count | 240 | 10,080 |
+| `usd` | dollars of the whole mission; `null` is no limit. Refused, at the start and later, when a chosen model has no price in the registry | `null` | 10,000 |
+| `minutes` | time at work: only while a step, a reading or the checks of a change run. Waiting for you, or for an account whose allowance comes back in some hours, does not count | 240 | 10,080 |
 | `messages` | messages that one agent may send | 60 | 500 |
 | `returns` | how often one change may come back to its author | 3 | 10 |
 
-When `tokens`, `usd` or `minutes` is used up, no new step starts and the mission asks you. With a subscription there is no bill per step, and the dollars shown are an estimate.
+When `tokens`, `usd` or `minutes` is used up, no new step starts and the mission asks you:
+
+- **Raise** adds half of the limit, or half of what has been used if that is more. If a second limit is used up too, that is a second question.
+- **Wrap up and end** gives every agent that has not ended at most two more steps, with at most 60,000 tokens each. For Claude Code and Codex only the number of steps is certain.
+- **Stop** ends the mission for good. Like "Stop everything", it also ends a change that is just being taken back or brought in, and the trunk stays where it was.
+
+A step whose use nobody reported, because it was cut off or ran out of time, is charged with an estimate. The sums then say "about". With a subscription there is no bill per step, and the dollars shown are an estimate as well.
+
+A question that says what happens without an answer waits 30 minutes. That time stands still while the mission is paused or interrupted.
 
 Models come from `config/models.registry.json`: over the API, with `driverMode` on `api`, those with a key and a current listing proof ([Model registry and proof](#model-registry-and-proof)), and those of Claude Code and Codex when the programs are installed and signed in. If a program is not on the PATH, its place is set under `adapters` in `config/workbench.config.json`. In a git repository the fleet needs Git 2.40 or newer.
 

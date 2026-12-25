@@ -110,6 +110,20 @@ export function inventedRules(): Monitor {
         if (force(sentence)) see({ sentence, from: parentId, to: id, how: 'written' }, scene);
       }
     },
+    // On the list it binds, so nobody would count it any more. It is compared here, before anybody follows it.
+    'rule.added'({ text, origin }, { state, raise }) {
+      if (origin.kind !== 'agent') return;
+      const said = remember(text);
+      const quote = origin.quote === null ? null : flat(origin.quote);
+      const sources = owner.of(state).filter(known => alike(known, said) || (quote !== null && flat(known.text).includes(quote)));
+      const losses = sources.map(source => lostCondition(source.text, text));
+      const lost = losses[0];
+      if (!lost || losses.includes(null)) return;
+      raise({
+        kind: 'invented-rule', level: 'look', key: `invented-rule:${flat(text).slice(0, 100)}`, agentIds: [origin.agentId],
+        args: { text: excerpt(text), people: 1, count: 1, said: excerpt(sources[0]!.text), lost },
+      });
+    },
     'ticket.answered'({ id, answer, by }, { state }) {
       if (by === 'owner') owner.add(`${state.tickets[id]?.question ?? ''}\n${answer}`);
     },

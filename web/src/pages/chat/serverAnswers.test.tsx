@@ -95,6 +95,23 @@ it('keeps the command and offers a new terminal when the old one has ended', asy
   expect(line.value).toBe('npm test');
 });
 
+it('takes the folder that stands in the box, opened or not, and offers separate copies as well', async () => {
+  answers['GET /api/workspaces/browse'] = { currentDir: 'C:/work', parentDir: null, roots: [], entries: [] };
+  answers['POST /api/workspaces/grant'] = { workspace: { id: 'w2', path: 'C:/else/shop', label: 'shop' } };
+  const granted: string[] = [];
+  const paths = () => asked.filter(item => item.call === 'POST /api/workspaces/grant').map(item => (item.body as { path: string }).path);
+  await show(<FolderPickerModal workspaces={[]} onGranted={item => granted.push(item.id)} onSelectWorkspace={() => {}} onClose={() => {}} />);
+  expect([...document.querySelectorAll('.fp-modal [role=tab]')].map(item => item.textContent!.trim())).toEqual(['文件夹', '工作副本']);
+  await press('就用这个文件夹');
+  await type('现在的文件夹', ' C:/else/shop ');
+  await press('就用这个文件夹');
+  // An empty box means the folder that is open.
+  await type('现在的文件夹', '');
+  await press('就用这个文件夹');
+  expect(paths()).toEqual(['C:/work', 'C:/else/shop', 'C:/work']);
+  expect(granted).toHaveLength(3);
+});
+
 it('shows why the list of changes or a new worktree may not be what git shows elsewhere', async () => {
   const filter = '这个仓库的设置要求用它自己指定的程序处理部分文件（lfs）。工作台没有运行这些程序。';
   answers['GET /api/workspaces/w1/git/status'] = { isGitRepo: true, branch: 'main', ahead: 0, behind: 0, totalAdded: 0, totalDeleted: 0, files: [], notices: [filter] };

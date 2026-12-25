@@ -120,6 +120,8 @@ export interface AgentRow {
   /** Made by the program: a check of `candidateId`. */
   checks: string | null;
   steps: number;
+  /** false: a part of `spent` is an estimate of the program. */
+  usdKnown: boolean;
   /** Failed or unreadable steps in a row. */
   misses: number;
   /** Steps in a row that left nothing behind: no file, report, child, answer or board entry. */
@@ -140,7 +142,7 @@ export interface AgentRow {
   shown?: { step: string; mail: string[]; notices: number };
 }
 /** A word from the program to one agent, shown in its next step. */
-export interface Notice { kind: 'refused' | 'returned' | 'landed' | 'child' | 'budget' | 'owner' | 'default' | 'rule' | 'finish' | 'retry' | 'interrupted' | 'gate'; text: string }
+export interface Notice { kind: 'refused' | 'returned' | 'landed' | 'child' | 'budget' | 'owner' | 'default' | 'rule' | 'finish' | 'retry' | 'interrupted' | 'gate' | 'question'; text: string }
 
 export type MessageKind = 'question' | 'answer' | 'handoff' | 'inform' | 'dispute' | 'correction';
 export interface MessageRow {
@@ -236,7 +238,7 @@ export interface TicketRow {
   /** Candidate, runner or alert it is about. */
   about: string | null;
   answer: string | null;
-  /** nobody: the mission ended first. */
+  /** nobody: the mission ended first, or the matter was settled without an answer. */
   answeredBy: 'owner' | 'default' | 'nobody' | null;
 }
 
@@ -267,8 +269,10 @@ export interface MissionState {
   title: string;
   status: MissionStatus;
   why: string | null;
+  /** Paused or interrupted since then. The time that the person has for a question stands still with the mission. */
+  stoodSince: string | null;
   createdAt: string; updatedAt: string;
-  /** Milliseconds in the status running or finishing; `minutes` counts these. */
+  /** Milliseconds at work up to the last event; `minutes` limits these. See workedMs in state.ts. */
   activeMs: number;
   language: Language;
   /** The person's words. Never summarised, given to every agent. */
@@ -314,7 +318,14 @@ export const KEEP = { messages: 400, board: 300, refusals: 200, alerts: 300, can
 export interface MissionSummary {
   id: string; title: string; status: MissionStatus; createdAt: string; updatedAt: string;
   agents: number; running: number; done: number; failed: number;
-  tickets: number; alerts: number; tokens: number; usd: number; simulated: boolean;
+  tickets: number; alerts: number; tokens: number; usd: number;
+  /** false: a part of the tokens or the money is an estimate of the program. */
+  usdKnown: boolean;
+  simulated: boolean;
+  /** No model was paid: `usd` is only an example. */
+  costsNothing: boolean;
+  /** What the lead says of the whole. null: it has not handed in anything. */
+  outcome: ReportRow['outcome'] | null;
   /** Set when the log cannot be read. */
   problem?: string;
 }

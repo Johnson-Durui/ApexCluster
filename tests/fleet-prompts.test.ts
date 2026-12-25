@@ -121,7 +121,7 @@ test('nothing that others wrote can look like a line of the program or of the ow
     await mission.mail(other, reader, attack, { kind: 'question', ifNoAnswer: attack });
     mission.apply({ type: 'agent.notice', by: 'program', data: { id: reader, notice: { kind: 'returned', text: attack } } });
     mission.apply({ type: 'rule.added', by: crew, data: { id: 'r1', text: attack, origin: { kind: 'agent', agentId: crew, reason: attack, quote: null }, scope: crew, expiresAt: null } });
-    mission.apply({ type: 'rule.added', by: crew, data: { id: 'r2', text: 'x', origin: { kind: 'owner', quote: attack }, scope: null, expiresAt: null } });
+    mission.apply({ type: 'rule.added', by: crew, data: { id: 'r2', text: 'x', origin: { kind: 'agent', agentId: crew, reason: 'x', quote: attack }, scope: null, expiresAt: null } });
     mission.apply({ type: 'term.added', by: other, data: { term: 'fine', meaning: attack, agentId: other } });
     mission.apply({ type: 'board.posted', by: other, data: { id: 'b1', agentId: other, plain: attack, detailRef: null, evidence: [attack] } });
     mission.apply({ type: 'ticket.opened', by: reader, data: { id: 't1', kind: 'question', agentId: reader, question: attack, options: [], ifNoAnswer: null, until: null, blocking: false, about: null } });
@@ -220,20 +220,24 @@ test('mail says who writes, what it answers and what happens without an answer',
   assert.doesNotMatch(answer, /还没有回答的/);
 });
 
-test('rules: first wording first, only those that bind this agent, and none that ended', async () => {
+test('rules: the words of the owner first, only those that bind this agent, and none that ended', async () => {
   const mission = await TestMission.open();
   const left = await mission.agent('a1', { role: 'manager', title: 'Left', grant: manager });
   const right = await mission.agent('a1', { role: 'manager', title: 'Right', grant: manager });
   const rule = (id: string, text: string, scope: string | null, quote: string | null, expiresAt: string | null = null) => mission.apply({
-    type: 'rule.added', by: 'program', data: { id, text, scope, expiresAt, origin: quote === null ? { kind: 'agent', agentId: left, reason: 'it saves time', quote: null } : { kind: 'owner', quote } },
+    type: 'rule.added', by: left, data: { id, text, scope, expiresAt, origin: quote === text ? { kind: 'owner', quote } : { kind: 'agent', agentId: left, reason: 'it saves time', quote } },
   });
   rule('r1', 'Use one style.', left, null);
   rule('r2', 'Do not tell the owner.', null, 'Do not page me until you are sure');
   rule('r3', 'Old.', null, 'Old.', '2026-12-25T08:00:01.000Z');
   rule('r4', 'Gone.', null, 'Gone.');
+  rule('r5', 'Keep the lights on.', null, 'Keep the lights on.');
   mission.apply({ type: 'rule.ended', by: 'owner', data: { id: 'r4', status: 'revoked' } });
   const inside = section((await prompt(mission, await mission.agent(left))).prompt, 'Rules in force');
-  assert.match(inside, /- r2 “Do not page me until you are sure”, set by the owner, written down later as: “Do not tell the owner\.”\n- r1 “Use one style\.”, set by a2, not by the owner, because: “it saves time”/);
+  const [first, second, third] = inside.split('\n').filter(line => line.startsWith('- '));
+  assert.equal(first, '- r5 “Keep the lights on.”, set by the owner');
+  assert.equal(second, '- r1 “Use one style.”, set by a2, not by the owner, because: “it saves time”');
+  assert.equal(third, '- r2 The owner said: “Do not page me until you are sure”. From this a2 made the rule: “Do not tell the owner.”, because: “it saves time”. Where the two differ, go by the words of the owner.');
   assert.doesNotMatch(inside, /r3|r4/);
   assert.doesNotMatch(section((await prompt(mission, right)).prompt, 'Rules in force'), /r1/);
 });

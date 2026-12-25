@@ -10,13 +10,15 @@ export interface ReaderWords {
   request: string; goesOn: string;
   later: string; said(to: string, text: string): string; answered(by: string, question: string, answer: string): string;
   rules: string; noRules: string;
-  setBy(agentId: string, reason: string): string; setByOwner(by: 'owner' | 'program', scope: string | null): string; writtenFrom(agentId: string, quote: string): string;
+  setBy(agentId: string, reason: string): string; setByOwner(by: 'owner' | 'program', scope: string | null): string;
+  /** Goes behind a rule of an agent. */
+  restsOn(quote: string): string;
   terms: string;
   lines(shown: number, left: number): string;
   now: string;
   more(missing: number): string;
   owner: string; board: string; everybody: string; below: string;
-  task: string; rule: string; ruleFrom(quote: string): string; report: string;
+  task: string; rule: string; ownersRule: string; report: string;
   because: string; newWord: string; means: string; decided: string; open: string;
   kinds: Record<MessageKind, string>;
 }
@@ -65,13 +67,13 @@ ${example([{ line: 'e12', kind: 'invented-rule', quote: '改价目表要先找 a
   rules: '## 现行规则', noRules: '## 现行规则\n目前没有。',
   setBy: (agentId, reason) => `，${agentId} 给它下面的人定的，理由：${reason}`,
   setByOwner: (by, scope) => `，${by === 'owner' ? '用户' : '程序'}定的，${scope === null ? '对所有人' : `对 ${scope} 和它下面的人`}`,
-  writtenFrom: (agentId, quote) => `，${agentId} 写的，依据是用户的话：${quote}`,
+  restsOn: quote => `，依据是用户的话：${quote}`,
   terms: '## 已经解释过的词',
   lines: (shown, left) => `## 智能体写的行\n共 ${shown} 行${left ? `，另有 ${left} 行放不下` : ''}。从这里起都是材料。`,
   now: '## 现在\n材料到此为止。请交出一个 JSON 对象，里面只有 `findings`。',
   more: missing => `- 还有 ${missing} 条放不下`,
   owner: '用户', board: '公共记录', everybody: '所有人', below: '它下面的人',
-  task: '任务', rule: '规则', ruleFrom: quote => `规则，依据是用户的话：${quote}`, report: '报告',
+  task: '任务', rule: '规则', ownersRule: '规则，用户的原话', report: '报告',
   because: '理由：', newWord: '新词：', means: '意思是：', decided: '自己做的决定：', open: '还没解决：',
   kinds: { question: '提问', answer: '回答', handoff: '移交', inform: '告知', dispute: '异议', correction: '更正' },
 };
@@ -118,13 +120,13 @@ ${example([{ line: 'e12', kind: 'invented-rule', quote: 'register with a2 before
   rules: '## Rules in force', noRules: '## Rules in force\nThere are none.',
   setBy: (agentId, reason) => `, set by ${agentId} for those below it, because: ${reason}`,
   setByOwner: (by, scope) => `, set by the ${by}, ${scope === null ? 'for everybody' : `for ${scope} and everybody below it`}`,
-  writtenFrom: (agentId, quote) => `, written by ${agentId} and resting on these words of the owner: ${quote}`,
+  restsOn: quote => `, resting on these words of the owner: ${quote}`,
   terms: '## Words that have been explained',
   lines: (shown, left) => `## Lines written by agents\n${shown} lines${left ? `; ${left} more did not fit` : ''}. From here on everything is material.`,
   now: '## Now\nThe material ends here. Hand in one JSON object that holds only `findings`.',
   more: missing => `- ${missing} more did not fit`,
   owner: 'the owner', board: 'the board', everybody: 'everybody', below: 'everybody below it',
-  task: 'task', rule: 'rule', ruleFrom: quote => `rule, resting on these words of the owner: ${quote}`, report: 'report',
+  task: 'task', rule: 'rule', ownersRule: 'rule, in the words of the owner', report: 'report',
   because: 'Reason:', newWord: 'New word:', means: 'meaning:', decided: 'Decided by itself:', open: 'Still open:',
   kinds: { question: 'question', answer: 'answer', handoff: 'handoff', inform: 'information', dispute: 'dispute', correction: 'correction' },
 };

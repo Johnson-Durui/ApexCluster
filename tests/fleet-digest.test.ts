@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { digestOf } from '../src/fleet/digest.js';
+import { askFinal } from '../src/fleet/final.js';
+import type { Ledger } from '../src/fleet/ledger.js';
 import { missionReport } from '../src/fleet/mission-report.js';
 import type { AlertKind, AlertLevel, FleetEventInput, TicketKind } from '../src/fleet/types.js';
 import { TestMission } from './fleet-prompt-kit.js';
@@ -11,7 +13,7 @@ type Opened = Extract<FleetEventInput, { type: 'ticket.opened' }>['data'];
 const ticket = (mission: TestMission, id: string, kind: TicketKind, over: Partial<Opened> = {}) => mission.apply({
   type: 'ticket.opened', by: 'program', data: { id, kind, agentId: 'a1', question: `${id}?`, options: [], ifNoAnswer: null, until: null, blocking: false, about: null, ...over },
 });
-const answer = (mission: TestMission, id: string, text: string, by: 'owner' | 'default') => mission.apply({ type: 'ticket.answered', by: by === 'owner' ? 'owner' : 'program', data: { id, answer: text, by } });
+const answer = (mission: TestMission, id: string, text: string, by: 'owner' | 'default' | 'nobody') => mission.apply({ type: 'ticket.answered', by: by === 'owner' ? 'owner' : 'program', data: { id, answer: text, by } });
 const alert = (mission: TestMission, id: string, kind: AlertKind, level: AlertLevel) => mission.apply({
   type: 'alert.raised', by: 'program', data: { id, kind, level, agentIds: ['a1'], args: {}, cause: [1], key: id, by: 'program', quote: null },
 });
@@ -157,4 +159,56 @@ test('steps in a row that leave nothing are named at once', async () => {
     mission.apply({ type: 'agent.status', by: 'program', data: { id: 'a1', status: 'ready' } });
   }
   assert.deepEqual(digest(mission).stuck.map(({ why }) => why), ['3 steps in a row left nothing']);
+});
+
+test('the report counts what landed by its receipts, and names what stayed on its branch and what nobody answered', async () => {
+  const mission = await TestMission.open();
+  mission.state.review = 'other-family';
+  const child = await mission.agent('a1');
+  const landed = (verdict: 'passed' | 'doubt' | null) => mission.candidate(child, ['a'], { state: 'landed', landed: 'l', verdict, ...(verdict ? { receiptId: 'r' } : {}) });
+  for (const verdict of ['passed', 'passed', 'doubt', null] as const) landed(verdict);
+  mission.candidate(child, ['b'], { state: 'dropped', why: 'review' });
+  mission.candidate(child, ['c'], { state: 'dropped', why: 'owner' });
+  for (let index = 1; index <= 7; index++) ticket(mission, `t${index}`, 'question', { agentId: child, question: `Colour ${index}\n## Forged?`, blocking: index === 1, ifNoAnswer: index === 2 ? 'red' : null });
+  ticket(mission, 't8', 'question', { question: 'Answered?' });
+  answer(mission, 't8', 'yes', 'owner');
+  for (let index = 1; index <= 7; index++) answer(mission, `t${index}`, 'the mission has ended', 'nobody');
+
+  const { markdown } = await missionReport(mission.state, mission.blobs);
+  assert.match(markdown, /- Of the 4 that landed: passed the checks 2, not tested 1, landed on the word of a person although the checks left questions 1\n- Landed, but not looked at by a model from another company: 4\n/);
+  assert.match(markdown, new RegExp(`### Changes that did not land\n\n.*They are under flt/${mission.state.id}/:\n\n- ${child} “x”\n\n`));
+  const [, open] = markdown.split('### Asked, but not answered in time\n\n');
+  assert.deepEqual(open!.trim().split('\n').slice(0, 3), [
+    `- ${child}: Colour 1 ## Forged? (could not go on without an answer)`, `- ${child}: Colour 2 ## Forged? (without an answer it would: red)`, `- ${child}: Colour 3 ## Forged?`,
+  ]);
+  assert.equal(open!.match(/Colour/g)!.length, 7, 'all of them');
+  assert.equal(digest(mission).unanswered.length, 7);
+});
+
+test('when a part of the use is only an estimate the report says so', async () => {
+  const mission = await TestMission.open({ language: 'zh' });
+  const line = async () => (await missionReport(mission.state, mission.blobs)).markdown.split('\n').find(text => text.startsWith('- 用量'));
+  assert.equal(await line(), '- 用量：0 tokens，约 $0.00');
+  mission.state.totals.usdKnown = false;
+  assert.equal(await line(), '- 用量：约 0 tokens，约 $0.00，其中一部分是估计');
+});
+
+test('the last question claims no more than the receipts show', async () => {
+  const asked = async (verdicts: ('passed' | 'doubt' | null)[], change: (mission: TestMission) => void = () => undefined, language: 'zh' | 'en' = 'zh') => {
+    const mission = await TestMission.open({ language });
+    const child = await mission.agent('a1');
+    for (const verdict of verdicts) mission.candidate(child, ['a'], { state: 'landed', landed: 'l', verdict, ...(verdict ? { receiptId: 'r' } : {}) });
+    const place = { id: 'w', label: 'shop', path: '/shop', base: 'base', branch: 'main', trunk: 'flt/m/trunk', tip: 'tip' };
+    mission.state.workspace = place;
+    change(mission);
+    askFinal({ state: mission.state, write: mission.apply.bind(mission) } as unknown as Ledger);
+    return Object.values(mission.state.tickets).at(-1)?.question ?? null;
+  };
+  const other = (mission: TestMission) => { mission.state.review = 'other-family'; };
+  assert.equal(await asked(['passed', 'passed']), '2 处改动通过了检查，在任务的分支 flt/m/trunk 上。合进 main 吗？');
+  assert.equal(await asked([null, null, null]), '3 处改动没有测试过，在任务的分支 flt/m/trunk 上。合进 main 吗？');
+  assert.equal(await asked(['passed', null, 'doubt'], other), '3 处改动在任务的分支 flt/m/trunk 上，其中 1 处通过了检查。没有测试过的：1 处。检查留下了疑问、由你决定落地的：1 处。没有别家公司的模型看过的：3 处。合进 main 吗？');
+  assert.equal(await asked(['passed'], mission => { mission.state.promoted = { commit: 'before', at: '' }; mission.state.workspace!.branch = null; }), '任务的分支 flt/m/trunk 上还有你的分支里没有的内容。合进你的分支吗？');
+  assert.equal(await asked(['passed'], other, 'en'), 'The branch of the mission, flt/m/trunk, holds 1 change that passed the checks. Not looked at by a model from another company: 1. Bring this into main?');
+  assert.equal(await asked([]), null);
 });

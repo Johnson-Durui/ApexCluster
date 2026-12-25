@@ -11,6 +11,15 @@ export const PAYER_WORDS: Record<Payer, Pair> = {
   nothing: ['不花钱', 'Costs nothing'],
 };
 
+/** The names of the models' makers say nothing to most people. Another one stands as it is. */
+const EFFORT_WORDS: Record<string, Pair> = {
+  low: ['想得浅', 'Low effort'],
+  medium: ['想得适中', 'Medium effort'],
+  high: ['想得深', 'High effort'],
+  xhigh: ['想得更深', 'Extra effort'],
+  max: ['想得最深', 'Full effort'],
+};
+
 export function ProfileFields({ profile, runners, onChange }: { profile: Profile; runners: RunnerInfo[]; onChange(profile: Profile): void }) {
   const { t } = useI18n();
   const change = (role: AgentRole, key: string) => {
@@ -35,7 +44,7 @@ export function ProfileFields({ profile, runners, onChange }: { profile: Profile
           </optgroup>)}
         </select>
         {efforts.length > 1 ? <select className="fleet-effort" aria-label={t(`${name}想多深`, `Effort of the ${name.toLowerCase()}`)} value={seat.effort} onChange={event => onChange({ ...profile, [role]: { ...seat, effort: event.target.value } })}>
-          {efforts.map(effort => <option key={effort} value={effort}>{effort}</option>)}
+          {efforts.map(effort => <option key={effort} value={effort}>{t(...EFFORT_WORDS[effort] ?? [effort, effort])}</option>)}
         </select> : <span />}
         {notes.length ? <small>{notes.join(t('，', ', '))}</small> : null}
       </li>;

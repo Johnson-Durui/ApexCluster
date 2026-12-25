@@ -42,13 +42,13 @@ export function NameTree({ store, view: { asking, flagged }, mission, rootId, si
           event.stopPropagation();
           onPick(node.id);
         }} onDoubleClick={() => { if (!node.leaf) onFocus(node.id); }}>
-        <b>{row.title}</b><span className="ff-state">{stateWord(row, asking, t)}</span>{node.leaf && row.said ? <span className="ff-said">{row.said}</span> : null}
+        <b>{row.title}</b><span className="ff-state">{stateWord(row, asking, mission.status, t)}</span>{node.leaf && row.said ? <span className="ff-said">{row.said}</span> : null}
       </button>;
     })}
     <svg className="ff-links is-over" width={size.w} height={height} viewBox={`${-MARGIN} ${-MARGIN} ${size.w} ${height}`} aria-hidden="true">
       {layout.nodes.map(node => <g key={node.id} className={relations && !near.has(node.id) ? 'is-far' : undefined}>
         {flagged.has(node.id) ? <circle className={`ff-alert is-${flagged.get(node.id)}`} cx={node.cx} cy={node.cy} r={node.r + 4} /> : null}
-        <MarkShape kind={markOf(mission.agents[node.id]!, asking)} x={node.cx} y={node.cy} r={node.r} />
+        <MarkShape kind={markOf(mission.agents[node.id]!, asking, mission.status)} x={node.cx} y={node.cy} r={node.r} />
         {node.id === selected ? <circle className="ff-chosen" cx={node.cx} cy={node.cy} r={node.r + 5} /> : null}
       </g>)}
       {strangers.map(id => spots.has(id) ? <path key={id} className="is-mail" d={mailCurve(spots.get(selected!)!, spots.get(id)!)} /> : null)}

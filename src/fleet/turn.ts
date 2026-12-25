@@ -7,7 +7,9 @@ import type { Blobs } from './contracts.js';
 import { GOAL_CHARS } from './opening.js';
 import type { DelegateItem, StepOutput } from './output.js';
 import { mayMessage, planDelegation, type Refused } from './policy.js';
+import { inline } from './prompt-text.js';
 import { briefOf } from './prompts.js';
+import { isOwnersOwn, ownersQuote } from './rule-origin.js';
 import { say } from './say.js';
 import { ended } from './state.js';
 import type { FleetEventInput, HostFacts, GateProblem, MissionState, ReportRow } from './types.js';
@@ -61,7 +63,7 @@ export async function applyStep(turn: Turn): Promise<TurnResult> {
 /** Writes a refusal down and tells the agent, so that it does not try the same thing again. */
 export function refuse({ state, agentId, write }: Pick<Turn, 'state' | 'agentId' | 'write'>, refused: Refused): void {
   recordRefusal(state, agentId, refused, write);
-  write({ type: 'agent.notice', by: 'program', data: { id: agentId, notice: { kind: 'refused', text: `${refused.op} ${cut(refused.target, 120)}: ${refused.text}` } } });
+  write({ type: 'agent.notice', by: 'program', data: { id: agentId, notice: { kind: 'refused', text: `${refused.op} ${inline(refused.target)}: ${refused.text}` } } });
 }
 
 /** For a refusal that the agent has already been told, as the answer to its tool call. */
@@ -85,15 +87,13 @@ function addTerms(turn: Turn): void {
     const known = Object.hasOwn(state.terms, word) ? state.terms[word]! : null;
     if (!word || known?.meaning === cut(meaning, ITEM_CHARS)) continue;
     if (known && known.agentId !== agentId) {
-      const text = say(state.language, `这个词已经有意思了：${known.meaning}。请照这个意思用，或者换一个词`, `This word already means: ${known.meaning}. Use it that way or take another word`);
+      const text = say(state.language, `这个词已经有意思了：${inline(known.meaning, 1_000)}。请照这个意思用，或者换一个词`, `This word already means: ${inline(known.meaning, 1_000)}. Use it that way or take another word`);
       refuse(turn, { op: 'terms', target: word, class: 'claimed', text });
       continue;
     }
     write({ type: 'term.added', by: agentId, data: { term: word, meaning: cut(meaning, ITEM_CHARS), agentId } });
   }
 }
-
-const squeezed = (text: string): string => text.replace(/\s+/g, ' ').trim().toLowerCase();
 
 async function addRules(turn: Turn): Promise<void> {
   const { state, agentId, output, write } = turn;
@@ -104,14 +104,14 @@ async function addRules(turn: Turn): Promise<void> {
     refuse(turn, { op: 'rules', target: output.rules[0]!.text, class: 'role', text });
     return;
   }
-  const words = squeezed(await turn.ownersWords());
+  const words = await turn.ownersWords();
   for (const { text, reason, quote } of withinReason(turn, output.rules, MOST.rules, 'rules')) {
-    if (!text.trim()) continue;
-    const said = quote && squeezed(quote);
-    const origin = said && words.includes(said)
-      ? { kind: 'owner' as const, quote: cut(quote, PLAIN_CHARS) }
-      : { kind: 'agent' as const, agentId, reason: cut(reason, PLAIN_CHARS), quote: null };
-    write({ type: 'rule.added', by: agentId, data: { id: `r${state.next.rule}`, text: cut(text, PLAIN_CHARS), origin, scope: agentId, expiresAt: null } });
+    const rule = cut(text, PLAIN_CHARS);
+    if (!rule) continue;
+    const origin = isOwnersOwn(rule, words)
+      ? { kind: 'owner' as const, quote: rule }
+      : { kind: 'agent' as const, agentId, reason: cut(reason, PLAIN_CHARS), quote: cut(ownersQuote(quote, words) ?? '', PLAIN_CHARS) || null };
+    write({ type: 'rule.added', by: agentId, data: { id: `r${state.next.rule}`, text: rule, origin, scope: agentId, expiresAt: null } });
   }
 }
 

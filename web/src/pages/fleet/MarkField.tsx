@@ -85,7 +85,7 @@ function useMarks(store: FleetStore, layout: FieldLayout, spots: ReadonlyMap<str
       look(id) {
         const { mission, asking, flagged } = store.get();
         const row = mission?.agents[id];
-        return { kind: row ? markOf(row, asking) : 'stop', alert: flagged.get(id) };
+        return { kind: mission && row ? markOf(row, asking, mission.status) : 'stop', alert: flagged.get(id) };
       },
       done(id) {
         const { mission } = store.get();

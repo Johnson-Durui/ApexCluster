@@ -66,7 +66,7 @@ export function Badge({ children, tone = '' }: { children: ReactNode; tone?: str
 
 /** Status kinds (BUILD-SPEC-B §2): always glyph + word + colour, never colour alone. */
 export type StatusKind = 'run' | 'ok' | 'you' | 'child' | 'queue' | 'err' | 'stop' | 'idle' | 'block' | 'demo';
-export const STATUS_GLYPH: Record<StatusKind, string> = { run: '▶', ok: '✓', you: '◆', child: '‖', queue: '⋯', err: '✕', stop: '■', idle: '○', block: '⊘', demo: '▷' };
+export const STATUS_GLYPH: Record<StatusKind, string> = { run: '▶', ok: '✓', you: '◆', child: '–', queue: '⋯', err: '✕', stop: '■', idle: '○', block: '⊘', demo: '▷' };
 export const STATUS_WORD: Record<StatusKind, string> = { run: '运行中', ok: '已完成', you: '等你决定', child: '等待子任务', queue: '排队中', err: '已失败', stop: '已停止', idle: '未开始', block: '已阻塞', demo: '预设演示' };
 
 const STATUS_WORD_EN: Record<StatusKind, string> = { run: 'Working', ok: 'Done', you: 'Waiting for you', child: 'Waiting for others', queue: 'Waiting its turn', err: 'Failed', stop: 'Stopped', idle: 'Not started', block: 'Blocked', demo: 'Prepared example' };

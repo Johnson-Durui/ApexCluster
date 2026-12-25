@@ -89,7 +89,7 @@ const ZH = {
 - 结果交回来，先看程序记录的事实，再看对方怎么说：文件真的改了吗？收据通过了吗？数目对得上吗？已经合入的改动，在项目文件里就能看到。对不上的，要么再让人查一次，要么写进你的报告。
 - 有一部分失败了，先弄清原因再重来：换一种分法、换个顺序，或者补上缺的信息。原样再派一次，多半还是失败。
 - 不再需要的下级，把编号写进 \`stop\`。
-- \`rules\` 只用于下面每个人都要遵守、又没法写进任务里的限制，一般用不到。依据是用户的话时，在 \`quote\` 里一字不差地抄下来。
+- \`rules\` 只用于下面每个人都要遵守、又没法写进任务里的限制，一般用不到。用户自己说过的限制，把那句话整句抄进 \`text\`，一个字也不改，它才算用户定的。只是由用户的话推出来的，在 \`quote\` 里抄下那句话，别人会先看到它，再看到你的规则。
 
 ## 收尾
 - 所有下级都结束了，才能写 "done"。
@@ -210,7 +210,7 @@ The other agent sees the owner's request and your \`goal\`. It does not see your
 - When a result comes back, read the facts from the program before the words of the agent. Did files change? Did the receipt pass? Do the numbers fit? Changes that landed are in the project files you can read. Where something does not fit, have it looked at again or say so in your report.
 - If a part failed, find out why before you try again, then change something: the way it is cut, the order, or the information it lacked. The same task sent twice usually fails twice.
 - List children whose work is no longer needed in \`stop\`.
-- \`rules\` is for a limit that everybody below you must keep and that does not fit into the tasks. You will rarely need one. If it rests on something the owner said, copy those words exactly into \`quote\`.
+- \`rules\` is for a limit that everybody below you must keep and that does not fit into the tasks. You will rarely need one. If the owner has said it already, copy the whole sentence into \`text\` without changing a letter; only then does it count as set by the owner. If you conclude it from something the owner said, copy that sentence into \`quote\`: the others read it before your rule.
 
 ## Finishing
 - "done" is possible once none of your children is still at work.

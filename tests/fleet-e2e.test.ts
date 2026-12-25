@@ -231,7 +231,7 @@ describe('with everything real except the models', { concurrency: true }, () => 
           return done('The third file is whole.');
         }
         default: return n === 1 ? { askOwner: [{ question: 'What goes into the fourth file?', options: [], ifNoAnswer: null, blocking: true }], next: 'wait' }
-          : writes('four.txt', /What goes into the fourth file\?.*: (\w+)/.exec(request.prompt)![1]!)({ use } as Turn);
+          : writes('four.txt', /What goes into the fourth file\?”\n> The answer is: (\w+)/.exec(request.prompt)![1]!)({ use } as Turn);
       }
     };
     const before = await start(t, shop, play);
@@ -269,8 +269,18 @@ describe('with everything real except the models', { concurrency: true }, () => 
     assertAddsUp(over, events);
     assertBooks(over, events);
 
+    // The person has committed something in the meantime. It goes to the trunk first, through the same check.
+    writeFileSync(path.join(folder, 'own.txt'), 'mine\n');
+    git(folder, 'add', 'own.txt');
+    git(folder, 'commit', '-qm', 'mine');
+    const own = git(folder, 'rev-parse', 'HEAD');
     assert.equal((await site.post(`/missions/${id}/promote`)).status, 200);
-    assert.deepEqual(['one.txt', 'two.txt', 'three.txt', 'four.txt'].map(name => textOf(folder, name)), ['one\n', 'two\n', 'begin\nend\n', 'four']);
+    const joined = await site.until(id, 'the commit of the person is on the trunk', state => state.workspace!.tip !== over.workspace!.tip && state);
+    assert.deepEqual([git(folder, 'rev-parse', 'HEAD'), joined.promoted], [own, null]);
+    assert.match(openTicket(joined, 'final')!.question, /the checks passed/);
+    assert.equal((await site.post(`/missions/${id}/promote`)).status, 200);
+    assert.deepEqual([git(folder, 'rev-parse', 'HEAD'), git(folder, 'rev-parse', 'HEAD^2'), git(folder, 'status', '--porcelain')], [joined.workspace!.tip, own, '']);
+    assert.deepEqual(['one.txt', 'two.txt', 'three.txt', 'four.txt', 'own.txt'].map(name => textOf(folder, name)), ['one\n', 'two\n', 'begin\nend\n', 'four', 'mine\n']);
     await after.fleet.shutdown();
     assert.deepEqual([ours(folder), roomsOf(shop, id)], [{ checkouts: 0, branches: [`flt/${id}/trunk`] }, []]);
   });

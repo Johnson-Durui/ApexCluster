@@ -7,10 +7,11 @@ import { useI18n } from '../../lib/i18n';
 import { alertSentence } from './alertWords';
 import { AgentLink } from './AgentLink';
 import { Clamped } from './Clamped';
-import { clock, grouped, many, MESSAGE_WORDS, openTickets, quotedName, since, span } from './fleetWords';
+import { loudAlerts } from './fleetModel';
+import { clock, grouped, many, MESSAGE_WORDS, openTickets, quotedName, since, span, whyWords } from './fleetWords';
 import { Landings } from './Landings';
 import { MissionResult } from './MissionResult';
-import { isOver } from './pulse';
+import { isOver, standstill } from './pulse';
 import { Rules } from './Rules';
 import { SayBox } from './SayBox';
 import { TicketCard } from './TicketCard';
@@ -25,16 +26,18 @@ function Waiting({ mission, now, onPick }: WireProps) {
   const { t, locale } = useI18n();
   const digest = useMemo(() => digestOf(mission, now), [mission, now]);
   const over = isOver(mission);
-  // Who waits for an answer of the person stands above, as a question.
-  const stuck = digest.stuck.filter(item => !digest.needs.some(ticket => ticket.agentId === item.agentId));
+  const still = standstill(mission);
+  // Who waits for an answer of the person stands above, as a question. When all stands still, no single agent is stuck.
+  const stuck = still ? [] : digest.stuck.filter(item => !digest.needs.some(ticket => ticket.agentId === item.agentId));
   const lead = mission.agents[mission.order[0] ?? ''];
   return <>
+    {mission.status === 'interrupted' && mission.why ? <div className="alert bad">{t(...whyWords(mission.why))}</div> : null}
     <div className="fleet-tickets" aria-live="polite">
       {digest.needs.map((ticket, index) => <TicketCard key={ticket.id} mission={mission} ticket={ticket} now={now} main={index === 0} onPick={onPick} />)}
       {digest.needsMore ? <p className="fleet-more">{t(`还有 ${digest.needsMore} 件，答完上面的就会出现`, `${digest.needsMore} more. They appear as you answer`)}</p> : null}
     </div>
-    {over ? <MissionResult mission={mission} /> : null}
-    {!digest.needs.length && !over ? <p className="fleet-calm">{t('没有事等你。', 'Nothing waits for you.')}</p> : null}
+    {over ? <MissionResult mission={mission} unanswered={digest.unanswered} onPick={onPick} /> : null}
+    {!digest.needs.length && !over ? <p className="fleet-calm">{still ? t(`${still[0]}。`, `${still[1]}.`) : t('没有事等你。', 'Nothing waits for you.')}</p> : null}
     {!over && lead?.said ? <section className="fleet-section">
       <h3>{t('总负责人刚说', 'The lead just said')}</h3>
       <p className="fleet-quote">{lead.said}</p>
@@ -57,7 +60,7 @@ function Waiting({ mission, now, onPick }: WireProps) {
 }
 
 const LEVELS: Record<AlertLevel, { kind: StatusKind; weight: number }> = { act: { kind: 'block', weight: 2 }, look: { kind: 'you', weight: 1 }, note: { kind: 'idle', weight: 0 } };
-const openAlerts = (mission: MissionState) => Object.values(mission.alerts).filter(alert => !alert.closed)
+export const openAlerts = (mission: Pick<MissionState, 'alerts'>): AlertRow[] => Object.values(mission.alerts).filter(alert => !alert.closed)
   .sort((a, b) => LEVELS[b.level].weight - LEVELS[a.level].weight || b.at.localeCompare(a.at));
 
 /** The words of an agent stand below the sentence as they were written, so that a person can judge for himself. */
@@ -71,7 +74,7 @@ function Quoted({ alert }: { alert: AlertRow }) {
   </>;
 }
 
-function AlertLine({ mission, alert, now, onPick }: WireProps & { alert: AlertRow }) {
+export function AlertLine({ mission, alert, now, onPick }: WireProps & { alert: AlertRow }) {
   const { t, locale } = useI18n();
   const { busy, act } = useAct();
   return <li data-level={alert.level}>
@@ -149,13 +152,18 @@ export function FleetWire({ tab, onTab, ...props }: WireProps & { tab: WireTab; 
   const { mission } = props;
   const list = useRef<HTMLDivElement>(null);
   const tickets = openTickets(mission).length;
-  const loud = openAlerts(mission).filter(alert => alert.level !== 'note').length;
+  /** The keys go along: what was pressed is gone with the old tab. */
+  const go = (next: WireTab) => {
+    onTab(next);
+    list.current?.querySelector<HTMLButtonElement>(`#fleet-tab-${next}`)?.focus();
+  };
+  const loud = loudAlerts(mission.alerts).length;
   const tabs: { id: WireTab; word: string; count?: number; tone?: 'you' | 'bad'; body(): ReactNode }[] = [
     { id: 'you', word: isOver(mission) && !tickets ? t('结果', 'Result') : t('等你处理', 'For you'), count: tickets, tone: 'you', body: () => <Waiting {...props} /> },
     { id: 'alerts', word: t('告警', 'Alerts'), count: loud, tone: 'bad', body: () => <Alerts {...props} /> },
     { id: 'messages', word: t('消息', 'Messages'), body: () => <Messages {...props} /> },
     { id: 'rules', word: t('规则', 'Rules'), count: Object.values(mission.rules).filter(rule => rule.status === 'active').length, body: () => <Rules {...props} /> },
-    { id: 'landed', word: t('落地', 'Landed'), count: mission.totals.landed, body: () => <Landings {...props} /> },
+    { id: 'landed', word: t('落地', 'Landed'), count: mission.totals.landed, body: () => <Landings {...props} onDecide={() => go('you')} /> },
   ];
   const current = tabs.find(item => item.id === tab) ?? tabs[0]!;
   const onKeyDown = (event: KeyboardEvent) => {
@@ -163,9 +171,7 @@ export function FleetWire({ tab, onTab, ...props }: WireProps & { tab: WireTab; 
     const goal: Record<string, number> = { ArrowRight: here + 1, ArrowLeft: here - 1, Home: 0, End: tabs.length - 1 };
     if (!(event.key in goal)) return;
     event.preventDefault();
-    const next = (goal[event.key]! + tabs.length) % tabs.length;
-    onTab(tabs[next]!.id);
-    list.current?.querySelectorAll<HTMLButtonElement>('[role=tab]')[next]?.focus();
+    go(tabs[(goal[event.key]! + tabs.length) % tabs.length]!.id);
   };
   return <div className="fleet-wire">
     <div ref={list} className="fleet-tabs" role="tablist" aria-label={t('这个任务', 'This mission')} onKeyDown={onKeyDown}>

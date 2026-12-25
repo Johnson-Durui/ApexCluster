@@ -1,6 +1,7 @@
 // The fleet: all missions, or one of them. The address says which; the agent that is open is written there too, so that a
 // reload or a copied address comes back to the same place.
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { costsNothing } from '../../../../src/fleet/state';
 import { StatusCell, StatusCells, StatusConnection, StatusUsage, TopBarActions, TopBarTitle } from '../../components/shell/ShellSlots';
 import { CONN_WORDS, Crumb } from '../../components/shell/TopBar';
 import { Icon, Status, Tag } from '../../components/ui';
@@ -14,11 +15,11 @@ import { FleetInspector } from './FleetInspector';
 import { FleetList } from './FleetList';
 import { connectMission, createFleetStore, useFleet, type FleetView } from './fleetStore';
 import { FleetWire, type WireTab } from './FleetWire';
-import { grouped, MISSION_WORDS, openTickets, short, spent } from './fleetWords';
+import { grouped, openTickets, spent, tokensOf } from './fleetWords';
 import { MissionControls } from './MissionControls';
 import { missionHref, MissionList } from './MissionList';
 import { NewMission } from './NewMission';
-import { atWork, countAgents } from './pulse';
+import { countAgents, headline, workWords } from './pulse';
 import { troubleWords, UNREACHABLE } from './trouble';
 import { useSlowNow } from './useAct';
 
@@ -36,32 +37,33 @@ export default function FleetPage({ route }: { route: string }) {
   </>;
 }
 
-function ExampleTag() {
+function ExampleTag({ mission }: { mission: MissionState }) {
   const { t } = useI18n();
-  return <Tag tone="mock">{t('▷ 写好的例子，没有用模型', '▷ Written example, no model at work')}</Tag>;
+  return <Tag tone="mock">{costsNothing(mission) ? t('▷ 预设的演示，不花钱', '▷ Prepared example, costs nothing') : t('▷ 部分回答是预设的', '▷ Some answers are prepared')}</Tag>;
 }
 
 function ShellWords({ mission, connection, narrow }: { mission: MissionState; connection: FleetView['connection']; narrow: boolean }) {
   const { t, locale } = useI18n();
-  const state = MISSION_WORDS[mission.status];
   // A written example says so, but a server that does not answer is the bigger news.
   const reach = mission.simulated && connection === 'live' ? 'demo' : connection;
   const words = CONN_WORDS[reach];
   const counts = countAgents(mission);
+  const state = headline(mission, counts);
+  const [zh, en] = workWords(mission.status, counts.running);
   const waiting = openTickets(mission).length;
   const cost = spent(mission.totals, locale);
   return <>
     <TopBarTitle><Crumb trail={[{ label: t('集群', 'Fleet'), href: '#/fleet' }]} current={mission.title} heading>
-      {narrow ? null : <><Status kind={state.kind}>{t(...state.words)}</Status>{mission.simulated ? <ExampleTag /> : null}</>}
+      {narrow ? null : <><Status kind={state.kind}>{t(...state.words)}</Status>{mission.simulated ? <ExampleTag mission={mission} /> : null}</>}
     </Crumb></TopBarTitle>
     <TopBarActions><MissionControls mission={mission} /></TopBarActions>
     <StatusConnection><span className={`sb-reach is-${reach}`}><i aria-hidden="true">{words.glyph}</i>{t(words.word, words.wordEn)}</span></StatusConnection>
     <StatusCells>
-      <StatusCell>{t(`${atWork(mission.status, counts.running)} 个在做 · 做完 ${grouped(counts.done)}/${grouped(mission.order.length)}`, `${atWork(mission.status, counts.running)} at work · ${grouped(counts.done)} of ${grouped(mission.order.length)} done`)}</StatusCell>
+      <StatusCell>{t(`${zh} · 做完 ${grouped(counts.done)}/${grouped(mission.order.length)}`, `${en} · ${grouped(counts.done)} of ${grouped(mission.order.length)} done`)}</StatusCell>
       {waiting ? <StatusCell tone="gate">{t(`${waiting} 件等你`, `${waiting} waiting for you`)}</StatusCell> : null}
     </StatusCells>
     <StatusUsage>
-      <StatusCell wide>{short(mission.totals.tokens, locale)} {t('token', 'tokens')}</StatusCell>
+      <StatusCell wide>{tokensOf(mission.totals, locale)} {t('token', 'tokens')}</StatusCell>
       {cost.unit ? null : <StatusCell>{cost.value}</StatusCell>}
     </StatusUsage>
   </>;
@@ -122,13 +124,15 @@ function MissionView({ id, agent }: { id: string; agent: string | null }) {
     setTab(next);
     setPane('words');
   };
+  // On a phone the bar has no room for the state of the mission, and an agent that is open takes the place of the band.
+  const stands = phone && alone ? headline(mission) : null;
   const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
     // In a field Escape belongs to the field: nobody should lose a sentence with it.
     if (event.key === 'Escape' && selected && !(event.target as HTMLElement).closest('textarea,input')) setSelected(null);
   };
   return <div className="fleet-view" data-one-column={oneColumn || undefined}>
     <ShellWords mission={mission} connection={connection} narrow={phone} />
-    {phone && mission.simulated ? <p className="fleet-example"><ExampleTag /></p> : null}
+    {phone && (stands || mission.simulated) ? <p className="fleet-example">{stands ? <Status kind={stands.kind}>{t(...stands.words)}</Status> : null}{mission.simulated ? <ExampleTag mission={mission} /> : null}</p> : null}
     {problem ? <div className="alert bad fleet-problem" role="alert">{troubleWords(problem, t)}{problem === UNREACHABLE ? t('下面是断开之前的样子，连上后会自己更新。', ' This is how it stood before; it updates by itself once the program is back.') : null}</div> : null}
     {alone ? null : <FleetBand mission={mission} now={now} onOpen={openTab} />}
     {oneColumn && !alone ? <div className="fleet-switch seg-control" role="group" aria-label={t('看什么', 'What to look at')}>

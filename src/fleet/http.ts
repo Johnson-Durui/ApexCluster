@@ -124,8 +124,8 @@ function routes(fleet: FleetService): Route[] {
     });
   };
   order('/control', controlSchema, {
-    check: (state, { agentId }) => {
-      assertLiving(state);
+    check: (state, { action, agentId }) => {
+      if (action !== 'stop') assertLiving(state); // in one that is over a change may be on its way back, and the engine knows
       if (agentId !== undefined) known(state.agents, agentId, '成员');
     },
     goesOn: ({ action }) => action === 'resume' || action === 'finish',

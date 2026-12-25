@@ -1,16 +1,18 @@
 // One agent: where it stands, what it was asked, what the program measured, what it says itself, whom it talks to.
 import { useEffect, useState, type ReactNode } from 'react';
-import { ended, pauseKey, pauseOf, subtree } from '../../../../src/fleet/state';
+import { ended, pauseKey, pauseOf } from '../../../../src/fleet/state';
 import { Icon, Status } from '../../components/ui';
 import { fleetApi, type AgentDetail, type AgentRow, type MissionState } from '../../lib/fleet-api';
 import { useI18n } from '../../lib/i18n';
 import { Facts, GateProblems, OwnWords } from './AgentFacts';
 import { AgentLink } from './AgentLink';
+import { stopAgentAsk } from './askWords';
 import { Clamped } from './Clamped';
-import { chainOf, markOf, stateWord } from './fleetModel';
-import { ago, clock, many, MARK_STATUS, MESSAGE_WORDS, openTickets, pausedName, REFUSAL_WORDS, ROLE_WORDS, seatName, seconds, short, since, span, whyWords } from './fleetWords';
+import { chainOf, stateSign, stateWord } from './fleetModel';
+import { AlertLine, openAlerts } from './FleetWire';
+import { ago, clock, MESSAGE_WORDS, openTickets, pausedName, REFUSAL_WORDS, ROLE_WORDS, seatName, seconds, short, since, span, whyWords } from './fleetWords';
 import { AskFirst } from './MissionControls';
-import { isOver } from './pulse';
+import { isOver, standstill } from './pulse';
 import { SayBox } from './SayBox';
 import { TicketCard } from './TicketCard';
 import { useAct } from './useAct';
@@ -40,53 +42,44 @@ function Section({ title, count, children }: { title: string; count?: number; ch
 
 function Head({ mission, row, asking, now, onPick }: AgentProps) {
   const { t, locale } = useI18n();
+  const { act } = useAct();
   const above = chainOf(mission, row.id).slice(0, -1);
   const paths = row.grant.paths.map(path => path === '.' ? t('整个项目', 'the whole project') : path).join(' · ');
   const moment = row.wait?.since ?? row.updatedAt;
   return <header className="fleet-insp-head">
     <div className="fleet-insp-nav">
       <button type="button" className="btn ghost sm" onClick={() => onPick(null)}><Icon name="chevron-left" size={15} />{t('返回', 'Back')}</button>
-      {ended(row) || isOver(mission) || row.parentId === null ? null : <StopButton mission={mission} row={row} />}
+      {ended(row) || row.stopping || isOver(mission) || row.parentId === null ? null : <AskFirst ask={stopAgentAsk(mission, row.id)} buttonClassName="btn sm danger" onYes={() => act(() => fleetApi.control(mission.id, 'stop', row.id))} />}
     </div>
     {above.length ? <nav className="fleet-chain" aria-label={t('它的上级', 'Those above it')}>{above.map(id => <AgentLink key={id} mission={mission} id={id} onPick={onPick} />)}</nav> : null}
     <h2 tabIndex={-1}>{row.parentId === null ? null : <span className="mono">{row.place}</span>}{row.title}</h2>
     <p className="fleet-insp-state">
-      <Status kind={MARK_STATUS[markOf(row, asking)]}>{stateWord(row, asking, t)}</Status>
+      <Status kind={stateSign(row, asking, mission.status)}>{stateWord(row, asking, mission.status, t)}</Status>
       <span>{(ended(row) ? ago : since)(moment, now, locale)}</span>
       {row.why ? <span className="fleet-why">{t(...whyWords(row.why))}</span> : null}
     </p>
     <p className="fleet-insp-meta">
       <span>{t(...ROLE_WORDS[row.role])}</span><span>{seatName(row.seat)}</span>
-      {row.grant.write ? <span>{t('可以改', 'may change')} <span className="mono">{paths}</span></span> : <span>{t('只读', 'read only')}</span>}
+      {row.grant.write ? <span>{row.role === 'worker' ? t('可以改', 'may change') : t('可以分派', 'may hand out')} <span className="mono">{paths}</span></span> : <span>{t('只读', 'read only')}</span>}
       {row.grant.web ? <span>{t('可以上网', 'may use the web')}</span> : null}
     </p>
     {ended(row) || isOver(mission) ? null : <Paused mission={mission} row={row} now={now} />}
   </header>;
 }
 
-/** Its model cannot be used at the moment: until when, and a way to try at once. */
+/** Its model cannot be used at the moment: until when, and a way to try at once. While the mission stands still nobody tries. */
 function Paused({ mission, row, now }: Pick<AgentProps, 'mission' | 'row' | 'now'>) {
   const { t, locale } = useI18n();
   const { busy, act } = useAct();
   const pause = pauseOf(mission, row.seat);
   if (!pause) return null;
   const [zh, en] = pausedName(pause);
-  const left = pause.until === null ? null : span(Date.parse(pause.until) - now, locale);
+  const still = standstill(mission) !== null;
+  const left = still || pause.until === null ? null : span(Date.parse(pause.until) - now, locale);
   return <p className="fleet-insp-meta">
     <Status kind="block">{left === null ? t(`${zh} 用不了`, `${en} cannot be used`) : t(`${zh} 用不了，${left}后自己再试`, `${en} cannot be used. Next try in ${left}`)}</Status>
-    <button type="button" className="btn-reset fleet-act" disabled={busy} onClick={() => void act(() => fleetApi.resumeRunner(mission.id, pauseKey(pause)))}>{t('现在就试', 'Try now')}</button>
+    {still ? null : <button type="button" className="btn-reset fleet-act" disabled={busy} onClick={() => void act(() => fleetApi.resumeRunner(mission.id, pauseKey(pause)))}>{t('现在就试', 'Try now')}</button>}
   </p>;
-}
-
-function StopButton({ mission, row }: { mission: MissionState; row: AgentRow }) {
-  const { t } = useI18n();
-  const { act } = useAct();
-  const below = subtree(mission, row.id).filter(id => id !== row.id && !ended(mission.agents[id]!)).length;
-  return <AskFirst label={t('停掉它', 'Stop it')} button={t('停掉', 'Stop')} buttonClassName="btn sm danger" yes={t('停掉', 'Stop')}
-    question={below
-      ? t(`它和下面还没做完的 ${below} 个成员一起停下，不能再继续。`, `It stops together with ${many(below, 'agent')} below it, and cannot go on.`)
-      : t('它停下，不能再继续。', 'It stops and cannot go on.')}
-    onYes={() => act(() => fleetApi.control(mission.id, 'stop', row.id))} />;
 }
 
 const FEW_MESSAGES = 5;
@@ -113,6 +106,8 @@ function Agent(props: AgentProps) {
   const detail = useDetail(mission, row);
   const whole = t('整个项目', 'the whole project');
   const tickets = openTickets(mission).filter(ticket => ticket.agentId === row.id);
+  // The ones for which the picture draws a ring around it.
+  const alerts = openAlerts(mission).filter(alert => alert.level !== 'note' && alert.agentIds.includes(row.id));
   const mail: Mail = detail
     ? [...detail.messages].reverse()
     : mission.messages.filter(message => message.from === row.id || message.to === row.id).map(message => ({ ...message, body: null })).reverse();
@@ -122,6 +117,7 @@ function Agent(props: AgentProps) {
     <Head {...props} />
     <div className="fleet-insp-body">
       {tickets.map((ticket, index) => <TicketCard key={ticket.id} mission={mission} ticket={ticket} now={now} main={index === 0} onPick={onPick} />)}
+      {alerts.length ? <Section title={t('告警', 'Alerts')}><ul className="fleet-lines">{alerts.map(alert => <AlertLine key={alert.id} mission={mission} alert={alert} now={now} onPick={onPick} />)}</ul></Section> : null}
       <Section title={t('你的原话', 'Your words')}><Clamped text={mission.request.text} lines={2} /></Section>
       {row.parentId === null ? null : <Section title={t('它的任务', 'Its task')}>
         <Clamped text={detail ? withoutMarks(detail.brief, whole) : row.goal} lines={5} />
@@ -136,7 +132,7 @@ function Agent(props: AgentProps) {
       {mail.length ? <Section title={t('消息', 'Messages')} count={mail.length}><MailList mission={mission} mail={mail} onPick={onPick} /></Section> : null}
       {row.children.length ? <Section title={t('下级', 'Its own agents')} count={row.children.length}>
         <ul className="fleet-people">{row.children.flatMap(id => mission.agents[id] ?? []).map(child => <li key={child.id}>
-          <Status kind={MARK_STATUS[markOf(child, asking)]} hideWord>{stateWord(child, asking, t)}</Status><AgentLink mission={mission} id={child.id} onPick={onPick} />
+          <Status kind={stateSign(child, asking, mission.status)} hideWord>{stateWord(child, asking, mission.status, t)}</Status><AgentLink mission={mission} id={child.id} onPick={onPick} />
         </li>)}</ul>
       </Section> : null}
       {steps.length ? <details className="fleet-fold"><summary>{t(`每一步（${steps.length}）`, `Every step (${steps.length})`)}</summary>

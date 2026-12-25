@@ -5,11 +5,13 @@
  * Every step can be repeated. After a crash a folder is either complete and is used as it is, or it is made again.
  */
 import { existsSync, readdirSync } from 'node:fs';
-import { copyFile, mkdir, readdir, realpath, rename, rm, stat, symlink } from 'node:fs/promises';
+import { copyFile, lstat, mkdir, readdir, readFile, readlink, realpath, rename, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { stageAll } from '../adapters/git.js';
-import { FleetGit, gitFolder, impossibleNames } from './git.js';
+import { unsafeWindowsSegment } from '../chat/private-paths.js';
+import { FilesInTheWay } from './contracts.js';
+import { FleetGit, gitFolder, impossibleNames, sharedFolder } from './git.js';
 
 const MODULES = 'node_modules';
 /** Virus scanners, indexers and programs that are just ending hold files for a moment on Windows. */
@@ -17,14 +19,14 @@ const REMOVE = { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }
 
 export class Rooms {
   /** `packages`: installed node_modules folders of the repository that every room borrows, relative to its top. */
-  constructor(readonly home: string, private readonly top: string, readonly packages: readonly string[]) {}
+  constructor(readonly home: string, readonly top: string, readonly packages: readonly string[]) {}
 
   folder(name: string): string { return path.join(this.home, name); }
 
   /** The room of this name. One that is there already keeps its files; with a branch, an earlier branch is continued. */
   async open(name: string, commit: string, branch?: string): Promise<string> {
     const room = this.folder(name);
-    if (!complete(room)) {
+    if (!await this.complete(name)) {
       try {
         await this.make(room, commit, branch);
       } catch {
@@ -45,17 +47,29 @@ export class Rooms {
     await git.fillLargeFiles();
   }
 
+  /** Whether everything is there. Git writes the index last, and close() takes it away first. */
+  async complete(name: string): Promise<boolean> {
+    const record = await this.record(this.folder(name));
+    return record !== null && existsSync(path.join(record, 'index'));
+  }
+
   /**
    * The program commits for the agent. Whatever the agent did with git itself: the files as they lie there become the
    * newest commit of its own branch, and no other branch is touched.
    */
   async commit(room: string, branch: string, message: string): Promise<string> {
-    const git = await enter(room);
+    return this.save(await this.visit(room), branch, message);
+  }
+
+  private async save(git: FleetGit, branch: string, message: string): Promise<string> {
+    const room = git.folder;
     const own = `refs/heads/${branch}`;
     if (await git.value(['symbolic-ref', '--quiet', 'HEAD'], { ok: [0, 1] }) !== own) {
       if (!await git.commitOf(own)) await git.run(['update-ref', own, 'HEAD']);
       await git.run(['symbolic-ref', 'HEAD', own]);
     }
+    // A file that the agent forced into the packages would be written through our links, into those of the person.
+    if (this.packages.length) await git.run(['rm', '-r', '--cached', '--force', '--quiet', '--ignore-unmatch', '--', ...this.packages.map(link => `:(literal)${link}`)]);
     const except = (await this.exposed(git)).map(link => `:(exclude,literal)${link}`);
     await stageAll(room, (args, input) => args[0] === 'add'
       ? git.text(['add', '-A', '--pathspec-from-file=-', '--pathspec-file-nul'], { input: [input ?? '.', ...except].join('\0') })
@@ -69,8 +83,8 @@ export class Rooms {
 
   /** Merges the trunk (a full ref) into the branch of the room. On a conflict the marks are in the files, and the next commit ends the merge. */
   async bringIn(room: string, branch: string, trunk: string): Promise<{ state: 'same' | 'clean' | 'conflict'; files: string[] }> {
-    const before = await this.commit(room, branch, 'Before the newest state of the trunk came in');
-    const git = await enter(room);
+    const git = await this.visit(room, trunk);
+    const before = await this.save(git, branch, 'Before the newest state of the trunk came in');
     const newest = await git.value(['rev-parse', trunk]);
     if (await git.holds(['merge-base', '--is-ancestor', newest, before])) return { state: 'same', files: [] };
     const { tree } = await git.mergeTree(before, newest);
@@ -90,8 +104,14 @@ export class Rooms {
   /** false: a program still holds the folder. Its worktree is gone from git, and open() or a later close() clears the rest. */
   async close(name: string): Promise<boolean> {
     const room = this.folder(name);
-    // The links go first, so that nothing that deletes the folder can walk through them into the person's packages.
-    for (const link of this.packages) await rm(path.join(room, link), REMOVE).catch(() => undefined);
+    // Somebody has put a link in its place. Only that goes, and nothing below looks through it.
+    if (!await isFolder(room)) await rm(room, REMOVE);
+    const record = await this.record(room);
+    // From here on the room is not complete. If the program ends now, what is left is not taken for the work of the agent.
+    if (record) await rm(path.join(record, 'index'), { force: true });
+    // Node takes a link away and leaves alone what lies behind it. Not every git does that, so git gets an empty folder.
+    const entries = (await readdir(room).catch(() => [])).filter(entry => entry !== '.git');
+    await Promise.all(entries.map(entry => rm(path.join(room, entry), REMOVE).catch(() => undefined)));
     const git = await FleetGit.open(this.top);
     await git.run(['worktree', 'remove', '--force', '--force', room], { ok: [0, 128, 255] });
     try { await rm(room, REMOVE); } catch { return false; }
@@ -104,17 +124,59 @@ export class Rooms {
   }
 
   /** Removes the folders that are left: drafts, and what a program held when its room was closed. The records stay. */
-  async sweep(): Promise<void> {
+  async sweep(keep: ReadonlySet<string>): Promise<void> {
     for (const entry of await readdir(this.home, { withFileTypes: true })) {
-      if (entry.isDirectory()) await rm(this.folder(entry.name), REMOVE).catch(() => undefined);
+      if (entry.isDirectory() && !keep.has(entry.name)) await rm(this.folder(entry.name), REMOVE).catch(() => undefined);
     }
   }
 
   /** Borrowed packages that git would commit now, because somebody has rewritten .gitignore. */
   async exposed(git: FleetGit): Promise<string[]> {
-    if (!this.packages.length) return [];
-    const ignored = await git.names(['check-ignore', '-z', '--stdin'], { ok: [0, 1], input: this.packages.map(link => `${link}\0`).join('') });
+    const ignored = await git.ignored(this.packages);
     return this.packages.filter(link => !ignored.includes(link));
+  }
+
+  /**
+   * Git in the room of an agent, which may have changed everything in there. So the program looks first where git would
+   * go. `coming`: a commit whose files will be written into the room.
+   */
+  private async visit(room: string, coming?: string): Promise<FleetGit> {
+    const record = await this.record(room);
+    if (!record) throw new Error(`Git does not know this folder any more: ${room}`);
+    await pointTo(room, record);
+    const git = await enter(room);
+    const { links, names } = await this.met(git, await oddities(room, this.packages), coming);
+    const full = await withoutEmpty(room, names);
+    if (links.length || full.length) throw new FilesInTheWay(links, full);
+    return git;
+  }
+
+  /** Those that git would come upon. It stays out of what it ignores, but not where the project has a file. */
+  private async met(git: FleetGit, { links, names }: Oddities, coming?: string): Promise<Oddities> {
+    if (!links.length && !names.length) return { links, names };
+    const ignored = new Set(await git.ignored([...links, ...names]));
+    const files = [...await git.names(['ls-files', '-z']), ...coming ? await git.names(['ls-tree', '-r', '-z', '--name-only', coming]) : []];
+    const project = new Set(files.flatMap(withFolders));
+    const meets = (name: string) => !ignored.has(name) || project.has(plain(name));
+    return { links: links.filter(meets), names: names.filter(meets) };
+  }
+
+  /**
+   * The folder in which git keeps HEAD and index of a room. Git has noted there which room it belongs to, out of reach of
+   * the agent; the file .git in the room is only a hint where to look first.
+   */
+  private async record(room: string): Promise<string | null> {
+    if (!await isFolder(room)) return null;
+    const all = path.join(sharedFolder(this.top), 'worktrees');
+    const real = await realpath(room);
+    const belongs = async (name: string): Promise<boolean> => {
+      const note = await readFile(path.join(all, name, 'gitdir'), 'utf8').catch(() => null);
+      return note !== null && await realpath(path.dirname(path.resolve(all, name, note.trim()))).catch(() => null) === real;
+    };
+    const hint = hintOf(room);
+    if (hint && await belongs(hint)) return path.join(all, hint);
+    for (const name of await readdir(all).catch(() => [])) if (await belongs(name)) return path.join(all, name);
+    return null;
   }
 
   private async make(room: string, commit: string, branch?: string): Promise<void> {
@@ -130,7 +192,7 @@ export class Rooms {
   /** Builds the folder of links beside the room and moves it in when it is complete. */
   private async lend(link: string, room: string, draft: string): Promise<void> {
     const target = path.join(room, link);
-    if (existsSync(target)) return;
+    if (existsSync(target) || await crossesLink(room, link)) return;
     await rm(draft, REMOVE);
     await borrow(path.join(this.top, link), draft, this.top, room);
     await mkdir(path.dirname(target), { recursive: true });
@@ -147,8 +209,7 @@ export async function installedPackages(git: FleetGit, commit: string): Promise<
   const found = files.filter(file => path.posix.basename(file) === 'package.json')
     .map(file => path.posix.join(path.posix.dirname(file), MODULES))
     .filter(folder => existsSync(path.join(git.folder, folder)));
-  if (!found.length) return [];
-  return git.names(['check-ignore', '-z', '--stdin'], { ok: [0, 1], input: found.map(folder => `${folder}\0`).join('') });
+  return git.ignored(found);
 }
 
 /**
@@ -171,15 +232,87 @@ async function borrow(source: string, target: string, top: string, room: string)
   }
 }
 
-/** Git writes the index last. Without one, the program ended while the worktree was being made. */
-function complete(room: string): boolean {
-  try { return existsSync(path.join(gitFolder(room), 'index')); } catch { return false; }
+/** Whatever stands in the file .git of the room now, it leads to this record again. */
+async function pointTo(room: string, record: string): Promise<void> {
+  const file = path.join(room, '.git');
+  const text = `gitdir: ${record.replaceAll('\\', '/')}\n`;
+  if (await readFile(file, 'utf8').catch(() => null) === text) return;
+  await rm(file, REMOVE);
+  await writeFile(file, text);
 }
+
+/** The name of the record that the file .git in the room tells, if there is one. */
+function hintOf(room: string): string | null {
+  try { return path.basename(gitFolder(room)); } catch { return null; }
+}
+
+/** A folder that is there itself. A link to one is none. */
+async function isFolder(name: string): Promise<boolean> {
+  return (await lstat(name).catch(() => null))?.isDirectory() ?? false;
+}
+
+/** Whether a folder on the way from the room to this path is a link. What lies behind it is not in the room. */
+async function crossesLink(room: string, name: string): Promise<boolean> {
+  for (let at = path.dirname(name); at !== '.'; at = path.dirname(at)) {
+    if ((await lstat(path.join(room, at)).catch(() => null))?.isSymbolicLink()) return true;
+  }
+  return false;
+}
+
+interface Oddities { links: string[]; names: string[] }
+
+/**
+ * What git on Windows takes the wrong way. A junction is an ordinary folder for it: it commits what lies behind it, and a
+ * merge writes there, with the rights of the person. And it gives up on names such as aux.ts, which other programs may
+ * use today. On other systems there is nothing to find: git knows their links, stores them and never follows them.
+ * The walk does not follow links either. The packages that we lent are left out; links are all they are.
+ */
+async function oddities(room: string, packages: readonly string[]): Promise<Oddities> {
+  const links: string[] = [];
+  const names: string[] = [];
+  const look = async (folder: string, refused: boolean): Promise<void> => {
+    // What we cannot open, git cannot open either.
+    const entries = await readdir(path.join(room, folder), { withFileTypes: true }).catch(() => []);
+    await Promise.all(entries.map(async entry => {
+      const name = path.posix.join(folder, entry.name);
+      const odd = refused || unsafeWindowsSegment(entry.name) !== undefined;
+      if (entry.isSymbolicLink()) { if (!await storedAsLink(path.join(room, name))) links.push(name); }
+      else if (!entry.isDirectory()) { if (odd) names.push(name); }
+      else if (!packages.includes(name)) await look(name, odd);
+    }));
+  };
+  if (process.platform === 'win32') await look('', false);
+  return { links: links.sort(), names: names.sort() };
+}
+
+/** Removes the empty files among these. "> nul" leaves one behind, and an author without a tool that deletes can only empty its file. */
+async function withoutEmpty(room: string, names: readonly string[]): Promise<string[]> {
+  const full: string[] = [];
+  for (const name of names) {
+    const file = path.join(room, name);
+    if ((await lstat(file)).size) full.push(name);
+    else await rm(file);
+  }
+  return full;
+}
+
+/** Windows has links that git knows as such. Node does not tell them from junctions, but only they can have a relative target. */
+async function storedAsLink(link: string): Promise<boolean> {
+  const target = await readlink(link).catch(() => null);
+  return target !== null && !path.isAbsolute(target);
+}
+
+/** One name for all spellings that lead to the same file here. */
+const plain = (name: string): string => name.normalize('NFC').toLowerCase();
+
+/** "a/b/c.ts" is found under "a", "a/b" and its own name. */
+const withFolders = (file: string): string[] => plain(file).split('/').map((_, index, parts) => parts.slice(0, index + 1).join('/'));
 
 /** Git in a room of ours. Nothing else works there now, so a lock can only be left from a git that was killed. */
 export async function enter(room: string): Promise<FleetGit> {
   await rm(path.join(gitFolder(room), 'index.lock'), { force: true });
-  return FleetGit.open(room);
+  // Settings of a worktree can name another folder to work in.
+  return FleetGit.open(room, { GIT_WORK_TREE: room });
 }
 
 async function patiently<T>(work: () => Promise<T>): Promise<T> {

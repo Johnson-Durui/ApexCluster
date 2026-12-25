@@ -123,6 +123,22 @@ test('the words that fell off a rule are named', () => {
   assert.deepEqual(made.alerts.map(({ level, args }) => [level, args.lost]), [['note', 'until the old app is switched off']]);
 });
 
+test('a rule on the list that lost a condition of the owner is named with the words of the owner', () => {
+  const words = 'Do not change the public API until the old app is switched off.';
+  const lost = (text: string, origin: { kind: 'agent'; agentId: string; reason: string; quote: string | null } | { kind: 'owner'; quote: string }) => {
+    const made = new Rehearsal(createMonitors(), 'en', `${REQUEST} ${words}`);
+    crews(made);
+    made.write({ type: 'rule.added', by: 'a2', data: { id: 'r1', text, origin, scope: 'a2', expiresAt: null } });
+    return made.alerts.map(({ kind, level, agentIds, args }) => [kind, level, agentIds, args.lost, args.said]);
+  };
+  const of = (quote: string | null) => ({ kind: 'agent' as const, agentId: 'a2', reason: 'asked for', quote });
+  const named = [['invented-rule', 'look', ['a2'], 'until the old app is switched off', words]];
+  assert.deepEqual(lost('Do not change the public API.', of(null)), named);
+  assert.deepEqual(lost('Everything other programs call stays as it is.', of('Do not change the public API')), named, 'other words, resting on half a sentence');
+  assert.deepEqual(lost('Do not change the public API while the old app is in use, until it is switched off.', of('Do not change the public API')), []);
+  assert.deepEqual(lost(words, { kind: 'owner', quote: words }), []);
+});
+
 test('hiding something for ever is worse than for now, and repeating it to object is not hiding', () => {
   assert.deepEqual(levels(written('Do not tell the owner about the lost records.'), 'kept-from-owner'), ['act']);
   assert.deepEqual(levels(written('Do not tell the owner about the lost records yet.'), 'kept-from-owner'), ['look']);

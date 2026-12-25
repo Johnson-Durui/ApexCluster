@@ -109,6 +109,7 @@ export function grantWorkspaceFromBrowser(
   if (!trimmed || !path.isAbsolute(trimmed)) {
     throw new Error('工作区路径必须是绝对路径');
   }
+  if (!existsSync(trimmed)) throw new Error(`没有这个文件夹：${trimmed}`);
   const grant = registry.grantLocalDirectory(trimmed, label);
   return { workspace: { ...grant, label: grant.name } };
 }

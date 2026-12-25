@@ -75,30 +75,47 @@ export interface StepRunner {
   run(request: StepRequest): Promise<StepResult>;
 }
 
+/** Git cannot go through the folder of an author, so nothing of it was saved. All files are still there, and the author can put these paths right. */
+export class FilesInTheWay extends Error {
+  /** links: they lead out of the folder. names: git on Windows refuses them. The message is for the author. */
+  constructor(readonly links: string[], readonly names: string[], message = `In the way of git: ${[...links, ...names].join(', ')}`) { super(message); }
+}
+
 /** The files of one mission. The user's own checkout is only touched by promote(). */
 export interface FleetWorkspace {
   readonly info: WorkspaceInfo;
+  /** Set by the engine. The user has the trunk checked out in this folder, so everything that wants to land waits; null: the way is free. */
+  onBlocked?: ((folder: string | null) => void) | undefined;
   /** Creates the trunk branch and the folders. Safe to call again after a restart. */
   prepare(): Promise<WorkspaceInfo>;
   /** A folder with the newest landed files, for readers. Call release when the step is over. */
   reading(): Promise<{ folder: string; commit: string; release(): void }>;
   /** The writer's own folder; the same one until drop(). */
   slot(agentId: string): Promise<{ folder: string; branch: string }>;
-  /** Commits whatever is in the slot. files: everything that differs from the trunk. null: nothing changed. */
+  /** Commits whatever is in the slot. files: everything that differs from the trunk. null: nothing changed. Throws FilesInTheWay when the author has to do something first. */
   checkpoint(agentId: string, title: string): Promise<{ commit: string; files: string[]; patch: string } | null>;
   /** Brings the newest trunk into the slot. On a conflict the files hold the usual markers. */
   refresh(agentId: string): Promise<{ state: 'same' | 'clean' | 'conflict'; files: string[] }>;
+  /** Saves what is left in the slot and removes it. What cannot be saved is not removed: then this throws, and the message tells the person where the folder is. */
   drop(agentId: string): Promise<void>;
-  /** One at a time, in the order of the calls; `priority` goes first. Never rejects. */
-  land(candidate: Pick<CandidateRow, 'id' | 'agentId' | 'title' | 'commit'> & { author?: string; paths: string[]; priority?: boolean }, onTesting: () => void): Promise<Landing>;
+  /**
+   * One at a time, in the order of the calls; `priority` goes first. Never rejects. `mayLand` is asked right before the
+   * trunk moves; after a no the change comes back with the reason 'owner'.
+   */
+  land(candidate: Pick<CandidateRow, 'id' | 'agentId' | 'title' | 'commit'> & { author?: string; paths: string[]; priority?: boolean }, onTesting: () => void, mayLand?: () => boolean): Promise<Landing>;
   /** Puts back what a landed commit changed, through the same checks. */
   takeBack(candidateId: string, commit: string): Promise<Landing>;
   /** Lands a held candidate although its receipt has open questions. Only a person can ask for this. */
   accept(candidateId: string): Promise<Landing>;
   /** What the trunk got after this commit, oldest first. Git knows it even when the program ended before it could write it down. */
   landedSince(commit: string): Promise<{ candidateId: string; takenBack: boolean; landing: Landing }[]>;
-  /** Fast-forwards the user's branch to the trunk, or says why git would not. */
-  promote(): Promise<{ commit: string }>;
+  /**
+   * Fast-forwards the user's branch to the trunk, or says why git would not. ahead: that branch has commits up to this
+   * one that the trunk does not have. Nothing was touched, and takeIn() has to bring them in first.
+   */
+  promote(): Promise<{ commit: string } | { ahead: string }>;
+  /** Merges what the user has committed on their own branch into the trunk, through the same checks. That branch stays as it is. */
+  takeIn(commit: string): Promise<Landing>;
   receipt(receiptId: string): { html: Buffer; name: string } | null;
   /** Lets running checks end, or ends them; removes the folders when `remove`. The trunk branch stays. */
   dispose(remove: boolean): Promise<void>;

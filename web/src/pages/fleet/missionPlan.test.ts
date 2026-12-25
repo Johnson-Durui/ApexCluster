@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { HARD_LIMITS, type Limits, type Profile, type Seat } from '../../../../src/fleet/types';
 import type { RunnerInfo } from '../../lib/fleet-api';
-import { atOnce, canRead, canReview, LIMIT_KEYS, orderOf, payers, roughCost, seatFrom, seatKey, sizeLimits, wrongLimits, type Plan } from './missionPlan';
+import { atOnce, canRead, canReview, folderWords, guess, LIMIT_KEYS, orderOf, payers, roughCost, seatFrom, seatKey, sizeLimits, startWords, wrongLimits, type Plan } from './missionPlan';
 
 const LARGE: Limits = { agents: 200, depth: 3, children: 12, running: 8, steps: 24, tokens: 20_000_000, usd: null, minutes: 480, messages: 40, returns: 3 };
 const RUNNERS: RunnerInfo[] = [
@@ -51,7 +51,16 @@ describe('who pays', () => {
     expect(payers(byKey, RUNNERS)).toEqual(['api-key']);
   });
 
+  it('stands on the button that starts, and so does that nothing will be written', () => {
+    expect(startWords(['api-key', 'nothing'], false)).toEqual(['开始，这会花钱', 'Start. This costs money']);
+    expect(startWords(['subscription'], false)).toEqual(['开始，这会用掉额度', 'Start. This uses your quota']);
+    expect(startWords(['subscription', 'api-key'], true)).toEqual(['开始（只读），会花钱，也用额度', 'Start (read only). This costs money and quota']);
+    expect(startWords(['nothing'], false)).toEqual(['开始', 'Start']);
+  });
+
   it('gives a rough guess only when the price is known', () => {
+    expect(guess(1_124.6)).toEqual(['约 $1,125', 'about $1,125']);
+    expect(guess(0.456)[0]).toBe('约 $0.46');
     expect(roughCost(LARGE, byKey, RUNNERS)).toBeCloseTo(180);
     expect(roughCost({ ...LARGE, usd: 20 }, byKey, RUNNERS)).toBe(20);
     expect(roughCost(LARGE, bySubscription, RUNNERS)).toBeNull();
@@ -77,13 +86,23 @@ describe('the order', () => {
   const plan: Plan = { request: '给会议室预约工具加上手机页面\n要能离线用', workspaceId: 'w1', checks: ['npm test'], review: true, web: false, reader: true, profile: byKey, limits: LARGE };
 
   it('asks for checks and a review only where files can change', () => {
-    expect(orderOf(plan, { git: true }, 'zh', 'id-1')).toMatchObject({ workspaceId: 'w1', checks: ['npm test'], review: 'other-family', reader: true, language: 'zh', confirmCost: true, clientRequestId: 'id-1', request: plan.request });
-    expect(orderOf(plan, { git: false }, 'en', 'id-1')).toMatchObject({ checks: [], review: 'none' });
-    expect(orderOf({ ...plan, workspaceId: null }, { git: null }, 'en', 'id-1')).toMatchObject({ workspaceId: null, checks: [], review: 'none' });
+    expect(orderOf(plan, { git: true, committed: true }, 'zh', 'id-1')).toMatchObject({ workspaceId: 'w1', checks: ['npm test'], review: 'other-family', reader: true, language: 'zh', confirmCost: true, clientRequestId: 'id-1', request: plan.request });
+    expect(orderOf(plan, { git: false, committed: false }, 'en', 'id-1')).toMatchObject({ checks: [], review: 'none' });
+    expect(orderOf(plan, { git: true, committed: false }, 'en', 'id-1')).toMatchObject({ checks: [], review: 'none' });
+    expect(orderOf({ ...plan, workspaceId: null }, { git: null, committed: null }, 'en', 'id-1')).toMatchObject({ workspaceId: null, checks: [], review: 'none' });
+  });
+
+  it('says of a folder what the agents will not see or cannot do, and nothing when there is nothing to say', () => {
+    expect(folderWords({ git: true, committed: true, uncommitted: 0 })).toBeNull();
+    expect(folderWords({ git: null, committed: null, uncommitted: 0 })).toBeNull();
+    expect(folderWords({ git: false, committed: false, uncommitted: 0 })![0]).toBe('不是 git 仓库：成员只能读，不能改。');
+    expect(folderWords({ git: true, committed: true, uncommitted: 1 })).toEqual(['有 1 个文件没有提交，成员看不到这些改动。最好先提交。', '1 file not committed. The agents will not see those changes, so better commit first.']);
+    // Before the first commit every file is uncommitted: one sentence, the one that matters.
+    expect(folderWords({ git: true, committed: false, uncommitted: 7 })![0]).toBe('在 git 里还没有提交过：成员只能读，不能改。先提交一次就能改。');
   });
 
   it('has a title of one line', () => {
-    const { title } = orderOf(plan, { git: true }, 'zh', 'id-1');
+    const { title } = orderOf(plan, { git: true, committed: true }, 'zh', 'id-1');
     expect(title).not.toContain('\n');
     expect(title.length).toBeGreaterThan(4);
   });

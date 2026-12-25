@@ -22,7 +22,7 @@ const SEGMENT_EVENTS = 2_000;
 const SEGMENT_BYTES = 4 * 1024 * 1024;
 const SNAPSHOT_EVERY = 2_000;
 /** Raise it when state.ts adds up the same events to something else: older snapshots are then not used any more. */
-const SNAPSHOT_VERSION = 3;
+const SNAPSHOT_VERSION = 4;
 /** Long texts belong into a blob. The room is for lists of changed files. */
 export const EVENT_BYTES = 256 * 1024;
 

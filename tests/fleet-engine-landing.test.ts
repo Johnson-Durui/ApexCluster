@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import type { DelegateItem } from '../src/fleet/output.js';
+import { quietStep, type DelegateItem, type StepOutput } from '../src/fleet/output.js';
 import type { CandidateRow, MissionState } from '../src/fleet/types.js';
-import { breathe, deferred, done, FakeWorkspace, openMission, play, PROFILE, until, writer, type Script } from './fleet-engine-kit.js';
+import { breathe, deferred, done, FakeWorkspace, openMission, play, PROFILE, result, task, until, writer, type Script } from './fleet-engine-kit.js';
 
 const leads = (...items: DelegateItem[]): Script => ({ n }) => n === 1 ? { delegate: items, next: 'wait' } : done('Everything below is done.');
 const changes = (state: MissionState): [string, CandidateRow['state'], CandidateRow['why']][] => Object.values(state.candidates).map(row => [row.title, row.state, row.why]);
@@ -92,16 +92,81 @@ test('another family looks at a change first: what it finds goes back to the aut
   assert.match(seen.filter(step => step.title === 'Shelf')[1]!.prompt, /The shelf has no back/);
 });
 
-test('without a model of another family the person is told once, and changes land without that look', async () => {
+test('without a model of another family nothing lands before the person has decided, once for all changes', async () => {
+  for (const [answer, landed, ends] of [['land', 3, 'done'], ['set aside', 0, 'stopped']] as const) {
+    const workspace = new FakeWorkspace();
+    const { engine, run, state, agents, status, tickets } = await openMission({
+      workspace, order: { review: 'other-family', profile: { ...PROFILE, checker: PROFILE.worker } },
+      script: play({ Lead: leads(writer('a', ['a']), writer('b', ['b']), writer('c', ['c'], { after: ['a'] })), a: writes(workspace, 'a/x'), b: writes(workspace, 'b/x'), c: writes(workspace, 'c/x') }),
+    });
+    await run();
+    assert.deepEqual([state.status, changes(state)], ['running', [['a', 'held', 'review'], ['b', 'held', 'review']]]);
+    assert.deepEqual(tickets().map(({ kind, about, options, ifNoAnswer }) => [kind, about, options, ifNoAnswer]), [['doubt', 'review', ['land', 'set aside'], null]]);
+    assert.match(tickets()[0]!.question, /there is no model from another company\. Land them all the same, or not\? Later changes follow the same answer\.$/);
+    await engine.answer(tickets()[0]!.id, answer);
+    await engine.settled();
+    assert.deepEqual([state.status, state.totals.landed, status('a'), status('b'), agents().some(row => row.checks)], ['finished', landed, ends, ends, false], answer);
+    assert.deepEqual(changes(state).slice(0, 2), ['a', 'b'].map(name => landed ? [name, 'landed', null] : [name, 'dropped', 'review']), answer);
+    assert.equal(Object.values(state.tickets).filter(ticket => ticket.about === 'review').length, 1, 'later changes follow the same answer');
+  }
+});
+
+const costs = (tokens: number, output: Partial<StepOutput>) => result({ json: quietStep(output), usage: { input: tokens, cachedInput: 0, cacheWrite: 0, output: 0, reasoning: 0 } });
+/** A checker that uses so many tokens for each look and only passes this one. */
+const looks = (tokens: number, passes: number): Script => {
+  let times = 0;
+  return () => costs(tokens, done('Looked at it.', ++times < passes ? { verdict: 'fail', failures: ['Not yet.'] } : { verdict: 'pass' }));
+};
+
+test('a look is paid from further up when the parent of the author has too little left', async () => {
   const workspace = new FakeWorkspace();
-  const { run, state, agents, tickets } = await openMission({
-    workspace, order: { review: 'other-family', profile: { ...PROFILE, checker: PROFILE.worker } },
-    script: play({ Lead: leads(writer('a', ['a']), writer('b', ['b'])), a: writes(workspace, 'a/x'), b: writes(workspace, 'b/x') }),
+  const look = looks(60_000, 2);
+  const { run, state, agents, agent } = await openMission({
+    workspace, order: { review: 'other-family' }, limits: { tokens: 1_000_000, depth: 2 },
+    script: step => step.agent.checks ? look(step) : play({
+      Lead: leads(task('Part', { role: 'manager', write: true, paths: ['src'], share: 0.01 })), Part: leads(writer('Shelf', ['src'])), Shelf: writes(workspace, 'src/shelf.ts'),
+    })(step),
   });
   await run();
-  assert.deepEqual([agents().length, state.totals.landed], [3, 2]);
-  assert.equal(Object.values(state.tickets).filter(ticket => ticket.kind === 'doubt').length, 1);
-  assert.deepEqual(tickets().map(ticket => ticket.kind), ['final']);
+  assert.deepEqual(agents().filter(row => row.checks).map(row => [row.parentId, row.depth]), [[agent('Part').id, 2], [agent('Lead').id, 1]]);
+  assert.deepEqual([state.status, changes(state)], ['finished', [['Shelf', 'returned', 'review'], ['Shelf', 'landed', null]]]);
+  assert.deepEqual(Object.values(state.tickets).map(({ kind }) => kind), ['final'], 'and nobody had to be asked');
+});
+
+test('a look that nobody can pay now waits until another one gives back what it did not use', async () => {
+  const workspace = new FakeWorkspace();
+  let most = 0;
+  const { run, state, agents } = await openMission({
+    workspace, order: { review: 'other-family' }, limits: { tokens: 300_000 },
+    script: step => {
+      most = Math.max(most, agents().filter(row => row.checks && row.status === 'running').length);
+      if (step.agent.checks) return done('Looked at it.', { verdict: 'pass' });
+      return play({
+        // It goes on by itself after it has handed the work down, and that takes half of what was kept back.
+        Lead: ({ n }) => n === 1 ? { delegate: [writer('a', ['a']), writer('b', ['b'])], next: 'continue' } : n === 2 ? costs(70_000, { next: 'wait' }) : done('Everything is done.'),
+        a: writes(workspace, 'a/x'), b: writes(workspace, 'b/x'),
+      })(step);
+    },
+  });
+  await run();
+  assert.deepEqual([state.status, state.totals.landed, most], ['finished', 2, 1]);
+  assert.deepEqual(Object.values(state.candidates).map(row => row.checkedBy), agents().filter(row => row.checks).map(row => row.id));
+  assert.deepEqual(Object.values(state.tickets).map(({ kind }) => kind), ['final'], 'and nobody had to be asked');
+});
+
+test('when the budget is not enough for the look the person is asked, and a higher limit answers it too', async () => {
+  const workspace = new FakeWorkspace();
+  const look = looks(70_000, 2);
+  const { engine, run, state, tickets } = await openMission({
+    workspace, order: { review: 'other-family' }, limits: { tokens: 300_000 },
+    script: step => step.agent.checks ? look(step) : play({ Lead: leads(writer('Shelf', ['src'])), Shelf: writes(workspace, 'src/shelf.ts') })(step),
+  });
+  await run();
+  assert.deepEqual([state.status, changes(state).at(-1), state.totals.landed], ['running', ['Shelf', 'held', 'review'], 0]);
+  assert.match(tickets()[0]!.question, /those above them have too little budget left/);
+  await engine.setLimits({ tokens: 600_000 });
+  await engine.settled();
+  assert.deepEqual([state.status, changes(state).at(-1), tickets().map(({ kind }) => kind)], ['finished', ['Shelf', 'landed', null], ['final']]);
 });
 
 test('a checker without a verdict is asked once more; then the change waits for the person', async () => {
@@ -190,6 +255,23 @@ test('files that cannot be landed because of a mistake of ours fail their author
   assert.deepEqual([status('Shelf'), agent('Shelf').why, state.candidates.c1!.state, state.status], ['failed', 'program: git is gone', 'dropped', 'finished']);
 });
 
+test('a change that was set aside is named with its branch when the person is asked at the end', async () => {
+  const workspace = new FakeWorkspace();
+  let looked = 0;
+  const { engine, run, state, tickets, agent } = await openMission({
+    workspace, order: { review: 'other-family' }, limits: { tokens: 300_000 },
+    // The first look costs so much that there is nothing left for the second.
+    script: step => step.agent.checks ? (looked += 1, costs(200_000, done('Looked at it.', { verdict: 'pass' })))
+      : play({ Lead: leads(writer('First', ['a']), writer('Second', ['b'], { after: ['First'] })), First: writes(workspace, 'a/x'), Second: writes(workspace, 'b/x') })(step),
+  });
+  await run();
+  await engine.answer(tickets()[0]!.id, 'set aside');
+  await engine.settled();
+  assert.deepEqual([state.status, looked, changes(state)], ['finished', 1, [['First', 'landed', null], ['Second', 'dropped', 'review']]]);
+  assert.match(tickets()[0]!.question, new RegExp(`They are under flt/${state.id}/:\\n- ${agent('Second').id} “Second”$`));
+  assert.ok(workspace.calls.includes(`drop ${agent('Second').id}`), 'which gives up the folder and keeps a branch with work that has not landed');
+});
+
 test('the person takes a landed change back: the lead is told, and a refusal by the checks is shown', async () => {
   const workspace = new FakeWorkspace();
   const { engine, run, state, tickets } = await openMission({ workspace, script: play({ Lead: leads(writer('Shelf', ['src'])), Shelf: writes(workspace, 'src/shelf.ts') }) });
@@ -204,6 +286,82 @@ test('the person takes a landed change back: the lead is told, and a refusal by 
   assert.deepEqual([state.candidates.c1!.state, state.totals.landed], ['taken-back', 0]);
   await assert.rejects(engine.takeBack('c1'), /只有已经落地/);
   await assert.rejects(engine.takeBack('c9'), /没有这份修改/);
+});
+
+/** A finished mission with one change on the trunk, and the person has committed something of their own meanwhile. */
+async function withOwnCommits() {
+  const workspace = new FakeWorkspace();
+  const mission = await openMission({ workspace, script: play({ Lead: leads(writer('Shelf', ['src'])), Shelf: writes(workspace, 'src/shelf.ts') }) });
+  await mission.run();
+  workspace.ahead = 'own-1';
+  /** The one question that is open, and its text. */
+  const asked = () => {
+    const [ticket, ...more] = mission.tickets();
+    assert.deepEqual([ticket?.kind, ticket?.options, more], ['final', ['promote', 'leave'], []]);
+    return ticket!;
+  };
+  return { ...mission, workspace, asked };
+}
+
+test('commits of the person go to the trunk first, and then the person is asked again', async () => {
+  const { engine, state, workspace, asked } = await withOwnCommits();
+  const checksRun = deferred();
+  workspace.checksRun = checksRun.promise;
+  await engine.answer(asked().id, 'promote');
+  assert.match(asked().question, /main has new commits\. They are being put into the branch of the mission, flt\/m-test\/trunk, and checked/);
+  await assert.rejects(engine.answer(asked().id, 'promote'), /正在把你的新提交合到任务的分支上/);
+  assert.deepEqual([state.workspace!.tip, state.promoted], ['trunk-1', null]);
+  checksRun.resolve();
+  await engine.settled();
+  assert.match(asked().question, /Your new commits are in the branch of the mission, flt\/m-test\/trunk, and the checks passed\. Bring it all into main now\?/);
+  assert.deepEqual([state.workspace!.tip, state.promoted], ['trunk-2', null], 'the branch of the person waits for another yes');
+  await engine.answer(asked().id, 'promote');
+  assert.equal(state.promoted!.commit, 'trunk-2');
+  assert.deepEqual(workspace.calls.slice(-3), ['promote', 'take in own-1', 'promote']);
+});
+
+test('commits of the person that do not fit leave everything as it is, and the question says what to do', async () => {
+  const { engine, state, workspace, asked } = await withOwnCommits();
+  workspace.outcomes = [{ state: 'returned', why: 'conflict', detail: 'both changed src/shelf.ts' }, { state: 'landed', verdict: 'doubt', detail: 'fewer tests than before' }];
+  await engine.promote();
+  await engine.settled();
+  assert.match(asked().question, /^Your new commits on main and the work of the mission could not be put together:\nboth changed src\/shelf\.ts\nPut it right on main, commit, then press “Try again”\. You can also merge there yourself:\ngit merge flt\/m-test\/trunk$/);
+  assert.equal(asked().about, 'own', 'the page shows another button');
+  assert.deepEqual([state.workspace!.tip, state.promoted], ['trunk-1', null]);
+  await engine.promote();
+  await engine.settled();
+  assert.match(asked().question, /these questions:\nfewer tests than before\n/);
+  assert.equal(state.workspace!.tip, 'trunk-2');
+
+  // The program ends while the checks run.
+  workspace.ahead = 'own-2';
+  workspace.checksRun = new Promise(() => undefined);
+  await engine.promote();
+  await engine.shutdown(0);
+  assert.match(asked().question, /it was stopped[\s\S]*Press “Try again” to start over/);
+  assert.equal(state.workspace!.tip, 'trunk-2');
+});
+
+test('the person has the trunk checked out: told once, with the folder, and the question goes away by itself', async () => {
+  const workspace = new FakeWorkspace();
+  const { engine, state, tickets } = await openMission({ workspace, script: play({ Lead: leads(writer('Shelf', ['src'])), Shelf: writes(workspace, 'src/shelf.ts') }) });
+  const free = deferred();
+  const { land } = workspace;
+  workspace.land = async (...args) => {
+    workspace.onBlocked!('F:/shop');
+    await free.promise;
+    workspace.onBlocked!(null);
+    return land.apply(workspace, args);
+  };
+  engine.start();
+  await until(() => tickets().length > 0);
+  workspace.onBlocked!('F:/shop');
+  await breathe();
+  assert.deepEqual([tickets().map(({ kind, about, options }) => [kind, about, options]), state.candidates.c1!.state], [[['landing', 'trunk', []]], 'queued'], 'there is nothing to press');
+  assert.match(tickets()[0]!.question, /F:\/shop[^]*and this goes away by itself\.$/);
+  free.resolve();
+  await engine.settled();
+  assert.deepEqual([state.status, state.totals.landed, tickets().map(({ kind }) => kind)], ['finished', 1, ['final']]);
 });
 
 test('a report that does not fit the facts comes back once, and is then filed with the difference on it', async () => {

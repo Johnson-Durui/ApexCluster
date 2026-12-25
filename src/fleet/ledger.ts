@@ -5,7 +5,7 @@
 import { notice as tellServer } from '../core/files.js';
 import type { AlertInput, MissionLog, Monitors } from './contracts.js';
 import { Talk } from './reading.js';
-import type { AgentStatus, AlertRow, FleetEvent, FleetEventInput, MissionState, Notice, WaitFor } from './types.js';
+import type { Actor, AgentStatus, AlertRow, FleetEvent, FleetEventInput, MissionState, Notice, WaitFor } from './types.js';
 
 /** What a step of an agent left in the events and not in the state. */
 export interface Trace {
@@ -16,10 +16,20 @@ export interface Trace {
   outputRef: string | null;
   /** Its last step ended with an answer. Until the agent has a new status that answer may be carried out only in part. */
   answered: boolean;
+  /** Its last step began after everybody was asked to wrap up. */
+  wrapsUp: boolean;
+  /** How many such steps it has made. One that cost nothing, or that we cut off ourselves, does not count. */
+  wrapUps: number;
+  /** Nobody could tell whether the program of its last step has ended. */
+  loose: boolean;
+  /** Who ordered its end. */
+  stoppedBy: Actor | null;
   /** It has been told that its report and the facts do not fit. That happens once. */
   gated: boolean;
+  /** It wanted to end and has been told which questions to the person are still open. That happens once, too. */
+  reminded: boolean;
 }
-const NOTHING: Trace = { files: new Set(), toolFailures: 0, outputRef: null, answered: false, gated: false };
+const NOTHING: Trace = { files: new Set(), toolFailures: 0, outputRef: null, answered: false, wrapsUp: false, wrapUps: 0, loose: false, stoppedBy: null, gated: false, reminded: false };
 
 export class Ledger {
   /** Which alert a matter has. */
@@ -71,15 +81,17 @@ export class Ledger {
     if (event.type === 'alert.raised') this.alerts.set(event.data.key, event.data.id);
     if (event.type === 'mission.status' && ['running', 'finishing'].includes(event.data.status)) this.finishing = event.data.status === 'finishing';
     if (event.type === 'agent.notice' && event.data.notice.kind === 'gate') this.traces.set(event.data.id, { ...this.trace(event.data.id), gated: true });
-    if (event.type === 'step.started') this.traces.set(event.data.agentId, { ...this.trace(event.data.agentId), answered: false });
+    if (event.type === 'agent.notice' && event.data.notice.kind === 'question') this.traces.set(event.data.id, { ...this.trace(event.data.id), reminded: true });
+    if (event.type === 'agent.stopping') this.traces.set(event.data.id, { ...this.trace(event.data.id), stoppedBy: event.by });
+    if (event.type === 'step.started') this.traces.set(event.data.agentId, { ...this.trace(event.data.agentId), answered: false, wrapsUp: this.finishing });
     if (event.type !== 'step.ended') return;
-    const { agentId, tools, outputRef, status } = event.data;
+    const { agentId, tools, outputRef, status, usage, exitConfirmed } = event.data;
     const before = this.trace(agentId);
     this.traces.set(agentId, {
       ...before,
       files: new Set([...before.files, ...tools.filter(tool => tool.op === 'read' && tool.ok).map(tool => tool.target)]),
       toolFailures: tools.reduce((sum, tool) => sum + (tool.ok ? 0 : tool.times), before.toolFailures),
-      outputRef, answered: status === 'ok',
+      outputRef, answered: status === 'ok', loose: !exitConfirmed, wrapUps: before.wrapUps + (before.wrapsUp && usage && status !== 'cancelled' ? 1 : 0),
     });
   }
 

@@ -1,39 +1,50 @@
 // What the field, the list and the inspector read out of a mission: the mark of an agent, its place in the tree, whom it
 // talks to. Pure functions over MissionState; nothing here changes it.
-import type { AgentRow, AlertLevel, AlertRow, MissionState, TicketRow, WaitFor } from '../../lib/fleet-api';
-import type { Pair } from './fleetWords';
+import type { AgentRow, AlertLevel, AlertRow, MissionState, MissionStatus, WaitFor } from '../../lib/fleet-api';
+import type { StatusKind } from '../../components/ui';
+import { MARK_STATUS, OUTCOME_WORDS, type Pair, type StateWords } from './fleetWords';
 
 /** What the mark of an agent says. Shape and colour follow from it (fleetPaint.ts). */
-export type MarkKind = 'run' | 'you' | 'err' | 'hand' | 'ready' | 'wait' | 'ok' | 'stop';
+export type MarkKind = 'run' | 'you' | 'err' | 'cut' | 'hand' | 'ready' | 'wait' | 'ok' | 'stop';
 /** In the order of attention; legend, filter and counts use it. */
-export const MARK_KINDS: readonly MarkKind[] = ['run', 'you', 'err', 'hand', 'ready', 'wait', 'ok', 'stop'];
+export const MARK_KINDS: readonly MarkKind[] = ['run', 'you', 'err', 'cut', 'hand', 'ready', 'wait', 'ok', 'stop'];
 
 /** Up to this many agents are shown as a tree with names instead of marks. */
 export const TREE_LIMIT = 40;
 
-/** asking: agents with an open ticket. The page has to lead there, so it wins over everything else. */
-export function markOf(row: AgentRow, asking: ReadonlySet<string>): MarkKind {
+/**
+ * asking: agents with an open ticket. The page has to lead there, so it wins over everything else. status: that of the
+ * mission. When the program has ended in the middle nobody works, and who was cut off does that step again.
+ */
+export function markOf(row: AgentRow, asking: ReadonlySet<string>, status: MissionStatus): MarkKind {
   if (asking.has(row.id)) return 'you';
-  if (row.status === 'running') return 'run';
+  if (row.status === 'running') return status === 'interrupted' ? 'cut' : 'run';
   if (row.status === 'done') return 'ok';
   if (row.status === 'failed') return 'err';
   if (row.status === 'stopped') return 'stop';
   if (row.status === 'ready') return 'ready';
   const reason = row.wait?.for;
-  return reason === 'owner' ? 'you' : reason === 'check' || reason === 'landing' ? 'hand' : 'wait';
+  // Who waits for the person has an open ticket. Without one the answer is there, and it is taken up when the mission goes on.
+  return reason === 'owner' ? 'ready' : reason === 'check' || reason === 'landing' ? 'hand' : 'wait';
 }
 
-/** For the legend and the filter: one word pair for each mark. */
-export const MARK_WORDS: Record<MarkKind, Pair> = {
+const MARK_WORDS: Record<MarkKind, Pair> = {
   run: ['在做', 'Working'],
-  you: ['等你处理', 'Waiting for you'],
+  // The band counts questions and calls that 等你处理. This counts agents, so it needs a word of its own.
+  you: ['等你回答', 'Needs your answer'],
   err: ['没做成', 'Failed'],
-  hand: ['等检查和落地', 'Being checked'],
+  cut: ['停在半路', 'Cut off'],
+  // True with checks and without.
+  hand: ['等着落地', 'Waiting to land'],
   ready: ['排队', 'In line'],
   wait: ['在等别人', 'Waiting for others'],
   ok: ['做完了', 'Done'],
   stop: ['已停止', 'Stopped'],
 };
+
+/** The word beside a mark. A pause lets the steps that run come to their end, and starts no others. */
+export const markWords = (kind: MarkKind, status: MissionStatus): Pair =>
+  kind === 'run' && status === 'paused' ? ['做完这步就停', 'Finishing this step'] : MARK_WORDS[kind];
 
 const WAIT_WORDS: Partial<Record<WaitFor, Pair>> = {
   siblings: ['等前面的人做完', 'Waits for work before it'],
@@ -42,22 +53,35 @@ const WAIT_WORDS: Partial<Record<WaitFor, Pair>> = {
   check: ['等别人检查', 'Waits for a check'],
   landing: ['等着落地', 'Waits to land'],
 };
+/** Its mark says that it has handed in. In words there is room for how much of the work that was. */
+const lessThanAll = (row: AgentRow, asking: ReadonlySet<string>): StateWords | null =>
+  row.status === 'done' && !asking.has(row.id) && row.report && row.report.outcome !== 'completed' ? OUTCOME_WORDS[row.report.outcome] : null;
+/** The sign that stands before these words. */
+export const stateSign = (row: AgentRow, asking: ReadonlySet<string>, status: MissionStatus): StatusKind =>
+  lessThanAll(row, asking)?.kind ?? MARK_STATUS[markOf(row, asking, status)];
 /** The state of one agent in words. Where the mark covers several reasons, this names the one. */
-export function stateWord(row: AgentRow, asking: ReadonlySet<string>, t: (zh: string, en: string) => string): string {
-  const kind = markOf(row, asking);
+export function stateWord(row: AgentRow, asking: ReadonlySet<string>, status: MissionStatus, t: (zh: string, en: string) => string): string {
+  const kind = markOf(row, asking, status);
+  if (kind === 'run' && row.stopping) return t('正在停止', 'Stopping');
   const exact = kind === 'wait' || kind === 'hand' ? row.wait && WAIT_WORDS[row.wait.for] : undefined;
-  return t(...(exact ?? MARK_WORDS[kind]));
+  return t(...(exact ?? lessThanAll(row, asking)?.words ?? markWords(kind, status)));
 }
 
-export const askingOf = (tickets: Record<string, TicketRow>): ReadonlySet<string> =>
-  new Set(Object.values(tickets).flatMap(ticket => ticket.answer === null && ticket.agentId ? [ticket.agentId] : []));
+/** Who waits for an answer of the person. One question stands for all changes that nobody could look at, and it names no agent. */
+export function askingOf({ tickets, candidates }: Pick<MissionState, 'tickets' | 'candidates'>): ReadonlySet<string> {
+  const open = Object.values(tickets).filter(ticket => ticket.answer === null);
+  const unseen = open.some(ticket => ticket.kind === 'doubt' && !ticket.agentId)
+    ? Object.values(candidates).filter(({ state, why }) => state === 'held' && why === 'review') : [];
+  return new Set([...open, ...unseen].flatMap(({ agentId }) => agentId ? [agentId] : []));
+}
 
 const LEVELS: readonly AlertLevel[] = ['note', 'look', 'act'];
-/** The highest open alert of each agent. Notes are only for the list of alerts. */
+/** The open alerts that count: a note only stands in the list. */
+export const loudAlerts = (alerts: Record<string, AlertRow>): AlertRow[] => Object.values(alerts).filter(alert => !alert.closed && alert.level !== 'note');
+/** The highest open alert of each agent. */
 export function flaggedOf(alerts: Record<string, AlertRow>): ReadonlyMap<string, AlertLevel> {
   const found = new Map<string, AlertLevel>();
-  for (const alert of Object.values(alerts)) {
-    if (alert.closed || alert.level === 'note') continue;
+  for (const alert of loudAlerts(alerts)) {
     for (const id of alert.agentIds) {
       const known = found.get(id);
       if (!known || LEVELS.indexOf(alert.level) > LEVELS.indexOf(known)) found.set(id, alert.level);
@@ -149,14 +173,14 @@ export function relationsOf(mission: MissionState, id: string): Relations {
 
 export function countMarks(mission: MissionState, rootId: string, asking: ReadonlySet<string>): Record<MarkKind, number> {
   const counts = Object.fromEntries(MARK_KINDS.map(kind => [kind, 0])) as Record<MarkKind, number>;
-  for (const { row } of treeOf(mission, rootId)) counts[markOf(row, asking)] += 1;
+  for (const { row } of treeOf(mission, rootId)) counts[markOf(row, asking, mission.status)] += 1;
   return counts;
 }
 
 export interface ListFilter { text: string; kind: MarkKind | null }
-export function filterTree(rows: TreeRow[], filter: ListFilter, asking: ReadonlySet<string>): TreeRow[] {
+export function filterTree(rows: TreeRow[], filter: ListFilter, asking: ReadonlySet<string>, status: MissionStatus): TreeRow[] {
   const words = filter.text.trim().toLowerCase();
-  return rows.filter(({ row }) => (!filter.kind || markOf(row, asking) === filter.kind)
+  return rows.filter(({ row }) => (!filter.kind || markOf(row, asking, status) === filter.kind)
     && (!words || `${row.id} ${row.place} ${row.title} ${row.said}`.toLowerCase().includes(words)));
 }
 

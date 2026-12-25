@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { applyEvent, emptyMission } from '../../../../src/fleet/state';
+import { applyEvent, costsNothing, emptyMission } from '../../../../src/fleet/state';
 import type { AlertRow, MissionState, TicketRow } from '../../../../src/fleet/types';
 import { makeMission } from './fixture';
-import { ago, agentName, openTickets, quotedName, short, span, spent, usd, whyWords } from './fleetWords';
-import { countAgents, isOver, pulseOf } from './pulse';
+import { ago, agentName, candidateWhy, candidateWords, openTickets, quotedName, short, span, spent, tokensOf, usd, whyWords } from './fleetWords';
+import { countAgents, headline, isOver, missionWords, nearestLimit, pulseOf } from './pulse';
 
 function mission(progress = 0.5): MissionState {
   const state = emptyMission('m1');
@@ -21,10 +21,11 @@ describe('numbers', () => {
     expect(usd(12)).toBe('$12.00');
   });
 
-  it('never shows steps without a price as free', () => {
+  it('says of a sum that holds an estimate that it is one', () => {
     expect(spent({ usd: 3, usdKnown: true, tokens: 5 }, 'zh')).toEqual({ value: '$3.00', unit: '' });
-    expect(spent({ usd: 3, usdKnown: false, tokens: 5 }, 'zh')).toEqual({ value: '≥ $3.00', unit: '' });
-    expect(spent({ usd: 0, usdKnown: false, tokens: 52_000 }, 'en')).toEqual({ value: '52K', unit: 'tokens' });
+    expect(spent({ usd: 3, usdKnown: false, tokens: 5 }, 'zh')).toEqual({ value: '约 $3.00', unit: '' });
+    expect(spent({ usd: 0, usdKnown: false, tokens: 52_000 }, 'en')).toEqual({ value: 'about 52K', unit: 'tokens' });
+    expect(tokensOf({ usdKnown: false, tokens: 52_000 }, 'zh')).toBe('约 5.2万');
     expect(spent({ usd: 0, usdKnown: true, tokens: 52_000 }, 'en')).toEqual({ value: '52K', unit: 'tokens' });
   });
 
@@ -40,6 +41,31 @@ describe('names and reasons', () => {
     expect(whyWords('lead: timeout')).toEqual(['超时', 'It took too long']);
     expect(whyWords('program: no disk')[0]).toBe('程序出错：no disk');
     expect(whyWords('something new')).toEqual(['something new', 'something new']);
+  });
+
+  it('tells a change that a checker refused from one that nobody of another vendor has looked at', () => {
+    const change = { ...Object.values(mission(1).candidates)[0]!, state: 'held' as const, why: 'review' as const, checkedBy: null };
+    const unseen = '没有别家公司的模型看过';
+    expect(candidateWhy(change, 'other-family')![0]).toBe(unseen);
+    expect(candidateWhy({ ...change, state: 'dropped' }, 'other-family')![0]).toBe(unseen);
+    expect(candidateWhy({ ...change, state: 'returned', checkedBy: 'a4' }, 'other-family')![0]).toBe('检查的人不同意');
+    expect(candidateWhy({ ...change, state: 'landed', why: null }, 'other-family')![0]).toBe(unseen);
+    expect(candidateWhy({ ...change, state: 'landed', why: null }, 'none')).toBeNull();
+    // Words to its author send a change back as well, so "your decision" would be too much.
+    expect(candidateWhy({ ...change, state: 'returned', why: 'owner' }, 'none')![0]).toBe('因为你的话');
+    expect(candidateWhy({ ...change, state: 'taken-back', why: 'owner' }, 'none')![0]).toBe('你的决定');
+    expect(candidateWhy({ ...change, state: 'landed', why: 'checks', checkedBy: 'a4' }, 'other-family')).toBeNull();
+    expect(candidateWhy({ ...change, state: 'queued', why: null }, 'other-family')).toBeNull();
+  });
+
+  it('says why an agent stopped whose change nobody could look at', () => {
+    expect(whyWords('unseen')[0]).toBe('没有别家公司的模型看过，按你说的不落地');
+  });
+
+  it('does not say that a check runs when the program has ended in the middle', () => {
+    expect(candidateWords('testing', 'running').words[0]).toBe('在跑检查');
+    expect(candidateWords('testing', 'interrupted').words[0]).toBe('还没查完');
+    expect(candidateWords('landed', 'interrupted').words[0]).toBe('已落地');
   });
 
   it('names an agent by its place and its title', () => {
@@ -78,7 +104,10 @@ describe('pulse', () => {
   it('says the worst thing first', () => {
     const act: AlertRow = { id: 'w', at: '', kind: 'invented-rule', level: 'act', agentIds: [], args: {}, cause: [], again: 0, closed: false, key: '', by: 'program', quote: null };
     expect(pulseOf(calm, { ...none, running: 2 })).toEqual({ kind: 'run', words: ['正常进行', 'Going well'] });
-    expect(pulseOf({ ...calm, alerts: { w: act } }, { ...none, running: 2 }).words[0]).toBe('有异常，要你看一眼');
+    // As many as the tab of the alerts counts, so that it is not taken for the agent that failed.
+    const alerts = { w: act, x: { ...act, id: 'x', level: 'look' as const }, y: { ...act, id: 'y', level: 'note' as const } };
+    expect(pulseOf({ ...calm, alerts }, { ...none, running: 2 })).toEqual({ kind: 'block', words: ['有 2 条告警要看', '2 alerts to look at'] });
+    expect(pulseOf({ ...calm, alerts: { w: act } }, { ...none, running: 2 }).words[1]).toBe('1 alert to look at');
     expect(pulseOf({ ...calm, alerts: { w: { ...act, closed: true } } }, { ...none, running: 2 }).kind).toBe('run');
     expect(pulseOf(calm, { ...none, running: 2, failed: 3 }).words[0]).toBe('失败的偏多');
     expect(pulseOf({ ...calm, tickets: { t: ticket('t', '') } }, none).kind).toBe('you');
@@ -107,9 +136,47 @@ describe('pulse', () => {
   });
 
   it('knows when a mission is over', () => {
-    const done = mission(1);
-    expect(isOver(done)).toBe(true);
-    expect(pulseOf(done).words[0]).toBe('做完了');
+    expect(isOver(mission(1))).toBe(true);
     expect(isOver(calm)).toBe(false);
+  });
+
+  it('does not call it finished without more when a part of the work failed', () => {
+    const done = mission(1);
+    const lead = done.agents[done.order[0]!]!;
+    const ended = (outcome: 'completed' | 'partial' | 'failed', failed: number) => {
+      const state = { ...done, agents: { ...done.agents, [lead.id]: { ...lead, report: { ...lead.report!, outcome } } } };
+      const counts = { ...none, waiting: 0, done: 40 - failed, failed };
+      // Band and title bar say the same.
+      expect(pulseOf(state, counts)).toEqual(headline(state, counts));
+      return headline(state, counts);
+    };
+    expect(ended('completed', 0)).toEqual({ kind: 'ok', words: ['做完了', 'Finished'] });
+    expect(ended('completed', 1)).toEqual({ kind: 'ok', words: ['做完了，1 个没做成', 'Finished, 1 failed'] });
+    expect(ended('partial', 1)).toEqual({ kind: 'block', words: ['只做完一部分', 'Partly done'] });
+    expect(ended('failed', 0)).toEqual({ kind: 'err', words: ['没做成', 'Failed'] });
+    // A list of missions may not know what the lead said.
+    expect(missionWords({ status: 'finished', running: 0 }).words[0]).toBe('做完了');
+    expect(missionWords({ status: 'paused', running: 2 }).words[0]).toBe('正在暂停');
+  });
+
+  it('says why an interrupted mission stands still', () => {
+    expect(pulseOf({ ...calm, status: 'interrupted', why: null }, none)).toEqual({ kind: 'block', words: ['程序关过，停着', 'The program was closed'] });
+    expect(pulseOf({ ...calm, status: 'interrupted', why: 'program: no disk' }, none).words).toEqual(['程序出错，停着', 'The program failed']);
+    expect(headline({ ...calm, status: 'interrupted' }, none).words[0]).toBe('中断了');
+  });
+
+  it('names the limit that is nearest', () => {
+    const near = (totals: Partial<MissionState['totals']>, minutes: number, usd: number | null = 50) =>
+      nearestLimit({ limits: { ...calm.limits, tokens: 1_000_000, usd, minutes: 100 }, totals: { ...calm.totals, tokens: 0, usd: 0, ...totals }, activeMs: minutes * 60_000 });
+    expect(near({ tokens: 120_000, usd: 5 }, 3)).toEqual({ share: 0.12, words: ['token 上限的 12%', '12% of token limit'] });
+    expect(near({ tokens: 120_000 }, 3).words).toEqual(['上限的 12%', '12% of the limit']);
+    expect(near({ tokens: 120_000, usd: 10 }, 3).words).toEqual(['$50 上限的 20%', '20% of $50 limit']);
+    expect(near({ tokens: 120_000, usd: 10 }, 30, null).words).toEqual(['时间上限的 30%', '30% of time limit']);
+  });
+
+  it('calls only that free where no model was asked at all', () => {
+    expect(costsNothing(calm)).toBe(true);
+    expect(costsNothing({ ...calm, simulated: false })).toBe(false);
+    expect(costsNothing({ ...calm, reader: { ...calm.reader!, runner: 'api' } })).toBe(false);
   });
 });

@@ -8,7 +8,7 @@
 import { chmodSync, lstatSync, readFileSync, realpathSync, statSync, unlinkSync, type Stats } from 'node:fs';
 import { readdir, readFile, stat } from 'node:fs/promises';
 import path from 'node:path';
-import { sameName, sensitivePath, unsafeWindowsSegment } from '../chat/private-paths.js';
+import { PRIVATE_PATTERNS, sameName, sensitivePath, unsafeWindowsSegment } from '../chat/private-paths.js';
 import { writeFileAtomicSync } from '../core/files.js';
 import { bytes, clean, clip, inline } from './prompt-text.js';
 import { say } from './say.js';
@@ -20,7 +20,9 @@ const MAX_SEARCHED = 1024 * 1024;
 const MAX_ENTRIES = 20_000;
 const MAX_HITS = 200;
 const HIT_BYTES = 240;
-const KEY_FILE = /\.(?:pem|key|p12|pfx|jks|keystore)$/i;
+const KEY_ENDS = ['.pem', '.key', '.p12', '.pfx', '.jks', '.keystore'];
+/** What is closed to every agent, for a runner that has file tools of its own. */
+export const CLOSED_PATTERNS: readonly string[] = [...PRIVATE_PATTERNS, ...KEY_ENDS.map(end => `*${end}`)];
 
 /** The path of a file inside a folder, written with '/', or null when it is not inside. '' is the folder itself. */
 export function within(folder: string, file: string): string | null {
@@ -270,7 +272,7 @@ export class ProjectFiles {
   private say(zh: string, en: string): string { return say(this.language, zh, en); }
 }
 
-const isSecret = (parts: readonly string[]) => sensitivePath(parts) || KEY_FILE.test(parts.at(-1) ?? '');
+const isSecret = (parts: readonly string[]) => sensitivePath(parts) || KEY_ENDS.some(end => parts.at(-1)?.toLowerCase().endsWith(end));
 const isInstalled = (parts: readonly string[]) => parts.some(part => part.toLowerCase() === 'node_modules');
 const lineEnd = (text: string) => /\r\n/.test(text) ? '\r\n' : '\n';
 const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');

@@ -6,6 +6,7 @@ import { Icon, Modal, Tag } from '../../../components/ui';
 import type { WorkspaceGrant } from '../../../lib/chat-api';
 import { useI18n } from '../../../lib/i18n';
 import * as v2Api from '../../../lib/v2-api';
+import './surfaces.css';
 
 export interface FolderPickerModalProps {
   workspaces: WorkspaceGrant[];
@@ -16,6 +17,8 @@ export interface FolderPickerModalProps {
   onSelectWorkspace(id: string): void;
   onClose(): void;
   initialTab?: 'browse' | 'worktrees';
+  /** false: only a folder is asked for, and separate copies are not offered. */
+  copies?: boolean;
   disableLiveFetch?: boolean;
 }
 
@@ -34,6 +37,7 @@ export function FolderPickerModal({
   onSelectWorkspace,
   onClose,
   initialTab = 'browse',
+  copies = true,
   disableLiveFetch = false,
 }: FolderPickerModalProps) {
   const { t } = useI18n();
@@ -211,8 +215,8 @@ export function FolderPickerModal({
     >
       <div className="fp-modal">
         {/* Top tab switcher */}
-        <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-          <div className="sf-seg" role="tablist" aria-label={t('文件夹还是工作副本', 'Folder or separate copy')}>
+        {copies || (nativePicker !== false && onNativeChoose) ? <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+          {copies ? <div className="sf-seg" role="tablist" aria-label={t('文件夹还是工作副本', 'Folder or separate copy')}>
             <button
               type="button"
               role="tab"
@@ -229,7 +233,7 @@ export function FolderPickerModal({
             >
               <Icon name="layers" size={12} /> {t('工作副本', 'Separate copies')}
             </button>
-          </div>
+          </div> : null}
 
           {nativePicker !== false && onNativeChoose ? (
             <button
@@ -244,7 +248,7 @@ export function FolderPickerModal({
               {t('用系统的窗口来选', 'Use the system dialog')}
             </button>
           ) : null}
-        </div>
+        </div> : null}
 
         {error ? (
           <div style={{ color: 'var(--git-del, var(--err))', fontSize: 12.5 }} role="alert">
@@ -294,13 +298,13 @@ export function FolderPickerModal({
                 aria-label={t('现在的文件夹', 'Current folder')}
               />
               <button type="submit" className="sf-pill-btn" disabled={loadingBrowse}>
-                {t('打开', 'Open')}
+                {t('转到', 'Go')}
               </button>
               <button
                 type="button"
                 className="sf-pill-btn is-primary"
-                disabled={!currentDir || granting}
-                onClick={() => void handleGrantPath(currentDir)}
+                disabled={!(pathInput.trim() || currentDir) || granting}
+                onClick={() => void handleGrantPath(pathInput.trim() || currentDir)}
               >
                 <Icon name="check" size={12} />
                 {granting ? t('正在选…', 'Choosing…') : t('就用这个文件夹', 'Use this folder')}
@@ -341,7 +345,7 @@ export function FolderPickerModal({
                       disabled={granting}
                       onClick={() => void handleGrantPath(entry.path)}
                     >
-                      {t('选它', 'Choose')}
+                      {t('用这个', 'Use this')}
                     </button>
                   </li>
                 ))

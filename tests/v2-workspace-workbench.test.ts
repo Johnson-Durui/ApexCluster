@@ -134,6 +134,10 @@ test('V2 browser folder browse/grant, config detection, and git worktree lifecyc
     const noToken = await s.request('/api/workspaces/grant', 'POST', { path: repoDir }, { 'x-workbench-token': '' });
     assert.equal(noToken.status, 403);
 
+    // A typing error in the path is answered in words, not with the error of the system
+    const typo = await s.request('/api/workspaces/grant', 'POST', { path: path.join(s.root, 'smaple-repo') });
+    assert.match(await typo.text(), /没有这个文件夹：/);
+
     // Browse parent folder and see git/package/orca.yaml badges
     const browseRes = await s.request(`/api/workspaces/browse?dir=${encodeURIComponent(s.root)}`);
     assert.equal(browseRes.status, 200);

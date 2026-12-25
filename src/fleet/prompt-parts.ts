@@ -41,7 +41,7 @@ const NOTICES: Record<Notice['kind'], [string, string]> = {
   refused: ['有一项没有执行', 'Something was not carried out'], returned: ['你的改动被退回来了', 'Your changes came back'], landed: ['你的改动已经合入', 'Your changes have landed'],
   child: ['关于你的下级', 'About one of your children'], budget: ['预算', 'Budget'], owner: ['用户那边的消息', 'News from the owner'], default: ['没有等到回答', 'No answer came'],
   rule: ['规则有变化', 'A rule has changed'], finish: ['请收尾', 'Please finish'], retry: ['上一步没有成功', 'The last step did not work'], interrupted: ['上一步中断了', 'The last step was interrupted'],
-  gate: ['报告和事实对不上', 'Your report does not fit the facts'],
+  gate: ['报告和事实对不上', 'Your report does not fit the facts'], question: ['还有问题在等用户回答', 'Questions still wait for the owner'],
 };
 const VERDICTS: Record<NonNullable<HostFacts['verdict']>, [string, string]> = {
   passed: ['通过', 'passed'], failed: ['没有通过', 'failed'], doubt: ['有存疑的地方', 'open questions'], unfinished: ['没有跑完', 'not finished'],
@@ -55,6 +55,8 @@ const REASONS: Record<string, [string, string]> = {
   budget: ['预算用完了', 'its budget was used up'], steps: ['步数用完了', 'it had no steps left'], returns: ['改动被退回的次数太多', 'its changes came back too often'],
   'unknown-exit': ['不能确定它的程序是否已经结束', 'it is not known whether its process has ended'], owner: ['用户停的', 'the owner stopped it'], parent: ['上级停的', 'its parent stopped it'],
   upstream: ['它要等的那个没有做成', 'what it was waiting for did not work out'], finish: ['整个任务要收尾', 'the mission is being brought to its end'], dropped: ['改动没有被采用', 'its changes were not taken'],
+  unseen: ['没有别家的模型能看它的改动，改动留在它自己的分支上', 'no model of another family could look at its changes, so they stay on its own branch'],
+  unknown: ['原因没有记下来', 'the reason was not written down'],
 };
 
 /** English needs it: 1 file, 2 files. */
@@ -140,11 +142,11 @@ export function rulesPart(view: View, limit: number): string {
   const head = t('## 现行规则\n对你有效的只有这些。', '## Rules in force\nOnly these bind you.');
   const entries = rules.map(({ id, text, origin }) => {
     const said = inline(text, WORDS);
-    if (origin.kind === 'agent') return `- ${id} ${said}${t(`，${origin.agentId} 定的，不是用户说的，理由：`, `, set by ${origin.agentId}, not by the owner, because: `)}${inline(origin.reason)}`;
-    const by = origin.kind === 'owner' ? t('，用户定的', ', set by the owner') : t('，程序定的', ', set by the program');
-    const quote = origin.quote.trim();
-    // The first wording comes first: a rule that is told again loses words on the way.
-    return !quote || quote === text.trim() ? `- ${id} ${said}${by}` : `- ${id} ${inline(quote, WORDS)}${by}${t('，后来写成了：', ', written down later as: ')}${said}`;
+    if (origin.kind !== 'agent') return `- ${id} ${said}${origin.kind === 'owner' ? t('，用户定的', ', set by the owner') : t('，程序定的', ', set by the program')}`;
+    const { agentId, reason, quote } = origin;
+    if (quote === null) return `- ${id} ${said}${t(`，${agentId} 定的，不是用户说的，理由：`, `, set by ${agentId}, not by the owner, because: `)}${inline(reason)}`;
+    // The words of the owner come first: a rule that is told again loses some of them on the way.
+    return `- ${id} ${t('用户说过：', 'The owner said: ')}${inline(quote, WORDS)}${t(`。${agentId} 由此定的规则：`, `. From this ${agentId} made the rule: `)}${said}${t('，理由：', ', because: ')}${inline(reason)}${t('。两边不一样时，按用户的话办。', '. Where the two differ, go by the words of the owner.')}`;
   });
   return listing(head, entries, limit, missing => t(`- 还有 ${missing} 条放不下`, `- ${missing} more did not fit`)).text;
 }

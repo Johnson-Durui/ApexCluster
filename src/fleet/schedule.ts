@@ -1,6 +1,7 @@
 /** Who gets the next free place, and whether there is money for it. */
 import type { AgentRow, MissionState } from './types.js';
-import { branchOf, left } from './state.js';
+import type { Trace } from './ledger.js';
+import { branchOf, left, workedMs } from './state.js';
 
 /** An agent with less than this cannot even say what it has done. */
 export const LAST_WORDS = 8_000;
@@ -42,31 +43,40 @@ function isBefore(a: number[], b: number[]): boolean {
   return at >= 0 && a[at]! < b[at]!;
 }
 
-export type Purse = { kind: 'enough' } | { kind: 'last'; why: 'budget' | 'steps' | 'finish' } | { kind: 'empty' };
+/** What an agent has come to the end of. */
+export type Means = 'budget' | 'steps' | 'finish';
+export type Purse = { kind: 'enough' } | { kind: 'last' | 'empty'; why: Means };
 
-/** May this agent make a step with a prompt of this length? `last`: only one more, to hand in what it has. */
-export function purse(state: MissionState, id: string, promptBytes: number): Purse {
+/**
+ * May this agent make a step with a prompt of this length? `last`: only one more, to hand in what it has.
+ *
+ * What a mission may still use after "finish", whatever its agents say: everybody who is alive, and every checker of a
+ * change that is handed in, makes at most two more steps, the second one only when the first brought no answer, and
+ * none of them may use more than FINISH_TOKENS. A command line program cannot be asked in the middle of a step, so for
+ * those only the number of steps is certain.
+ */
+export function purse(state: MissionState, id: string, promptBytes: number, { wrapUps, answered }: Pick<Trace, 'wrapUps' | 'answered'>): Purse {
   const agent = state.agents[id]!;
-  if (state.status === 'finishing') return { kind: 'last', why: 'finish' };
+  if (agent.spent.steps >= state.limits.steps) return { kind: 'empty', why: 'steps' };
+  if (state.status === 'finishing') return { kind: wrapUps === 0 || (wrapUps === 1 && !answered) ? 'last' : 'empty', why: 'finish' };
   const { tokens, usd } = left(state, id);
   const { totals } = state;
   const price = totals.tokens ? totals.usd / totals.tokens : 0;
-  if (tokens < LAST_WORDS || (usd !== null && (usd <= 0 || usd < LAST_WORDS * price))) return { kind: 'empty' };
-  if (agent.spent.steps + 1 >= state.limits.steps) return { kind: 'last', why: 'steps' };
+  if (tokens < LAST_WORDS || (usd !== null && (usd <= 0 || usd < LAST_WORDS * price))) return { kind: 'empty', why: 'budget' };
+  if (hasOneStep(state, agent)) return { kind: 'last', why: 'steps' };
   // One that was told to wrap up does so, unless its budget has been raised since.
   const warned = agent.notices.some(notice => notice.kind === 'budget');
   const need = (promptBytes / 3 + MAX_OUTPUT) * (warned ? 4 : 1);
   return tokens < need || (usd !== null && usd < need * price) ? { kind: 'last', why: 'budget' } : { kind: 'enough' };
 }
 
+/** The next step of this agent is its last one, whatever its budget is. */
+export const hasOneStep = ({ status, limits }: MissionState, { spent }: AgentRow): boolean => status === 'finishing' || spent.steps + 1 >= limits.steps;
+
 /** Which limit of the whole mission has been reached. */
 export function reachedLimit(state: MissionState, now: number): 'tokens' | 'usd' | 'minutes' | null {
   const { limits, totals } = state;
   if (totals.tokens >= limits.tokens) return 'tokens';
   if (limits.usd !== null && totals.usd >= limits.usd) return 'usd';
-  const active = state.activeMs + (state.status === 'running' ? now - Date.parse(state.updatedAt) : 0);
-  return active >= limits.minutes * 60_000 ? 'minutes' : null;
+  return workedMs(state, now) >= limits.minutes * 60_000 ? 'minutes' : null;
 }
-
-/** When the time of the mission is up, if it goes on like this. */
-export const timeUp = (state: MissionState): number => Date.parse(state.updatedAt) + state.limits.minutes * 60_000 - state.activeMs;

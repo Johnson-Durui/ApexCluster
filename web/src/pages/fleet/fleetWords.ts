@@ -1,9 +1,13 @@
 // Words and numbers of the fleet page, in both languages. A pair goes straight into t(...pair).
-import type { AgentRole, CandidateRow, CandidateState, MessageKind, MissionState, MissionStatus, PauseRow, RefusalClass, RunnerKind, Seat, TicketRow } from '../../../../src/fleet/types';
+import type { AgentRole, CandidateRow, CandidateState, MessageKind, MissionState, MissionStatus, PauseRow, RefusalClass, ReportRow, RunnerKind, Seat, TicketRow } from '../../../../src/fleet/types';
+import { short } from '../../../../src/fleet/say';
 import type { StatusKind } from '../../components/ui';
 import type { Locale } from '../../lib/i18n';
 import { vendorName } from '../../lib/vendors';
 import type { MarkKind } from './fleetModel';
+
+/** The program writes its own questions with the same numbers. */
+export { short };
 
 export type Pair = readonly [zh: string, en: string];
 export interface StateWords { kind: StatusKind; words: Pair }
@@ -16,20 +20,27 @@ export const ROLE_WORDS: Record<AgentRole, Pair> = {
 };
 
 /** The glyph for a mark of the field, so that list, inspector and picture say the same. */
-export const MARK_STATUS: Record<MarkKind, StatusKind> = { run: 'run', you: 'you', err: 'err', hand: 'queue', ready: 'queue', wait: 'child', ok: 'ok', stop: 'stop' };
+export const MARK_STATUS: Record<MarkKind, StatusKind> = { run: 'run', you: 'you', err: 'err', cut: 'queue', hand: 'queue', ready: 'queue', wait: 'child', ok: 'ok', stop: 'stop' };
 
 export const MISSION_WORDS: Record<MissionStatus, StateWords> = {
   running: { kind: 'run', words: ['进行中', 'Running'] },
   paused: { kind: 'stop', words: ['已暂停', 'Paused'] },
   finishing: { kind: 'run', words: ['正在收尾', 'Wrapping up'] },
-  stopping: { kind: 'stop', words: ['正在停下', 'Stopping'] },
+  stopping: { kind: 'stop', words: ['正在停止', 'Stopping'] },
   interrupted: { kind: 'block', words: ['中断了', 'Interrupted'] },
   finished: { kind: 'ok', words: ['做完了', 'Finished'] },
   stopped: { kind: 'stop', words: ['已停止', 'Stopped'] },
   failed: { kind: 'err', words: ['没做成', 'Failed'] },
 };
 
-export const CANDIDATE_WORDS: Record<CandidateState, StateWords> = {
+/** How much of it was done, in the words of the report that was handed in: for a mission and for one agent. */
+export const OUTCOME_WORDS: Record<ReportRow['outcome'], StateWords> = {
+  completed: { kind: 'ok', words: ['做完了', 'Finished'] },
+  partial: { kind: 'block', words: ['只做完一部分', 'Partly done'] },
+  failed: { kind: 'err', words: ['没做成', 'Failed'] },
+};
+
+const CANDIDATE_WORDS: Record<CandidateState, StateWords> = {
   checking: { kind: 'queue', words: ['别家在检查', 'With the checker'] },
   queued: { kind: 'queue', words: ['排队落地', 'In line to land'] },
   testing: { kind: 'run', words: ['在跑检查', 'Checks are running'] },
@@ -39,8 +50,13 @@ export const CANDIDATE_WORDS: Record<CandidateState, StateWords> = {
   dropped: { kind: 'stop', words: ['没有采用', 'Not used'] },
   'taken-back': { kind: 'stop', words: ['已撤回', 'Taken back'] },
 };
+/** Changes that somebody or the program still looks at. */
+export const ON_THE_WAY: readonly CandidateState[] = ['checking', 'queued', 'testing'];
+/** Where a change stands. When the program has ended in the middle, no check runs. */
+export const candidateWords = (state: CandidateState, status: MissionStatus): StateWords =>
+  status === 'interrupted' && ON_THE_WAY.includes(state) ? { kind: 'queue', words: ['还没查完', 'Not checked yet'] } : CANDIDATE_WORDS[state];
 
-export const CANDIDATE_WHY: Record<NonNullable<CandidateRow['why']>, Pair> = {
+const CANDIDATE_WHY: Record<NonNullable<CandidateRow['why']>, Pair> = {
   conflict: ['和别人的改动撞上了', 'Conflicts with other work'],
   'outside-claim': ['改了不归它管的文件', 'Changes files that are not its own'],
   checks: ['检查没有通过', 'The checks failed'],
@@ -50,6 +66,13 @@ export const CANDIDATE_WHY: Record<NonNullable<CandidateRow['why']>, Pair> = {
   owner: ['你的决定', 'Your decision'],
   error: ['程序出错', 'The program failed'],
 };
+/** Why a change stands where it stands. Held for a review that nobody made, it is not one that a checker refused. */
+export function candidateWhy({ state, why, checkedBy }: CandidateRow, review: MissionState['review']): Pair | null {
+  if (!checkedBy && (state === 'landed' ? review === 'other-family' : why === 'review')) return ['没有别家公司的模型看过', "No other company's model saw it"];
+  // Sent back by the person, or its author has to read first what the person wrote to it.
+  if (why === 'owner' && state === 'returned') return ['因为你的话', 'Because of your words'];
+  return why && state !== 'landed' ? CANDIDATE_WHY[why] : null;
+}
 
 export const MESSAGE_WORDS: Record<MessageKind, Pair> = {
   question: ['问', 'asks'],
@@ -89,6 +112,7 @@ const WHY_WORDS: Record<string, Pair> = {
   upstream: ['它等的那一块没做成', 'The work it waited for failed'],
   mission: ['任务停了', 'The mission was stopped'],
   dropped: ['改动没有采用', 'Its change was not used'],
+  unseen: ['没有别家公司的模型看过，按你说的不落地', "No other company's model saw it, and you chose not to land it"],
 };
 /** The reason that the program wrote down. A failed mission names the reason of its lead behind "lead:". */
 export function whyWords(why: string): Pair {
@@ -112,12 +136,6 @@ export const pausedName = ({ runner, family, model }: Pick<PauseRow, 'runner' | 
 /** Prepared answers have no vendor behind them, so their name is said once. */
 export const seatName = ({ family, model }: Pick<Seat, 'model' | 'family'>): string => family === model ? model : `${vendorName(family)} · ${model}`;
 
-/** 1,240 · 12.4万 · 1.24M */
-export function short(value: number, locale: Locale): string {
-  const options: Intl.NumberFormatOptions = value < 10_000 ? {} : { notation: 'compact', maximumSignificantDigits: 3 };
-  return new Intl.NumberFormat(locale === 'zh' ? 'zh-CN' : 'en-US', options).format(value);
-}
-
 /** 1,000: from four digits on a number is read in groups. */
 export const grouped = (value: number): string => value.toLocaleString('en-US');
 
@@ -126,10 +144,14 @@ export const many = (count: number, one: string, more = `${one}s`): string => `$
 
 export const usd = (value: number): string => `$${value.toFixed(value > 0 && value < 0.1 ? 3 : 2)}`;
 
-/** Steps without a price are never counted as free: the sum then starts with "≥". Where there is no sum, the tokens speak. */
-export function spent(totals: Pick<MissionState['totals'], 'usd' | 'usdKnown' | 'tokens'>, locale: Locale): { value: string; unit: string } {
-  if (totals.usd > 0) return { value: `${totals.usdKnown ? '' : '≥ '}${usd(totals.usd)}`, unit: '' };
-  return { value: short(totals.tokens, locale), unit: locale === 'zh' ? 'token' : 'tokens' };
+type Sums = Pick<MissionState['totals'], 'usd' | 'usdKnown' | 'tokens'>;
+/** Where a call did not say what it used, the program has estimated it, and a sum that holds such a part says so. */
+const about = ({ usdKnown }: Pick<Sums, 'usdKnown'>, locale: Locale): string => usdKnown ? '' : locale === 'zh' ? '约 ' : 'about ';
+export const tokensOf = (totals: Pick<Sums, 'usdKnown' | 'tokens'>, locale: Locale): string => about(totals, locale) + short(totals.tokens, locale);
+/** Where there is no sum of money, the tokens speak. */
+export function spent(totals: Sums, locale: Locale): { value: string; unit: string } {
+  if (totals.usd > 0) return { value: about(totals, locale) + usd(totals.usd), unit: '' };
+  return { value: tokensOf(totals, locale), unit: locale === 'zh' ? 'token' : 'tokens' };
 }
 
 export function span(ms: number, locale: Locale): string {
@@ -147,6 +169,9 @@ export function span(ms: number, locale: Locale): string {
   if (days < 1) return minutes % 60 ? `${hours} h ${minutes % 60} min` : `${hours} h`;
   return hours % 24 ? `${days} d ${hours % 24} h` : `${days} d`;
 }
+
+/** What the branch of the person is called. Between Chinese words a name keeps a gap on both sides, so a sentence that begins or ends with it is trimmed. */
+export const ownBranch = ({ workspace }: Pick<MissionState, 'workspace'>): Pair => workspace?.branch ? [` ${workspace.branch} `, workspace.branch] : ['你的分支', 'your branch'];
 
 /** How long one step took. */
 export const seconds = (ms: number, locale: Locale): string => ms < 60_000

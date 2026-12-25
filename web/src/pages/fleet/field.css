@@ -33,7 +33,7 @@
 .ff-name{overflow:hidden;background:var(--surface);color:var(--ink);font-size:14px;line-height:20px;text-overflow:ellipsis;white-space:nowrap}
 
 /* Two rows that are always there: a state that is new to the key must not change the height and with it every place. */
-@container (max-width:1000px){.ff-key .ff-legend{display:grid;grid-template-columns:repeat(4,auto);grid-auto-rows:22px;justify-content:start;gap:2px 28px;height:46px}}
+@container (max-width:1000px){.ff-key .ff-legend{display:grid;grid-template-columns:repeat(4,auto);grid-auto-rows:22px;justify-content:start;gap:2px 22px;height:46px}.ff-key .is-alert{grid-area:1/5}}
 @container (max-width:640px){.ff-key .ff-legend{display:flex;flex-wrap:nowrap;gap:22px;height:24px;overflow:auto hidden;scrollbar-width:none}.ff-key .ff-legend>*{flex:none}}
 
 /* lines */

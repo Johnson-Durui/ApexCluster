@@ -10,8 +10,8 @@
 import path from 'node:path';
 import { setImmediate as breathe } from 'node:timers/promises';
 import { notice as tellServer } from '../core/files.js';
-import type { Blobs, StepRequest, StepResult, StepRunner } from './contracts.js';
-import { isRunnersFault, runStep, wasDead } from './launch.js';
+import type { Blobs, EngineClock, StepRequest, StepResult, StepRunner } from './contracts.js';
+import { costOf, estimate, isRunnersFault, runStep, wasDead } from './launch.js';
 import type { Ledger } from './ledger.js';
 import { excerpt } from './monitors/text.js';
 import { LEAD } from './opening.js';
@@ -49,13 +49,13 @@ export interface ReaderHost {
   readonly pauses: Pauses;
   readonly stepRoot: string;
   readonly leaving: boolean;
-  now(): number;
+  readonly clock: EngineClock;
   exclusive<T>(work: () => Promise<T> | T): Promise<T | undefined>;
   background(work: () => Promise<void>, broken: (error: unknown) => void): void;
 }
 
 type Ended = FleetEventData<'reading.ended'>;
-/** Of something that never ran, or of which nobody knows how it went. */
+/** Of something that never ran. */
 const NOTHING: Omit<Ended, 'id' | 'status'> = { usage: null, usd: 0, basis: 'registry_estimate', ms: 0, exitConfirmed: true, failure: null, found: 0, refused: 0, outputRef: null };
 
 export class Reader {
@@ -109,7 +109,7 @@ export class Reader {
   }
 
   private async read(seat: Seat, release: () => void, signal: AbortSignal): Promise<void> {
-    const { ledger, blobs, runners, pauses, exclusive, now } = this.host;
+    const { ledger, blobs, runners, pauses, exclusive, clock } = this.host;
     const { log, talk } = ledger;
     const runner = runners.get(seat.runner);
     const { ok, reason } = runner?.available(seat) ?? { ok: false, reason: undefined };
@@ -129,9 +129,9 @@ export class Reader {
     if (!reading || !id) return;
 
     await log.flushed();
-    const began = now();
-    const result = await runStep(runner, this.requestFor(id, seat, reading, signal));
-    const ms = now() - began;
+    const began = clock.now();
+    const result = await runStep(runner, this.requestFor(id, seat, reading, signal), clock);
+    const ms = clock.now() - began;
     release();
     const words = await ownersWords({ state: this.state, owner: talk.owner, blobs });
     const text = result.json == null ? result.text : JSON.stringify(result.json);
@@ -173,8 +173,9 @@ export class Reader {
     const { found, refused } = believed(output?.findings ?? [], reading.lines, words);
     // Before the end is written: if the program is killed in between, the same lines are read again and nothing is lost.
     for (const finding of found) this.raise(finding);
-    const { usage, usd, basis, exitConfirmed } = result;
-    this.end({ id, status, usage, usd, basis, ms, exitConfirmed, failure: failure && { kind: failure.kind, message: cut(failure.message, 2_000) }, found: found.length, refused, outputRef }, seat);
+    const { exitConfirmed } = result;
+    const cost = costOf(result, { ...this.call(seat), prompt: Buffer.byteLength(reading.system) + Buffer.byteLength(reading.prompt) });
+    this.end({ id, status, ...cost, ms, exitConfirmed, failure: failure && { kind: failure.kind, message: cut(failure.message, 2_000) }, found: found.length, refused, outputRef }, seat);
 
     if (failure && isRunnersFault(failure.kind)) { pauses.pause(seat, failure.kind, failure.message, failure.retryAfterMs); return; }
     // The runner knows its price better than we do.
@@ -192,6 +193,8 @@ export class Reader {
     this.host.ledger.alert({ kind, level: 'look', key, agentIds: [line.agentId], args }, { by: 'reader', quote, cause: [line.seq] });
   }
 
+  private call(seat: Seat) { return { state: this.state, seat, runners: this.host.runners, answer: ANSWER_TOKENS }; }
+
   private end(data: Ended, seat: Seat): void {
     const { ledger } = this.host;
     const { seq } = ledger.write({ type: 'reading.ended', by: 'program', data });
@@ -199,12 +202,12 @@ export class Reader {
     ledger.alert({ kind: 'unknown-exit', level: 'act', key: `unknown-exit:${data.id}`, agentIds: [], args: { tool: seat.runner, reader: 1 } }, { by: 'program', quote: null, cause: [seq] });
   }
 
-  /** One that was under way when the program ended before. Its lines are read again; what it cost nobody knows. */
+  /** One that was under way when the program ended before. Its lines are read again. */
   closeCut(): void {
     const { state: { reading: { open }, reader, language } } = this;
     if (!open || !reader || this.busy) return;
     const failure = { kind: 'cancelled', message: say(language, '程序在这次抽查中间结束了', 'The program ended during this reading') };
-    this.end({ ...NOTHING, id: open.id, status: 'cancelled', usd: null, basis: 'unknown', exitConfirmed: !CLI.includes(reader.runner), failure }, reader);
+    this.end({ ...NOTHING, id: open.id, status: 'cancelled', ...estimate({ ...this.call(reader), status: 'cancelled' }), exitConfirmed: !CLI.includes(reader.runner), failure }, reader);
   }
 
   /**
@@ -227,7 +230,7 @@ export class Reader {
     const message = error instanceof Error ? error.message : String(error);
     tellServer(`集群的一次抽查没有做成，任务继续：${message}`);
     const { reading: { open }, reader } = this.state;
-    if (open && reader) this.end({ ...NOTHING, id: open.id, status: 'failed', usd: null, basis: 'unknown', failure: { kind: 'unknown', message: cut(message, 2_000) } }, reader);
+    if (open && reader) this.end({ ...NOTHING, id: open.id, status: 'failed', ...estimate({ ...this.call(reader), status: 'failed' }), failure: { kind: 'unknown', message: cut(message, 2_000) } }, reader);
   }
 }
 

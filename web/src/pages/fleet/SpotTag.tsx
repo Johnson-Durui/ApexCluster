@@ -32,7 +32,7 @@ export function SpotTag({ store, id, spot, width, picked, name }: Props) {
   const row = mission?.agents[id];
   if (!row) return null;
   const x = spot.cx + MARGIN;
-  const state = stateWord(row, asking, t);
+  const state = stateWord(row, asking, mission.status, t);
   const whole = roughWidth(row.title, TITLE) + GAP + roughWidth(state, STATE) + 2 * EDGE[name ? 'over' : 'beside'];
   const place = (style: CSSProperties, says = true) => <span className={`ff-tag${picked ? ' is-picked' : ''}${name ? ' is-over' : ''}`} style={{ top: spot.cy + MARGIN, ...style }}><b>{row.title}</b>{says ? <span>{state}</span> : null}</span>;
   const beside = x + spot.r + 6;

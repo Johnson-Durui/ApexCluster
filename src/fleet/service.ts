@@ -18,7 +18,7 @@ import { MissionIndex } from './mission-index.js';
 import { missionReport } from './mission-report.js';
 import { inTurn, myTurn } from './my-turn.js';
 import { openingEvents, type MissionOrder } from './opening.js';
-import { checkedProfile, holds, type MissionInput } from './order.js';
+import { assertPriced, checkedProfile, holds, type MissionInput } from './order.js';
 import { clampLimits } from './policy.js';
 import { RunnerPool } from './pool.js';
 import { suggestProfile } from './runners/index.js';
@@ -32,10 +32,12 @@ const IDLE_MS = 5 * 60_000;
 const SWEEP_MS = 60_000;
 /** "Stop everything" answers after this at the latest; what has not ended by then goes on ending. */
 const HALT_MS = 10_000;
+/** When the program ends, everything that comes after the steps of a mission gets at least this long: its folders, its log, what all missions share. */
+const PARTING_MS = 1_000;
 
 export interface WorkspaceChoice { id: string; label: string; path: string }
 export type Engine = Pick<MissionEngine, 'start' | 'control' | 'answer' | 'say' | 'addRule' | 'revokeRule' | 'setLimits'
-  | 'resumeRunner' | 'closeAlert' | 'promote' | 'takeBack' | 'settled' | 'shutdown'>;
+  | 'resumeRunner' | 'closeAlert' | 'promote' | 'takeBack' | 'landing' | 'settled' | 'shutdown'>;
 
 /** Something the person does with one mission. */
 export interface Act {
@@ -75,6 +77,8 @@ interface Mission {
   /** Requests and pages that use it now. */
   users: number;
   usedAt: number;
+  /** Orders that are being carried out and because of which work goes on. */
+  goingOn: number;
 }
 
 export class FleetService {
@@ -173,7 +177,8 @@ export class FleetService {
       }
       this.assertGoing(began);
       const engine = this.engineOf(mission);
-      await run(engine);
+      if (goesOn) mission.goingOn++;
+      try { await run(engine); } finally { if (goesOn) mission.goingOn--; }
       // What it began may take longer than the answer, also in a mission that is over: a change is taken back only after its checks.
       mission.users++;
       void engine.settled().finally(() => release(mission));
@@ -183,12 +188,20 @@ export class FleetService {
     });
   }
 
-  /** Stops first and writes second, so that it also works when the disk is full. */
+  /** Stops first and writes second, so that it also works when the disk is full. The answer names every mission in which something was under way. */
   async halt(): Promise<MissionSummary[]> {
     this.halts++;
-    const caught = [...this.missions.values()].filter(({ engine, log }) => engine && log.state.status !== 'interrupted' && !OVER.includes(log.state.status));
+    const caught = [...this.missions.values()].filter(({ engine, log, goingOn }) => {
+      const { status } = log.state;
+      // One that is just being resumed still calls itself interrupted, and in one that is over a change may be on its way back.
+      return engine && (engine.landing || (!OVER.includes(status) && (status !== 'interrupted' || goingOn > 0)));
+    });
     const stops = caught.map(({ engine }) => engine!.control('stop'));
-    this.index.setHalted([...this.index.halted, ...caught.map(({ id }) => id)]);
+    // Paused, and nobody has touched them since the program began. Nothing runs there, but they are not to go on either.
+    const resting = this.list().filter(({ id, status }) => status === 'paused' && !this.missions.get(id)?.engine).map(({ id }) => id);
+    const ids = [...caught.map(({ id }) => id), ...resting];
+    this.index.setHalted([...this.index.halted, ...ids]);
+    stops.push(...resting.map(id => this.use(id, mission => this.settle(mission)))); // which ends what is on that list
     const all = Promise.allSettled(stops).then(results => {
       for (const result of results) if (result.status === 'rejected') notice(`全部停止时有一个任务没有停好：${messageOf(result.reason)}`);
       this.settleHalted();
@@ -196,7 +209,7 @@ export class FleetService {
     let patience: NodeJS.Timeout | undefined;
     await Promise.race([all, new Promise<void>(resolve => { patience = setTimeout(resolve, HALT_MS); })]);
     clearTimeout(patience);
-    return caught.map(({ id }) => this.summaryOf(id));
+    return ids.map(id => this.summaryOf(id));
   }
 
   /**
@@ -227,16 +240,26 @@ export class FleetService {
     }
   }
 
+  /** Takes about this long at most, whatever hangs. What is left behind is named, and the next start goes on from the log. */
   async shutdown(timeoutMs = 8_000): Promise<void> {
     this.stopping = true;
     clearInterval(this.sweep);
+    const until = Date.now() + timeoutMs;
     // Orders that are just being taken see that the program ends, and clear away what they had begun.
     const orders = Promise.allSettled(this.requests.values());
     const results = await Promise.allSettled([...this.missions.values()].map(mission => this.close(mission, timeoutMs)));
-    await orders;
-    await this.parts.dispose();
+    await this.patiently(orders, until, '有一个新任务还没有建好');
+    await this.patiently(this.parts.dispose(), until, '收据的程序没有结束');
     const failed = results.find(result => result.status === 'rejected');
     if (failed) throw failed.reason;
+  }
+
+  /** While the program ends, nothing that hangs may keep it open. At any other time this waits for as long as it takes. */
+  private async patiently(work: Promise<unknown>, until: number, left: string): Promise<void> {
+    if (!this.stopping) { await work; return; }
+    let patience: NodeJS.Timeout | undefined;
+    const late = new Promise<'late'>(resolve => { patience = setTimeout(() => { resolve('late'); }, Math.max(PARTING_MS, until - Date.now())); });
+    try { if (await Promise.race([work, late]) === 'late') notice(`集群关闭时没有等完：${left}`); } finally { clearTimeout(patience); }
   }
 
   /** Nothing starts in a program that is ending, or on an order from before everything was stopped. */
@@ -255,6 +278,8 @@ export class FleetService {
     const began = this.halts;
     this.assertGoing();
     const profile = checkedProfile(this.parts.runners, input);
+    const limits = clampLimits(input.limits, this.parts.config.limits);
+    assertPriced(this.parts.runners, profile, limits);
     const { title, request, language, checks, review, web, reader, clientRequestId } = input;
     const source = input.workspaceId === null ? null : this.source(input.workspaceId);
     if (source && holds(source.path, this.parts.config.root) && !(await told(this.parts.describe(source.path))).base) {
@@ -266,7 +291,7 @@ export class FleetService {
     try {
       const order: MissionOrder = {
         title, request, language, checks, review, web, reader: reader ? profile.checker : null, profile, workspace: workspace && await told(workspace.prepare()),
-        limits: clampLimits(input.limits, this.parts.config.limits), simulated: Object.values(profile).some(({ runner }) => runner === 'scripted'),
+        limits, simulated: Object.values(profile).some(({ runner }) => runner === 'scripted'),
       };
       this.assertGoing(began);
       mission = this.enter(id, clientRequestId, openMissionLog(this.index.folder(id), id), workspace);
@@ -320,7 +345,7 @@ export class FleetService {
     const mission: Mission = {
       id, clientRequestId, log, blobs: openBlobs(path.join(this.index.folder(id), 'blobs')), workspace,
       // One without any event is new, and its workspace was prepared a moment ago.
-      engine: null, checkouts: !log.lastSeq || !OVER.includes(log.state.status), users: 0, usedAt: Date.now(),
+      engine: null, checkouts: !log.lastSeq || !OVER.includes(log.state.status), users: 0, usedAt: Date.now(), goingOn: 0,
     };
     let shown = standing(log.state);
     log.subscribe(() => {
@@ -376,19 +401,20 @@ export class FleetService {
   /** The engine ends its steps first; the log is closed last, because everything else still writes into it. */
   private async end(mission: Mission, timeoutMs: number): Promise<void> {
     const { id, log, workspace, engine } = mission;
+    const until = Date.now() + timeoutMs;
+    const clearAway = async (over: boolean) => {
+      if (over) await workspace!.prepare(); // one that was only opened does not know what there is to clear away
+      await workspace!.dispose(over);
+    };
     try {
       await engine?.shutdown(timeoutMs);
-      const over = OVER.includes(log.state.status);
       if (workspace && mission.checkouts) {
-        try {
-          if (over) await workspace.prepare(); // one that was only opened does not know what there is to clear away
-          await workspace.dispose(over);
-        } catch (error) {
+        try { await this.patiently(clearAway(OVER.includes(log.state.status)), until, `任务 ${id} 的文件夹`); } catch (error) {
           notice(`集群的任务 ${id} 的文件夹没有收拾好：${messageOf(error)}`);
         }
       }
     } finally {
-      await log.close();
+      await this.patiently(log.close(), until, `任务 ${id} 的记录`);
       await myTurn();
       this.save(mission);
     }

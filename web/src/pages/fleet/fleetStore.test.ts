@@ -72,6 +72,15 @@ describe('the store', () => {
     expect(store.get().seq).toBe(103);
   });
 
+  it('has every mark drawn again when the mission stops or goes on', () => {
+    const store = createFleetStore();
+    store.load(snapshot(300));
+    const heard: FleetChange[] = [];
+    store.subscribe(change => heard.push(change));
+    store.apply([{ type: 'mission.status', by: 'program', at: events[300]!.at, seq: 301, data: { status: 'interrupted', why: null } }]);
+    expect(heard.at(-1)!.agents).toBeNull();
+  });
+
   it('tells the painter when an alert or a question of an agent opens and ends', () => {
     const store = createFleetStore();
     store.load(snapshot(300));

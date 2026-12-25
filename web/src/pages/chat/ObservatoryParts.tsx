@@ -37,7 +37,7 @@ export function roleKind(role: Role): ChipKind {
   return role.state;
 }
 
-/** The §2 status primitive drawn crisp: ▶ ✓ ◆ ‖ ⋯ ✕ ■ ○ ⊘, always beside a word. */
+/** The §2 status primitive drawn crisp: ▶ ✓ ◆ – ⋯ ✕ ■ ○ ⊘, always beside a word. */
 export function Glyph({ kind }: { kind: ChipKind }) {
   const dashed = kind === 'unknown';
   return <svg className="obs-glyph" data-kind={kind} viewBox="0 0 10 10" width="10" height="10" aria-hidden="true" focusable="false">
@@ -45,7 +45,7 @@ export function Glyph({ kind }: { kind: ChipKind }) {
       kind === 'queued' ? <><circle cx="1.6" cy="5" r="1.1" fill="currentColor" /><circle cx="5" cy="5" r="1.1" fill="currentColor" /><circle cx="8.4" cy="5" r="1.1" fill="currentColor" /></> :
       kind === 'unavailable' ? <><circle cx="5" cy="5" r="3.6" fill="none" stroke="currentColor" strokeWidth="1.4" /><path d="M2.5 7.5 7.5 2.5" stroke="currentColor" strokeWidth="1.4" /></> :
       kind === 'done' ? <path d="M1.4 5.4 4 8 8.6 2" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /> :
-      kind === 'hold-children' ? <><rect x="2" y="1.5" width="2.1" height="7" fill="currentColor" /><rect x="5.9" y="1.5" width="2.1" height="7" fill="currentColor" /></> :
+      kind === 'hold-children' ? <rect x="1.6" y="4" width="6.8" height="2" fill="currentColor" /> :
       kind === 'hold-user' ? <path d="M5 .6 9.4 5 5 9.4.6 5Z" fill="currentColor" /> :
       kind === 'error' ? <path d="M2 2 8 8M8 2 2 8" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" /> :
       kind === 'stopped' ? <rect x="2.2" y="2.2" width="5.6" height="5.6" rx=".6" fill="currentColor" /> :

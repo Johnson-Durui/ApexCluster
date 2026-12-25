@@ -5,7 +5,8 @@ import { existsSync, linkSync, mkdirSync, readFileSync, symlinkSync, writeFileSy
 import path from 'node:path';
 import type { Blobs } from '../src/fleet/contracts.js';
 import { emptyMission } from '../src/fleet/state.js';
-import { PAGE_BYTES } from '../src/fleet/tool-files.js';
+import { claudeArgs } from '../src/fleet/runners/claude-code.js';
+import { CLOSED_PATTERNS, PAGE_BYTES } from '../src/fleet/tool-files.js';
 import { ToolTally } from '../src/fleet/tool-tally.js';
 import { createHostTools, type HostToolsInput } from '../src/fleet/tools.js';
 import type { AgentRow, MissionState, ReportRow } from '../src/fleet/types.js';
@@ -16,7 +17,7 @@ const agent = (id: string, over: Partial<AgentRow> = {}): AgentRow => ({
   seat: { runner: 'scripted', model: 'none', effort: 'none', family: 'none' },
   grant: { write: true, paths: ['src'], web: false, depth: 0, agents: 0, tokens: 0, usd: null },
   spent: { tokens: 0, usd: 0, steps: 0 }, given: { tokens: 0, usd: 0, agents: 0 }, status: 'running', wait: null, why: null, children: [], after: [], checks: null,
-  steps: 1, misses: 0, idle: 0, stopping: false, unread: [], notices: [], notesRef: null, said: '', report: null, sent: 0, refusals: 0, returns: 0, createdAt: '', updatedAt: '', ...over,
+  steps: 1, usdKnown: true, misses: 0, idle: 0, stopping: false, unread: [], notices: [], notesRef: null, said: '', report: null, sent: 0, refusals: 0, returns: 0, createdAt: '', updatedAt: '', ...over,
 });
 
 /** a1 leads a2 (writes src) and a3 (writes docs). */
@@ -108,6 +109,18 @@ test('secrets, version control and packages are closed under every name, and do 
   assert.equal(await ok('list_files', {}), '.: 2 files\ndocs/guide.md\nsrc/a.ts');
   assert.match(await ok('search_files', { text: 'hidden-value' }), /Not found in 2 files/);
   assert.equal(readFileSync(path.join(folder, '.env'), 'utf8'), 'KEY=hidden-value');
+});
+
+test('what is closed here is closed to Claude Code as well, which has file tools of its own', async () => {
+  const { no } = toolsFor(project());
+  const argv = claudeArgs({ seat: agent('a2').seat, access: 'write', web: false }, { system: '', settings: '' });
+  const rules = argv[argv.indexOf('--disallowedTools') + 1]!.split(',');
+  // One file for each rule; '*' stands for any part of a name, and '**/' for any folder.
+  for (const pattern of CLOSED_PATTERNS) {
+    assert.match(await no('read_file', { path: pattern.replace('**/', 'src/').replace('*', 'any') }), PROTECTED, pattern);
+    assert.ok(rules.includes(`Read(${pattern})`), pattern);
+  }
+  for (const name of ['.env', '.env.*', '.git', 'id_ed25519', '*.pem', '*.jks', '*.keystore', '**/.config/gh']) assert.ok(CLOSED_PATTERNS.includes(name), name);
 });
 
 test('a short name of Windows does not open what the long name closes', { skip: process.platform !== 'win32' }, async t => {

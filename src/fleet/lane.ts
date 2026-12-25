@@ -5,18 +5,22 @@
  * The receipt is about exactly the tree that lands. Moving the ref from the commit that was tested to the new one is
  * the last step and the only one that changes anything, so whatever ends the program earlier leaves the trunk alone.
  * Landings are plain commits: git would take a merged branch for done, and work that was taken back could never return.
+ * Only what the person has committed on their own branch comes in as a merge, or that branch could never move forward to
+ * the trunk.
  */
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
+import { setTimeout as pause } from 'node:timers/promises';
 import { installation } from '../../receipt/src/setup.mjs';
 import { findings } from '../../receipt/src/slip.mjs';
 import { en, zh } from '../../receipt/src/words.mjs';
 import { writeFileAtomicSync } from '../core/files.js';
 import type { ReceiptDesk, ReceiptOrder } from '../receipts/desk.js';
-import type { ReceiptRecord } from '../receipts/types.js';
+import type { ReceiptMark, ReceiptRecord } from '../receipts/types.js';
 import type { FleetWorkspace, Landing } from './contracts.js';
-import { impossibleNames, type FleetGit, type Merge } from './git.js';
+import { FleetGit, impossibleNames, type Merge } from './git.js';
 import { Gate } from './heavy.js';
+import { holds } from './order.js';
 import { covers } from './policy.js';
 import { say } from './say.js';
 import { enter, type Rooms } from './slots.js';
@@ -40,19 +44,27 @@ export interface LaneSetup {
   receipts: FleetReceipts;
   heavy: Gate;
   landed(commit: string): void;
+  /** Called at the door to the trunk, with the folder of the person that keeps it shut or null. See waitAtDoor. */
+  blocked(folder: string | null): void;
 }
 
-/** One change on its way: the work of an agent, or the way back of something that has landed. */
+/** One change on its way: the work of an agent, the way back of something that has landed, or commits of the person. */
 interface Work {
-  id: string; agentId: string; paths: string[];
+  id: string; agentId: string;
+  /** null: the person made it, who may change everything. */
+  paths: string[] | null;
   /** Who it was, for somebody who reads the receipt. An id says nothing there. */
   author?: string;
   title(git: FleetGit): Promise<string>;
   /** The line of the commit message by which it is found again when the program ended right after the landing. */
   origin: string;
   merge(git: FleetGit, tip: string): Promise<Merge>;
-  /** A person decided that open questions on the receipt do not hold it back. */
-  despiteDoubt: boolean;
+  /** Lands as a merge with this commit. */
+  joins?: string;
+  /** Whether the person lets it through with these open questions on its receipt. */
+  accepts(questions: string[]): boolean;
+  /** Something may have come up while the checks ran. Asked at the last moment. */
+  mayLand?(): boolean;
   /** Printed for it before. Good enough if it is about the same tree on the same trunk. */
   receiptId: string | null;
   priority: boolean;
@@ -64,6 +76,8 @@ interface Held { candidate: Candidate; receiptId: string | null }
 const CHECK_MINUTES = 30;
 /** Only a person who works on the trunk by hand can move it under the lane. */
 const ATTEMPTS = 5;
+/** So often the lane looks whether the person has left the trunk again. */
+const LOOK_AGAIN_MS = 2_000;
 const DETAIL_CHARS = 6_000;
 /** The way back of a change has the id of the change with this behind it. */
 const BACK = '-back';
@@ -79,17 +93,22 @@ export class Lane {
 
   constructor(private readonly setup: LaneSetup) {}
 
-  land(candidate: Candidate, onTesting: () => void): Promise<Landing> {
-    return this.queue.run(() => this.bringCandidate(candidate, onTesting), candidate.priority);
+  land(candidate: Candidate, onTesting: () => void, mayLand = () => true): Promise<Landing> {
+    return this.queue.run(() => this.bringCandidate(candidate, onTesting, { mayLand }), candidate.priority);
   }
 
-  /** The candidate as it was handed in. When the trunk has not moved since, its receipt still counts; otherwise the checks run again. */
+  /**
+   * The candidate as it was handed in. When the trunk has not moved since, its receipt still counts; otherwise the checks
+   * run again. The person has said yes to the questions that were shown, so a new one holds it again.
+   */
   accept(candidateId: string): Promise<Landing> {
     return this.queue.run(async () => {
       const held = this.held()[candidateId];
       if (!held) return this.result('dropped', 'error', { detail: this.say('这个改动没有在等待决定。', 'This change is not waiting for a decision.') });
+      const shown = this.paper(held.receiptId)?.record;
+      const known = shown ? questionsOf(shown) : [];
       // Without a receipt there were no questions that the person could have accepted. The next one may still bring some.
-      return this.bringCandidate(held.candidate, () => undefined, { despiteDoubt: held.receiptId !== null, receiptId: held.receiptId });
+      return this.bringCandidate(held.candidate, () => undefined, { accepts: questions => known.length > 0 && questions.every(question => known.includes(question)), receiptId: held.receiptId });
     }, true);
   }
 
@@ -103,16 +122,25 @@ export class Lane {
         throw new Error(this.say('这个改动不在主干上。', 'This change is not on the trunk.'));
       },
       // Without the work its tests are gone too. That always looks like weaker tests, and here it is what was asked for.
-      despiteDoubt: true, receiptId: null, priority: true,
+      accepts: () => true, receiptId: null, priority: true,
     }, () => undefined), true);
   }
 
-  landedSince(commit: string): Promise<{ candidateId: string; takenBack: boolean; landing: Landing }[]> {
-    return this.queue.run(async () => {
-      const git = await enter(await this.setup.rooms.open(this.setup.room, this.setup.base));
-      const found = await this.landings(git, commit, `Fleet-Mission: ${this.setup.missionId}`);
-      return found.map(({ id, landing }) => ({ candidateId: id.endsWith(BACK) ? id.slice(0, -BACK.length) : id, takenBack: id.endsWith(BACK), landing }));
-    });
+  /** What the person has committed on the branch that the trunk shall go back to. */
+  takeIn(commit: string): Promise<Landing> {
+    return this.queue.run(() => this.bring({
+      id: `own-${commit.slice(0, 12)}`, agentId: 'owner', author: this.say('用户', 'the owner'), paths: null,
+      title: async () => 'Merge the newest commits of the owner', origin: `Fleet-Owner: ${commit}`,
+      merge: (git, tip) => git.mergeTree(tip, commit), joins: commit,
+      // The person sees open questions before anything reaches their branch, and is asked then.
+      accepts: () => true, receiptId: null, priority: true,
+    }, () => undefined), true);
+  }
+
+  /** It only reads, so it does not wait its turn: what is under way may stand at the door for hours. */
+  async landedSince(commit: string): Promise<{ candidateId: string; takenBack: boolean; landing: Landing }[]> {
+    const found = await this.landings(await FleetGit.open(this.setup.rooms.top), commit, `Fleet-Mission: ${this.setup.missionId}`);
+    return found.map(({ id, landing }) => ({ candidateId: id.endsWith(BACK) ? id.slice(0, -BACK.length) : id, takenBack: id.endsWith(BACK), landing }));
   }
 
   /** Ends the checks that run. What still waits is not begun. */
@@ -127,7 +155,7 @@ export class Lane {
     const landing = await this.bring({
       ...candidate, title: async () => candidate.title, origin: `Fleet-Candidate: ${candidate.commit}`,
       merge: (git, tip) => git.mergeTree(tip, candidate.commit),
-      despiteDoubt: false, receiptId: null, priority: candidate.priority ?? false, ...decided,
+      accepts: () => false, receiptId: null, priority: candidate.priority ?? false, ...decided,
     }, onTesting);
     if (landing.state !== 'held') return landing;
     try {
@@ -157,18 +185,23 @@ export class Lane {
 
   /** null: the trunk moved while the checks ran. What they said is about another state, so everything starts over. */
   private async attempt(git: FleetGit, work: Work, onTesting: () => void): Promise<Landing | null> {
+    await this.waitAtDoor(git);
     const tip = await git.commitOf(this.setup.trunk);
     if (!tip) throw new Error(this.say(`分支 ${this.setup.trunk} 不见了。`, `The branch ${this.setup.trunk} is gone.`));
     const { tree, conflicts } = await work.merge(git, tip);
     if (conflicts) return this.result('returned', 'conflict', { files: conflicts, detail: await this.explainConflict(git, tip, conflicts) });
     const files = await git.changedFiles(`${tip}^{tree}`, tree);
-    if (!files.length) return this.result('dropped', null, { detail: this.say('主干上已经是这个内容，没有需要合入的。', 'The trunk already holds all of this; there is nothing to land.') });
+    if (!files.length) {
+      // A merge without a difference still joins the two branches, and there is nothing in it that could be checked.
+      return work.joins ? this.commit(git, work, tip, tree, files, null)
+        : this.result('dropped', null, { detail: this.say('主干上已经是这个内容，没有需要合入的。', 'The trunk already holds all of this; there is nothing to land.') });
+    }
     const fault = await this.faultOf(git, work, tree, files);
     if (fault) return fault;
 
     if (!this.setup.checks.length) return this.commit(git, work, tip, tree, files, null);
-    let paper = this.earlierPaper(work.receiptId, tip, tree);
-    if (!paper) {
+    let paper = this.paper(work.receiptId);
+    if (paper?.record?.code.tree !== tree || paper.record.code.base !== tip) {
       await this.setup.rooms.layOut(git, tip, tree);
       const exposed = await this.setup.rooms.exposed(git);
       if (exposed.length) {
@@ -182,13 +215,27 @@ export class Lane {
     return this.objection(work, paper, tip, tree, files) ?? this.commit(git, work, tip, tree, files, paper);
   }
 
+  /**
+   * Moving a branch under somebody who has it checked out would show them everything that lands as removed, and their
+   * next commit would take it out again. So nothing lands until that folder has left the trunk. Rooms of our own do not
+   * count: no agent may hold up the others like this.
+   */
+  private async waitAtDoor(git: FleetGit): Promise<void> {
+    for (let told = false; !this.closing; told = true) {
+      const folder = (await git.checkoutsOf(this.setup.trunk)).find(checkout => !holds(this.setup.rooms.home, checkout)) ?? null;
+      if (!folder || !told) this.setup.blocked(folder);
+      if (!folder) return;
+      await Promise.race([pause(LOOK_AGAIN_MS), this.givenUp]);
+    }
+  }
+
   /** What can be seen without running anything. */
-  private async faultOf(git: FleetGit, work: Work, tree: string, files: string[]): Promise<Landing | null> {
-    const outside = files.filter(file => !work.paths.some(claim => covers(claim, this.local(file))));
-    if (outside.length) {
+  private async faultOf(git: FleetGit, { paths }: Work, tree: string, files: string[]): Promise<Landing | null> {
+    const outside = paths ? files.filter(file => !paths.some(claim => covers(claim, this.local(file)))) : [];
+    if (paths && outside.length) {
       return this.result('returned', 'outside-claim', { files: outside, detail: this.say(
-        `这些文件不在交给它的范围（${work.paths.join('、')}）里：\n${this.list(outside)}\n请把它们恢复原样，或者请上级把范围交给它。`,
-        `These files are outside the paths it was given (${work.paths.join(', ')}):\n${this.list(outside)}\nPut them back as they were, or ask the one above for these paths.`) });
+        `这些文件不在交给它的范围（${paths.join('、')}）里：\n${this.list(outside)}\n请把它们恢复原样，或者请上级把范围交给它。`,
+        `These files are outside the paths it was given (${paths.join(', ')}):\n${this.list(outside)}\nPut them back as they were, or ask the one above for these paths.`) });
     }
     const unresolved = (await git.unresolved(tree)).filter(file => files.includes(file));
     if (unresolved.length) {
@@ -197,7 +244,8 @@ export class Lane {
         `These files still hold the marks of a conflict (<<<<<<< to >>>>>>>):\n${this.list(unresolved)}`) });
     }
     const entries = await git.entries(tree);
-    const nested = entries.filter(({ mode, name }) => mode === '160000' && files.includes(name)).map(({ name }) => name);
+    // An agent leaves such a folder behind by mistake. A person who names another commit of a submodule means it.
+    const nested = paths ? entries.filter(({ mode, name }) => mode === '160000' && files.includes(name)).map(({ name }) => name) : [];
     if (nested.length) {
       return this.result('returned', 'names', { files: nested, detail: this.say(
         `这些文件夹里另有一个 git 仓库，里面的文件不会被带上：\n${this.list(nested)}\n请删掉其中的 .git。`,
@@ -259,7 +307,7 @@ export class Lane {
     }
     const { verdict } = record;
     if (verdict === 'failed') return this.result('returned', 'checks', { files, receiptId, verdict, detail: explain(record, this.setup.language) });
-    if (verdict === 'doubt' && !work.despiteDoubt) return this.result('held', 'doubt', { files, receiptId, verdict, detail: openQuestions(record, this.setup.language) });
+    if (verdict === 'doubt' && !work.accepts(questionsOf(record))) return this.result('held', 'doubt', { files, receiptId, verdict, detail: openQuestions(record, this.setup.language) });
     return null;
   }
 
@@ -267,7 +315,11 @@ export class Lane {
     const title = (await work.title(git)).replace(/\s+/gu, ' ').trim().slice(0, 100) || work.id;
     const message = [title, '', `Fleet-Mission: ${this.setup.missionId}`, `Fleet-Task: ${work.id}`, `Fleet-Agent: ${work.agentId}`, work.origin,
       ...(paper ? [`Receipt: ${paper.receiptId}`, `Receipt-Seal: ${paper.record?.seal}`] : [])].join('\n');
-    const commit = await git.value(['commit-tree', tree, '-p', tip, '-F', '-'], { input: message });
+    const commit = await git.value(['commit-tree', tree, ...[tip, ...(work.joins ? [work.joins] : [])].flatMap(parent => ['-p', parent]), '-F', '-'], { input: message });
+    // The checks took their time.
+    await this.waitAtDoor(git);
+    if (this.closing) return this.cut();
+    if (work.mayLand?.() === false) return this.result('returned', 'owner', { files, receiptId: paper?.receiptId ?? null, verdict: paper?.record?.verdict ?? null });
     if (!await git.moveRef(this.setup.trunk, commit, tip, `fleet: ${work.id}`)) return null;
     this.setup.landed(commit);
     const verdict = paper?.record?.verdict ?? null;
@@ -280,31 +332,35 @@ export class Lane {
     return found.find(({ id }) => id === work.id)?.landing ?? null;
   }
 
-  /** The commits after this one that hold the line, oldest first, as they tell about themselves. */
+  /**
+   * The commits after this one that hold the line, oldest first, as they tell about themselves. An agent chose the title,
+   * so only what stands below it counts; and what came in with commits of the person has not landed here.
+   */
   private async landings(git: FleetGit, after: string, line: string): Promise<{ id: string; landing: Landing }[]> {
-    const found = await git.names(['log', '-z', '--reverse', '--format=%H%n%B', '--fixed-strings', `--grep=${line}`, `${after}..${this.setup.trunk}`]);
+    const found = await git.names(['log', '-z', '--reverse', '--first-parent', '--format=%H%n%b', '--fixed-strings', `--grep=${line}`, `${after}..${this.setup.trunk}`]);
     const landings: { id: string; landing: Landing }[] = [];
     for (const [commit, ...lines] of found.map(text => text.split('\n'))) {
       const id = lines.find(text => text.startsWith('Fleet-Task: '))?.slice(12);
       if (!commit || !id || !lines.includes(line)) continue;
       const receiptId = lines.find(line => line.startsWith('Receipt: '))?.slice(9) ?? null;
-      const [, , printed] = RECEIPT_ID.exec(receiptId ?? '') ?? [];
-      const verdict = printed ? this.read(id, printed).record?.verdict ?? null : null;
+      const verdict = this.paper(receiptId)?.record?.verdict ?? null;
       landings.push({ id, landing: this.result('landed', null, { files: await git.changedFiles(`${commit}^`, commit), commit, receiptId, verdict }) });
     }
     return landings;
   }
 
-  private earlierPaper(receiptId: string | null, tip: string, tree: string): Paper | null {
+  /** A receipt that was printed before, or null without one. */
+  private paper(receiptId: string | null): Paper | null {
     const [, workId, id] = RECEIPT_ID.exec(receiptId ?? '') ?? [];
-    if (!workId || !id) return null;
-    const paper = this.read(workId, id);
-    return paper.record?.code.tree === tree && paper.record.code.base === tip ? paper : null;
+    return workId && id ? this.read(workId, id) : null;
   }
 
   private read(workId: string, id: string): Paper {
-    const { entry, record, intact } = this.setup.receipts.read(this.drawer(workId), id);
     const receiptId = `${workId}-${id}`;
+    let found: ReturnType<FleetReceipts['read']>;
+    // Somebody may have cleared it away. The trunk can still be read then.
+    try { found = this.setup.receipts.read(this.drawer(workId), id); } catch (error) { return { receiptId, record: null, problem: (error as Error).message }; }
+    const { entry, record, intact } = found;
     if (record && !intact) return { receiptId, record: null, problem: this.say('收据在打印之后被改动过。', 'The receipt was changed after it had been printed.') };
     return { receiptId, record, problem: entry.problem ?? null };
   }
@@ -353,7 +409,7 @@ export function receiptPage(receipts: FleetReceipts, missionId: string, receiptI
 
 export const localName = (inside: string, file: string): string => inside ? path.posix.relative(inside, file) : file;
 
-function listed(files: string[], language: Language, most = 30): string {
+export function listed(files: string[], language: Language, most = 30): string {
   const more = files.length - most;
   return [...files.slice(0, most).map(file => `- ${file}`), ...(more > 0 ? [say(language, `- 还有 ${more} 个`, `- and ${more} more`)] : [])].join('\n');
 }
@@ -367,8 +423,11 @@ function explain(record: ReceiptRecord, language: Language): string {
   return [inWords(record, language).join('\n').slice(0, 2_000), ...tails].join('\n');
 }
 
+const doubts = (record: ReceiptRecord): ReceiptMark[] => record.marks.filter(mark => mark.level === 'doubt');
+/** To compare: the same matter with another number or another file is another question. */
+const questionsOf = (record: ReceiptRecord): string[] => doubts(record).map(mark => JSON.stringify(mark));
 const openQuestions = (record: ReceiptRecord, language: Language): string =>
-  inWords({ ...record, setup: [], checks: [], marks: record.marks.filter(mark => mark.level === 'doubt') }, language).join('\n');
+  inWords({ ...record, setup: [], checks: [], marks: doubts(record) }, language).join('\n');
 
 const inWords = (record: ReceiptRecord, language: Language): string[] =>
   findings(record, language === 'zh' ? zh : en).map(row => row.type === 'item' ? `${row.name}: ${row.result}` : `  ${row.text}`);

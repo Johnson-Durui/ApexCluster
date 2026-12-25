@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { applyEvent, emptyMission } from '../../../../src/fleet/state';
-import type { AgentRow, MissionState } from '../../lib/fleet-api';
+import type { AgentRow, MissionState, MissionStatus } from '../../lib/fleet-api';
 import { makeMission } from './fixture';
-import { askingOf, branchesOf, chainOf, countMarks, filterTree, flaggedOf, markOf, relationsOf, showsTree, stateWord, treeOf, visibleRange } from './fleetModel';
+import { askingOf, branchesOf, chainOf, countMarks, filterTree, flaggedOf, markOf, relationsOf, showsTree, stateSign, stateWord, treeOf, visibleRange } from './fleetModel';
 
 const mission = (agents: number): MissionState => {
   const state = emptyMission('example');
@@ -18,22 +18,59 @@ describe('marks', () => {
   const wait = (reason: NonNullable<AgentRow['wait']>['for']) => row({ wait: { for: reason, since: '', until: null } });
 
   it('tell what waits for a person from what waits for others', () => {
-    expect(markOf(wait('owner'), new Set())).toBe('you');
-    expect(markOf(wait('mail'), new Set())).toBe('wait');
-    expect(markOf(wait('children'), new Set())).toBe('wait');
-    expect(markOf(wait('landing'), new Set())).toBe('hand');
-    expect(markOf(row({ status: 'running' }), new Set())).toBe('run');
+    expect(markOf(wait('owner'), new Set(['a2']), 'running')).toBe('you');
+    // Answered while the mission stands still: nothing waits for the person any more.
+    expect(markOf(wait('owner'), new Set(), 'interrupted')).toBe('ready');
+    expect(markOf(wait('mail'), new Set(), 'running')).toBe('wait');
+    expect(markOf(wait('children'), new Set(), 'running')).toBe('wait');
+    expect(markOf(wait('landing'), new Set(), 'running')).toBe('hand');
+    expect(markOf(row({ status: 'running' }), new Set(), 'running')).toBe('run');
+  });
+
+  it('show nobody at work when the program has ended in the middle, and name what ends', () => {
+    const working = row({ status: 'running', stopping: false });
+    const word = (status: MissionStatus, agent = working) => [markOf(agent, new Set(), status), stateWord(agent, new Set(), status, zh)];
+    expect(word('running')).toEqual(['run', '在做']);
+    expect(word('interrupted')).toEqual(['cut', '停在半路']);
+    // A pause lets the step come to its end, and that costs something: it is not hidden.
+    expect(word('paused')).toEqual(['run', '做完这步就停']);
+    expect(word('running', { ...working, stopping: true })).toEqual(['run', '正在停止']);
+    const [cut, before] = [countMarks({ ...big, status: 'interrupted' }, 'a1', new Set()), countMarks(big, 'a1', new Set())];
+    expect(cut.run).toBe(0);
+    expect(before.run).toBeGreaterThan(0);
+    // Who has to do a step again can be found, and is not lost among those in line.
+    expect([cut.cut, cut.ready]).toEqual([before.run, before.ready]);
   });
 
   it('lead to an open ticket whatever the agent does meanwhile', () => {
-    expect(markOf(row({ status: 'done' }), new Set(['a2']))).toBe('you');
-    expect(stateWord(row({ status: 'done' }), new Set(['a2']), zh)).toBe('等你处理');
-    expect(stateWord(row({ status: 'done' }), new Set(), zh)).toBe('做完了');
+    expect(markOf(row({ status: 'done' }), new Set(['a2']), 'running')).toBe('you');
+    expect(stateWord(row({ status: 'done' }), new Set(['a2']), 'running', zh)).toBe('等你回答');
+    expect(stateWord(row({ status: 'done' }), new Set(), 'running', zh)).toBe('做完了');
+  });
+
+  it('say of an agent how much of its work it handed in', () => {
+    const report = (outcome: 'completed' | 'partial' | 'failed') => row({ status: 'done', report: { outcome } as AgentRow['report'] });
+    const said = (agent: AgentRow, asking = new Set<string>()) => [markOf(agent, asking, 'running'), stateSign(agent, asking, 'running'), stateWord(agent, asking, 'running', zh)];
+    expect(said(report('completed'))).toEqual(['ok', 'ok', '做完了']);
+    expect(said(report('partial'))).toEqual(['ok', 'block', '只做完一部分']);
+    expect(said(report('failed'))).toEqual(['ok', 'err', '没做成']);
+    expect(said(report('partial'), new Set(['a2']))).toEqual(['you', 'you', '等你回答']);
+  });
+
+  it('count the authors of all changes for which one question stands', () => {
+    const [change, other, own] = Object.values(big.candidates);
+    const held = { ...change!, state: 'held' as const, why: 'review' as const };
+    const candidates = { a: held, b: { ...other!, state: 'landed' as const }, c: { ...own!, state: 'held' as const, why: 'doubt' as const } };
+    const question = (answer: string | null) => ({ t: { ...Object.values(big.tickets)[0]!, kind: 'doubt' as const, agentId: null, about: 'review', answer } });
+    expect([...askingOf({ tickets: question(null), candidates })]).toEqual([held.agentId]);
+    // Before it is asked, and after it was answered, there is nothing for the person to do.
+    expect(askingOf({ tickets: {}, candidates }).size).toBe(0);
+    expect(askingOf({ tickets: question('land'), candidates }).size).toBe(0);
   });
 
   it('come from open tickets and from alerts that are more than a note', () => {
     const open = Object.values(big.tickets).filter(ticket => ticket.answer === null);
-    expect([...askingOf(big.tickets)].sort()).toEqual([...new Set(open.map(ticket => ticket.agentId))].sort());
+    expect([...askingOf(big)].sort()).toEqual([...new Set(open.map(ticket => ticket.agentId))].sort());
     const [first] = Object.values(big.alerts);
     const alert = (over: object) => ({ x: { ...first!, agentIds: ['a5'], closed: false, ...over } });
     expect(flaggedOf(alert({ level: 'act' }))).toEqual(new Map([['a5', 'act']]));
@@ -82,7 +119,7 @@ describe('the tree', () => {
       expect(level).toBe(row.depth);
       if (row.parentId) expect(rows.findIndex(other => other.row.id === row.parentId)).toBeLessThan(index);
     });
-    expect(Object.values(countMarks(big, 'a1', askingOf(big.tickets))).reduce((sum, count) => sum + count, 0)).toBe(big.order.length);
+    expect(Object.values(countMarks(big, 'a1', askingOf(big))).reduce((sum, count) => sum + count, 0)).toBe(big.order.length);
   });
 
   it('knows the way up, those below and whom an agent wrote with', () => {
@@ -100,9 +137,9 @@ describe('the list', () => {
   it('finds by words, place and state', () => {
     const rows = treeOf(big, 'a1');
     const some = rows[20]!.row;
-    expect(filterTree(rows, { text: some.title, kind: null }, new Set()).map(({ row }) => row.id)).toContain(some.id);
-    expect(filterTree(rows, { text: '', kind: 'run' }, new Set()).every(({ row }) => row.status === 'running')).toBe(true);
-    expect(filterTree(rows, { text: 'nothing like this', kind: null }, new Set())).toEqual([]);
+    expect(filterTree(rows, { text: some.title, kind: null }, new Set(), 'running').map(({ row }) => row.id)).toContain(some.id);
+    expect(filterTree(rows, { text: '', kind: 'run' }, new Set(), 'running').every(({ row }) => row.status === 'running')).toBe(true);
+    expect(filterTree(rows, { text: 'nothing like this', kind: null }, new Set(), 'running')).toEqual([]);
   });
 
   it('keeps only the rows in view and a few around them', () => {
