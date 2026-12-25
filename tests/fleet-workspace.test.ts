@@ -286,7 +286,7 @@ describe('the files of a mission', { concurrency: 5 }, () => {
     const home = tempDir('flt-');
     const folder = path.join(home, 'plain');
     write(folder, { 'a.txt': 'a\n', 'package.json': '{"scripts":{"test":"node x"}}' });
-    assert.deepEqual(await describeSource(folder), { git: false, branch: null, base: null, dirty: false, checks: [] });
+    assert.deepEqual(await describeSource(folder), { git: false, branch: null, base: null, uncommitted: 0, checks: [] });
     const files = mission(folder, home, { language: 'zh' });
     assert.deepEqual(await files.prepare(), { id: 'w1', label: 'Project', path: folder, base: null, branch: null, trunk: null, tip: null });
     const reading = await files.reading();
@@ -302,16 +302,16 @@ describe('the files of a mission', { concurrency: 5 }, () => {
 
   test('what a mission would find in a folder', async () => {
     const { folder, home, base } = repository({ '.gitignore': 'ignored/\n', 'package.json': '{"scripts":{"test":"node x","lint":"node y"}}' });
-    assert.deepEqual(await describeSource(folder), { git: true, branch: 'fleet', base, dirty: false, checks: ['npm test', 'npm run lint'] });
+    assert.deepEqual(await describeSource(folder), { git: true, branch: 'fleet', base, uncommitted: 0, checks: ['npm test', 'npm run lint'] });
     write(folder, { 'new.txt': '', 'ignored/x.txt': '' });
-    assert.equal((await describeSource(folder)).dirty, true, 'agents would not see this file');
+    assert.equal((await describeSource(folder)).uncommitted, 1, 'agents would not see this file');
     assert.equal((await describeSource(path.join(folder, 'ignored'))).base, null, 'nothing of it is in the commit');
     git(folder, 'checkout', '-q', '--detach');
     assert.equal((await describeSource(folder)).branch, null);
     git(folder, 'branch', 'flt');
     await assert.rejects(mission(folder, home).prepare(), /branch called flt/);
     git(home, 'init', '-q', 'empty');
-    assert.deepEqual(await describeSource(path.join(home, 'empty')), { git: true, branch: git(path.join(home, 'empty'), 'symbolic-ref', '--short', 'HEAD'), base: null, dirty: false, checks: [] });
+    assert.deepEqual(await describeSource(path.join(home, 'empty')), { git: true, branch: git(path.join(home, 'empty'), 'symbolic-ref', '--short', 'HEAD'), base: null, uncommitted: 0, checks: [] });
     assert.throws(() => mission(folder, home, { missionId: '../m' }), /branch/);
     commitAll(folder, 'later');
   });

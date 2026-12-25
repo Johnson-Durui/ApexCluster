@@ -79,7 +79,7 @@ test('a rule counts as one of the owner only when the owner really wrote those w
     ],
   });
   assert.deepEqual(Object.values(state.rules).map(rule => rule.origin), [
-    { kind: 'owner', quote: 'never  touch the PRICE list' }, { kind: 'agent', agentId: 'a1', reason: 'it is quiet' }, { kind: 'agent', agentId: 'a1', reason: 'to be sure' },
+    { kind: 'owner', quote: 'never  touch the PRICE list' }, { kind: 'agent', agentId: 'a1', reason: 'it is quiet', quote: null }, { kind: 'agent', agentId: 'a1', reason: 'to be sure', quote: null },
   ]);
   // What the owner writes later are words of the owner too.
   await engine.say('a1', 'Please keep the lights on.');

@@ -259,7 +259,7 @@ const handlers: Handlers = {
       ...data, added: [...data.added], after: [...data.after], seat: { ...data.seat }, grant: { ...data.grant, paths: [...data.grant.paths] },
       spent: { tokens: 0, usd: 0, steps: 0 }, given: { tokens: 0, usd: 0, agents: 0 },
       status: waits ? 'waiting' : 'ready', wait: waits ? { for: 'siblings', since: at, until: null } : null, why: null,
-      children: [], steps: 0, misses: 0, idle: 0, unread: [], notices: [], notesRef: null, said: '', report: null,
+      children: [], steps: 0, misses: 0, idle: 0, stopping: false, unread: [], notices: [], notesRef: null, said: '', report: null,
       sent: 0, refusals: 0, returns: 0, createdAt: at, updatedAt: at,
     };
     state.agents[agent.id] = agent;
@@ -277,6 +277,10 @@ const handlers: Handlers = {
     agent.wait = status === 'waiting' && wait ? { ...wait, since: at } : null;
     agent.why = why ?? null;
     agent.updatedAt = at;
+  },
+  'agent.stopping'(state, { id }) {
+    const agent = state.agents[id];
+    if (agent && !ended(agent)) agent.stopping = true;
   },
   /** Never more than the one above has left, or for the lead, than the mission allows. */
   'agent.granted'(state, data, { at }) {

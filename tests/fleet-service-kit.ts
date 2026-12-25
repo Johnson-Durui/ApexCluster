@@ -91,7 +91,7 @@ export function fleetKit(patch: Partial<FleetParts> = {}, root = path.join(tempD
     config: { root, workRoot: path.join(root, 'work'), temp: null, limits: DEFAULT_LIMITS, concurrency: {}, heavy: 1 },
     runners: new Map([fakeRunner('scripted', 'plain'), fakeRunner('claude-code', 'claude'), fakeRunner('codex', 'gpt', false)].map(runner => [runner.kind, runner])),
     workspaces: () => [PROJECT],
-    describe: async () => ({ git: true, base: TIP, checks: ['npm test'] }),
+    describe: async () => ({ git: true, base: TIP, uncommitted: 0, checks: ['npm test'] }),
     openWorkspace: ({ missionId, source }) => fakeWorkspace(missionId, source, files),
     createMonitors: () => ({ observe: () => [], tick: () => [] }),
     createEngine: deps => {

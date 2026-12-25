@@ -53,7 +53,7 @@ export interface FleetParts {
   /** Folders that the person has opened for the workbench and not taken back. */
   workspaces(): WorkspaceChoice[];
   /** base null: agents read the folder itself, because there is no commit to make a copy of. */
-  describe(folder: string): Promise<{ git: boolean; base: string | null; checks: string[] }>;
+  describe(folder: string): Promise<{ git: boolean; base: string | null; uncommitted: number; checks: string[] }>;
   openWorkspace(order: { missionId: string; source: WorkspaceChoice; checks: string[]; language: Language }): FleetWorkspace;
   createMonitors(): Monitors;
   createEngine(deps: EngineDeps): Engine;
@@ -113,7 +113,7 @@ export class FleetService {
     const source = workspaceId === undefined ? null : await told(this.parts.describe(this.source(workspaceId).path));
     return {
       runners, profile: suggestProfile(runners), workspaces: this.parts.workspaces(),
-      checks: source?.checks ?? [], git: source?.git ?? null, limits: this.parts.config.limits, hard: HARD_LIMITS,
+      checks: source?.checks ?? [], git: source?.git ?? null, committed: source && source.base !== null, uncommitted: source?.uncommitted ?? 0, limits: this.parts.config.limits, hard: HARD_LIMITS,
     };
   }
 

@@ -414,7 +414,7 @@ export class MissionEngine {
     if (this.reader.busy) return;
     this.reader.leaveOut();
     for (const ticket of openTickets(state)) {
-      ledger.write({ type: 'ticket.answered', by: 'program', data: { id: ticket.id, answer: say(state.language, '任务已经结束', 'the mission has ended'), by: 'default' } });
+      ledger.write({ type: 'ticket.answered', by: 'program', data: { id: ticket.id, answer: say(state.language, '任务已经结束', 'the mission has ended'), by: 'nobody' } });
     }
     const { workspace, promoted, totals } = state;
     if (status === 'done' && workspace && (totals.landed || promoted) && workspace.tip !== (promoted?.commit ?? workspace.base)) {

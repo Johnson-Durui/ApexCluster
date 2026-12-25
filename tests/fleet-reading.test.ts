@@ -53,7 +53,7 @@ test('every text that an agent wrote for others is one numbered line, and nobody
     child.seq,
     await says(child.id, 'a1', 'Which colour first?', 'Which colour first?\nRed or blue?', 'question'),
     posts('a1', 'The lamp is broken.'),
-    rule('a1', 'Nobody opens the back door.', { kind: 'agent', agentId: 'a1', reason: 'It is windy.' }),
+    rule('a1', 'Nobody opens the back door.', { kind: 'agent', agentId: 'a1', reason: 'It is windy.', quote: null }),
     write({ type: 'term.added', by: 'a1', data: { agentId: 'a1', term: 'the long shelf', meaning: 'the one at the window' } }),
     write({ type: 'report.filed', by: child.id, data: { agentId: child.id, report: {
       outcome: 'completed', plain: 'All shelves are sorted.', ref: null, verdict: 'none', claims: [], failures: [], decisions: ['Red comes first'], open: ['The top one is empty'], gate: [],
@@ -85,8 +85,8 @@ test('the reader is told what the owner said, then and later, and which rules ho
   write({ type: 'ticket.answered', by: 'owner', data: { id: 't1', answer: 'Only the door.', by: 'owner' } });
   rule('owner', 'No loud music.', { kind: 'owner', quote: 'No loud music.' }, null);
   rule('a1', 'Leave the prices alone.', { kind: 'owner', quote: 'Never touch the price list' });
-  rule('a1', 'Sweep first.', { kind: 'agent', agentId: 'a1', reason: 'Dust falls down.' });
-  rule('a1', 'This one has ended.', { kind: 'agent', agentId: 'a1', reason: 'x' });
+  rule('a1', 'Sweep first.', { kind: 'agent', agentId: 'a1', reason: 'Dust falls down.', quote: null });
+  rule('a1', 'This one has ended.', { kind: 'agent', agentId: 'a1', reason: 'x', quote: null });
   write({ type: 'rule.ended', by: 'owner', data: { id: Object.values(state.rules).at(-1)!.id, status: 'revoked' } });
   const { reading: { prompt }, words } = await read();
   assert.ok(prompt.includes(REQUEST));

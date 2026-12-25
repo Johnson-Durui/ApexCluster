@@ -129,7 +129,7 @@ class Simulation {
     this.write('mission.status', { status: 'running', why: null });
     this.write('rule.added', { id: 'r1', text: this.t(RULES[0]!.text), origin: { kind: 'owner', quote: this.t(RULES[0]!.text) }, scope: null, expiresAt: null });
     this.later(25, () => {
-      this.write('rule.added', { id: 'r2', text: this.t(RULES[1]!.text), origin: { kind: 'agent', agentId: this.lead.id, reason: this.t(RULES[1]!.reason!) }, scope: null, expiresAt: null }, this.lead.id);
+      this.write('rule.added', { id: 'r2', text: this.t(RULES[1]!.text), origin: { kind: 'agent', agentId: this.lead.id, reason: this.t(RULES[1]!.reason!), quote: null }, scope: null, expiresAt: null }, this.lead.id);
       TERMS.forEach(({ term, meaning }) => this.write('term.added', { term: this.t(term), meaning: this.t(meaning), agentId: this.lead.id }, this.lead.id));
     });
     OWNER_SAYS.forEach((words, index) => this.later(8 + index * 45, () => this.send('owner', this.lead, { kind: 'inform', plain: this.t(words) })));

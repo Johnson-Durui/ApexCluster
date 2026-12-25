@@ -16,7 +16,7 @@ const agent = (id: string, over: Partial<AgentRow> = {}): AgentRow => ({
   seat: { runner: 'scripted', model: 'none', effort: 'none', family: 'none' },
   grant: { write: true, paths: ['src'], web: false, depth: 0, agents: 0, tokens: 0, usd: null },
   spent: { tokens: 0, usd: 0, steps: 0 }, given: { tokens: 0, usd: 0, agents: 0 }, status: 'running', wait: null, why: null, children: [], after: [], checks: null,
-  steps: 1, misses: 0, idle: 0, unread: [], notices: [], notesRef: null, said: '', report: null, sent: 0, refusals: 0, returns: 0, createdAt: '', updatedAt: '', ...over,
+  steps: 1, misses: 0, idle: 0, stopping: false, unread: [], notices: [], notesRef: null, said: '', report: null, sent: 0, refusals: 0, returns: 0, createdAt: '', updatedAt: '', ...over,
 });
 
 /** a1 leads a2 (writes src) and a3 (writes docs). */

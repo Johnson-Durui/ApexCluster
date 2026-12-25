@@ -6,6 +6,8 @@ import type { AgentRow, AgentStatus, AlertLevel, AlertRow, CandidateState, Missi
 export interface Digest {
   needs: TicketRow[]; needsMore: number;
   decisions: { agentId: string; text: string }[]; decisionsMore: number;
+  /** Questions of agents to the person that were still open when the mission ended. */
+  unanswered: TicketRow[];
   odd: AlertRow[]; oddMore: number;
   landed: number; waitingToLand: number;
   agents: Record<AgentStatus, number>;
@@ -45,6 +47,7 @@ export function digestOf(state: MissionState, now: number): Digest {
   return {
     needs: needs.slice(0, MOST.needs), needsMore: Math.max(0, needs.length - MOST.needs),
     decisions: decisions.slice(0, MOST.decisions), decisionsMore: Math.max(0, decisions.length - MOST.decisions),
+    unanswered: Object.values(state.tickets).filter(ticket => ticket.kind === 'question' && ticket.answeredBy === 'nobody'),
     odd, oddMore: alerts.length - odd.length,
     landed: totals.landed, waitingToLand: Object.values(state.candidates).filter(candidate => ON_THE_WAY.includes(candidate.state)).length,
     agents: { ready: count('ready'), running: count('running'), waiting: count('waiting'), done: count('done'), failed: count('failed'), stopped: count('stopped') },

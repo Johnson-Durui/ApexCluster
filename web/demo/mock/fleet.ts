@@ -91,6 +91,8 @@ function setup(req: MockRequest): Response {
     workspaces: getDemoWorkspaces().map(({ id, name, path }) => ({ id, label: name, path })),
     checks: folder ? DEMO_CHECKS : [],
     git: folder ? true : null,
+    committed: folder ? true : null,
+    uncommitted: 0,
     limits: DEFAULT_LIMITS,
     hard: HARD_LIMITS,
   } satisfies FleetSetup);

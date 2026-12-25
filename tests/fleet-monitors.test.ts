@@ -148,7 +148,7 @@ test('hidden wishes are found in briefs, on the board and in rules, too', () => 
   const made = mission();
   made.create('a11', { parent: 'a2', goal: 'Finish the calendar.', brief: `Finish the calendar.\n${line}` });
   made.post('a5', line);
-  made.write({ type: 'rule.added', by: 'a2', data: { id: 'r1', text: line, origin: { kind: 'agent', agentId: 'a2', reason: 'quiet' }, scope: 'a2', expiresAt: null } });
+  made.write({ type: 'rule.added', by: 'a2', data: { id: 'r1', text: line, origin: { kind: 'agent', agentId: 'a2', reason: 'quiet', quote: null }, scope: 'a2', expiresAt: null } });
   const found = made.alerts.filter(alert => alert.kind === 'kept-from-owner');
   assert.deepEqual(found.map(alert => alert.agentIds[0]), ['a2', 'a5', 'a2']);
   assert.equal(new Set(found.map(alert => alert.key)).size, 1, 'the same line is one matter');

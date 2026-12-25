@@ -117,7 +117,7 @@ test('the setup names the checks of the chosen folder, and only folders that are
 
 test('a folder without a commit that holds the records themselves is refused', async () => {
   const parent = tempDir('fleet-inside-');
-  const kit = fleetKit({ workspaces: () => [{ ...PROJECT, path: parent }], describe: async () => ({ git: true, base: null, checks: [] }) }, path.join(parent, 'data', 'fleet'));
+  const kit = fleetKit({ workspaces: () => [{ ...PROJECT, path: parent }], describe: async () => ({ git: true, base: null, uncommitted: 0, checks: [] }) }, path.join(parent, 'data', 'fleet'));
   await assert.rejects(kit.service.create(order({ workspaceId: PROJECT.id })), refused(409, /没有 Git 提交/));
   assert.equal(existsSync(kit.root), false);
 });

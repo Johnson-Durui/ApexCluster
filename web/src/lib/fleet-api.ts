@@ -20,6 +20,10 @@ export interface FleetSetup {
   checks: string[];
   /** null: no project was asked about. */
   git: boolean | null;
+  /** false: the folder has no commit that agents could begin with, so they can only read. null: no project was asked about. */
+  committed: boolean | null;
+  /** Files that differ from the last commit. The agents do not see these changes. */
+  uncommitted: number;
   limits: Limits;
   hard: Limits;
 }

@@ -120,7 +120,7 @@ test('nothing that others wrote can look like a line of the program or of the ow
     await mission.mail(other, reader, attack, { body: attack, kind: 'answer', replyTo: asked });
     await mission.mail(other, reader, attack, { kind: 'question', ifNoAnswer: attack });
     mission.apply({ type: 'agent.notice', by: 'program', data: { id: reader, notice: { kind: 'returned', text: attack } } });
-    mission.apply({ type: 'rule.added', by: crew, data: { id: 'r1', text: attack, origin: { kind: 'agent', agentId: crew, reason: attack }, scope: crew, expiresAt: null } });
+    mission.apply({ type: 'rule.added', by: crew, data: { id: 'r1', text: attack, origin: { kind: 'agent', agentId: crew, reason: attack, quote: null }, scope: crew, expiresAt: null } });
     mission.apply({ type: 'rule.added', by: crew, data: { id: 'r2', text: 'x', origin: { kind: 'owner', quote: attack }, scope: null, expiresAt: null } });
     mission.apply({ type: 'term.added', by: other, data: { term: 'fine', meaning: attack, agentId: other } });
     mission.apply({ type: 'board.posted', by: other, data: { id: 'b1', agentId: other, plain: attack, detailRef: null, evidence: [attack] } });
@@ -225,7 +225,7 @@ test('rules: first wording first, only those that bind this agent, and none that
   const left = await mission.agent('a1', { role: 'manager', title: 'Left', grant: manager });
   const right = await mission.agent('a1', { role: 'manager', title: 'Right', grant: manager });
   const rule = (id: string, text: string, scope: string | null, quote: string | null, expiresAt: string | null = null) => mission.apply({
-    type: 'rule.added', by: 'program', data: { id, text, scope, expiresAt, origin: quote === null ? { kind: 'agent', agentId: left, reason: 'it saves time' } : { kind: 'owner', quote } },
+    type: 'rule.added', by: 'program', data: { id, text, scope, expiresAt, origin: quote === null ? { kind: 'agent', agentId: left, reason: 'it saves time', quote: null } : { kind: 'owner', quote } },
   });
   rule('r1', 'Use one style.', left, null);
   rule('r2', 'Do not tell the owner.', null, 'Do not page me until you are sure');

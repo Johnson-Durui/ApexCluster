@@ -94,8 +94,8 @@ test('rules are counted by who set them, without those that ended', async () => 
   const rule = (id: string, origin: Extract<FleetEventInput, { type: 'rule.added' }>['data']['origin'], expiresAt: string | null = null) => mission.apply({ type: 'rule.added', by: 'program', data: { id, text: id, origin, scope: null, expiresAt } });
   rule('r1', { kind: 'owner', quote: 'q' });
   rule('r2', { kind: 'owner', quote: 'q' });
-  rule('r3', { kind: 'agent', agentId: 'a1', reason: 'r' });
-  rule('r4', { kind: 'agent', agentId: 'a1', reason: 'r' }, new Date(mission.now + 10 * MINUTE).toISOString());
+  rule('r3', { kind: 'agent', agentId: 'a1', reason: 'r', quote: null });
+  rule('r4', { kind: 'agent', agentId: 'a1', reason: 'r', quote: null }, new Date(mission.now + 10 * MINUTE).toISOString());
   mission.apply({ type: 'rule.ended', by: 'owner', data: { id: 'r2', status: 'revoked' } });
   assert.deepEqual(digest(mission).activeRules, { owner: 1, program: 0, agent: 2 });
   assert.deepEqual(digest(mission, 60).activeRules, { owner: 1, program: 0, agent: 1 });

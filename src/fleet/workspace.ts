@@ -53,12 +53,12 @@ const GIT_NEEDED = [2, 40] as const;
 export const createFleetWorkspace = (deps: FleetWorkspaceDeps): FleetWorkspace => new Workspace(deps);
 
 /** What a mission would find in this folder. */
-export async function describeSource(folder: string): Promise<{ git: boolean; branch: string | null; base: string | null; dirty: boolean; checks: string[] }> {
+export async function describeSource(folder: string): Promise<{ git: boolean; branch: string | null; base: string | null; uncommitted: number; checks: string[] }> {
   const start = await startOf(folder);
-  if (!start) return { git: false, branch: null, base: null, dirty: false, checks: [] };
+  if (!start) return { git: false, branch: null, base: null, uncommitted: 0, checks: [] };
   const git = await FleetGit.open(start.top);
-  const dirty = (await git.names(['status', '--porcelain', '-z', '--', start.inside || '.'])).length > 0;
-  return { git: true, branch: start.branch, base: start.base, dirty, checks: usualChecks(path.join(start.top, start.inside), start.top) };
+  const uncommitted = (await git.names(['status', '--porcelain', '--no-renames', '-z', '--', start.inside || '.'])).length;
+  return { git: true, branch: start.branch, base: start.base, uncommitted, checks: usualChecks(path.join(start.top, start.inside), start.top) };
 }
 
 async function startOf(folder: string): Promise<Start | null> {

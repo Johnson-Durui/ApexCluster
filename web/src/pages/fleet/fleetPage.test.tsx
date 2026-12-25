@@ -202,7 +202,7 @@ describe('one mission', () => {
     const rule = { scope: null, expiresAt: null, status: 'active' as const, at: AT };
     const rules: MissionState['rules'] = {
       r1: { ...rule, id: 'r1', text: '不碰数据库', origin: { kind: 'owner', quote: '别动数据库' } },
-      r2: { ...rule, id: 'r2', text: '周五以后不许改接口', origin: { kind: 'agent', agentId: mission.order[1]!, reason: '怕来不及' } },
+      r2: { ...rule, id: 'r2', text: '周五以后不许改接口', origin: { kind: 'agent', agentId: mission.order[1]!, reason: '怕来不及', quote: null } },
       r3: { ...rule, id: 'r3', text: '旧的', status: 'revoked', origin: { kind: 'owner', quote: '旧的' } },
     };
     answers['POST /api/fleet/missions/m1/rules/r1/revoke'] = {};
@@ -382,7 +382,7 @@ describe('a new mission', () => {
   const seat = { runner: 'api' as const, model: 'big', effort: 'high', family: 'anthropic' };
   const setup = (patch: Partial<FleetSetup> = {}): FleetSetup => ({
     runners: [{ kind: 'api', ok: true, paidBy: 'api-key', concurrency: 32, models: [{ id: 'big', family: 'anthropic', efforts: ['high'], defaultEffort: 'high', inputPerMillion: 5, outputPerMillion: 25 }] }],
-    profile: { lead: seat, manager: seat, worker: seat, checker: seat }, workspaces: [{ id: 'w1', label: 'roomdesk', path: 'D:/roomdesk' }], checks: [], git: null, limits, hard: HARD_LIMITS, ...patch,
+    profile: { lead: seat, manager: seat, worker: seat, checker: seat }, workspaces: [{ id: 'w1', label: 'roomdesk', path: 'D:/roomdesk' }], checks: [], git: null, committed: null, uncommitted: 0, limits, hard: HARD_LIMITS, ...patch,
   });
   const open = async () => {
     answers['GET /api/fleet'] = { missions: [] };

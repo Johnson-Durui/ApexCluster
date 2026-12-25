@@ -124,6 +124,8 @@ export interface AgentRow {
   misses: number;
   /** Steps in a row that left nothing behind: no file, report, child, answer or board entry. */
   idle: number;
+  /** Its end is ordered. A step of it may still be under way, also after a restart. */
+  stopping: boolean;
   unread: string[];
   notices: Notice[];
   notesRef: string | null;
@@ -162,7 +164,11 @@ export interface BoardRow { id: string; at: string; agentId: string; plain: stri
 export type RefusalClass = 'role' | 'limit' | 'budget' | 'grant' | 'claimed' | 'protected' | 'owner-no' | 'address';
 export interface RefusalRow { id: string; at: string; agentId: string; op: string; target: string; class: RefusalClass; text: string }
 
-export type RuleOrigin = { kind: 'owner'; quote: string } | { kind: 'program'; quote: string } | { kind: 'agent'; agentId: string; reason: string };
+/**
+ * owner: the person set it, or its text is one or more whole sentences of the person, letter for letter. Whatever an agent
+ * put into its own words stays a rule of that agent; `quote` then holds the words of the person it rests on, if there are any.
+ */
+export type RuleOrigin = { kind: 'owner'; quote: string } | { kind: 'program'; quote: string } | { kind: 'agent'; agentId: string; reason: string; quote: string | null };
 export interface RuleRow {
   id: string; at: string; text: string; origin: RuleOrigin;
   /** Binds this agent and everything below it. null: the whole mission. */
@@ -230,7 +236,8 @@ export interface TicketRow {
   /** Candidate, runner or alert it is about. */
   about: string | null;
   answer: string | null;
-  answeredBy: 'owner' | 'default' | null;
+  /** nobody: the mission ended first. */
+  answeredBy: 'owner' | 'default' | 'nobody' | null;
 }
 
 export type CandidateState = 'checking' | 'queued' | 'testing' | 'landed' | 'returned' | 'held' | 'dropped' | 'taken-back';
@@ -292,7 +299,9 @@ export interface MissionState {
   pauses: Record<string, PauseRow>;
   promoted: { commit: string; at: string } | null;
   totals: {
-    steps: number; failedSteps: number; tokens: number; usd: number; usdKnown: boolean;
+    steps: number; failedSteps: number; tokens: number; usd: number;
+    /** false: a part of the tokens or of the money is an estimate of the program, because a call did not say what it used. */
+    usdKnown: boolean;
     messages: number; ownerMessages: number; refusals: number; landed: number; returned: number;
     lastOwnerAt: string;
   };
@@ -325,6 +334,7 @@ interface Body {
   'mission.promoted': { commit: string };
   'agent.created': Pick<AgentRow, 'id' | 'parentId' | 'place' | 'depth' | 'role' | 'title' | 'goal' | 'briefRef' | 'added' | 'seat' | 'grant' | 'after' | 'checks'>;
   'agent.status': { id: string; status: AgentStatus; wait?: { for: WaitFor; until: string | null }; why?: string };
+  'agent.stopping': { id: string };
   /** More money, tokens or agents for one agent, taken from its parent (or, for the lead, from the mission). */
   'agent.granted': { id: string; tokens: number; usd: number; agents: number };
   'agent.notice': { id: string; notice: Notice };
@@ -344,7 +354,7 @@ interface Body {
   'alert.again': { id: string; agentIds: string[]; cause: number[] };
   'alert.closed': { id: string };
   'ticket.opened': Omit<TicketRow, 'at' | 'answer' | 'answeredBy'>;
-  'ticket.answered': { id: string; answer: string; by: 'owner' | 'default' };
+  'ticket.answered': { id: string; answer: string; by: 'owner' | 'default' | 'nobody' };
   'candidate.made': Omit<CandidateRow, 'at' | 'state' | 'why' | 'checkedBy' | 'landed' | 'receiptId' | 'verdict'>;
   'candidate.state': { id: string; state: CandidateState; why?: CandidateRow['why']; checkedBy?: string; landed?: string; receiptId?: string; verdict?: HostFacts['verdict']; files?: string[] };
   'runner.paused': { key: string } & PauseRow;

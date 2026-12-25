@@ -110,7 +110,7 @@ async function addRules(turn: Turn): Promise<void> {
     const said = quote && squeezed(quote);
     const origin = said && words.includes(said)
       ? { kind: 'owner' as const, quote: cut(quote, PLAIN_CHARS) }
-      : { kind: 'agent' as const, agentId, reason: cut(reason, PLAIN_CHARS) };
+      : { kind: 'agent' as const, agentId, reason: cut(reason, PLAIN_CHARS), quote: null };
     write({ type: 'rule.added', by: agentId, data: { id: `r${state.next.rule}`, text: cut(text, PLAIN_CHARS), origin, scope: agentId, expiresAt: null } });
   }
 }
