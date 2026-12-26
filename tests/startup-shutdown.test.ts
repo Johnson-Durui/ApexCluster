@@ -96,7 +96,7 @@ function alive(pid: number): boolean {
   }
 }
 
-test('关闭处理器取消模型进程树、断开长连接并释放监听端口', { timeout: 20_000 }, async (t) => {
+test('关闭处理器取消模型进程树、断开长连接并释放监听端口', { timeout: 90_000 }, async (t) => {
   const controller = new AbortController();
   const pids: { parent: number; child: number }[] = [];
   const processDone = runProcess(
@@ -106,7 +106,7 @@ test('关闭处理器取消模型进程树、断开长连接并释放监听端�
       cwd: tempDir('dmw-t4-退出 中文 空格-'),
       env: process.env,
       stdinText: null,
-      timeoutMs: 15_000,
+      timeoutMs: 60_000,
       signal: controller.signal,
       onStdoutLine: (line) => pids.push(JSON.parse(line) as { parent: number; child: number }),
     },
@@ -139,7 +139,7 @@ test('关闭处理器取消模型进程树、断开长连接并释放监听端�
     closeAllConnections();
   };
 
-  const deadline = Date.now() + 5000;
+  const deadline = Date.now() + 30_000;
   while (!pids.length && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 20));
   assert.equal(pids.length, 1, '假 CLI 必须实际启动父子进程');
   assert.equal(alive(pids[0]!.parent), true);

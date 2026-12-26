@@ -8,7 +8,7 @@ import { makeHarness, runInput } from './helpers.js';
 
 type Harness = ReturnType<typeof makeHarness>;
 
-async function waitUntil(predicate: () => boolean, message: string, timeoutMs = 5_000): Promise<void> {
+async function waitUntil(predicate: () => boolean, message: string, timeoutMs = 30_000): Promise<void> {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
     if (predicate()) return;

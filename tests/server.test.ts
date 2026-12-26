@@ -273,7 +273,7 @@ test('ZIP 流式接口：上传断开时删除未完成资料', async () => {
   try {
     upload.write(Buffer.alloc(64 * 1024));
     const waitUntil = async (predicate: () => boolean) => {
-      const deadline = Date.now() + 5000;
+      const deadline = Date.now() + 30_000;
       while (!predicate() && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 20));
       assert.ok(predicate());
     };

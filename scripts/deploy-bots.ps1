@@ -138,7 +138,11 @@ function Stop-LocalBot {
   param([string]$BotId)
   $pidFile = Get-PidFilePath -BotId $BotId
   $botPid = Read-BotPid -BotId $BotId
-  if ($botPid) { Stop-Process -Id $botPid -Force -ErrorAction SilentlyContinue }
+  if ($botPid) {
+    Stop-Process -Id $botPid -Force -ErrorAction SilentlyContinue
+    # Stop-Process only asks. "Stopped" is said when the process is gone, as in deploy-bots.sh.
+    Wait-Process -Id $botPid -Timeout 30 -ErrorAction SilentlyContinue
+  }
   if (Test-Path -LiteralPath $pidFile -PathType Leaf) {
     Remove-Item -LiteralPath $pidFile -Force -ErrorAction SilentlyContinue
   }

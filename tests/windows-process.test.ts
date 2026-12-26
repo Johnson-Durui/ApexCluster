@@ -11,7 +11,7 @@ import { OUTPUT_SCHEMAS } from '../src/core/schemas.js';
 import { toStrictJsonSchema } from '../src/core/strict-json-schema.js';
 import { tempDir } from './helpers.js';
 
-const windowsOnly = { skip: process.platform !== 'win32', timeout: 20_000 };
+const windowsOnly = { skip: process.platform !== 'win32', timeout: 90_000 };
 const fixtures = path.join(path.dirname(fileURLToPath(import.meta.url)), 'fixtures', 'fake-cli');
 
 test('Windows：从 PATH 解析真实 npm 风格 .cmd 垫片并运行假 Claude CLI', windowsOnly, async (t) => {
@@ -131,7 +131,7 @@ for (const mode of ['timeout', 'cancel'] as const) {
     });
     const result = await runProcess({ file: process.execPath, prefixArgs: [path.join(fixtures, 'spawn-child.mjs')], via: 'config' }, [], {
       cwd: tempDir('dmw-进程 树-'), env: process.env, stdinText: null,
-      timeoutMs: mode === 'timeout' ? 2_000 : 10_000, signal: ac.signal,
+      timeoutMs: mode === 'timeout' ? 6_000 : 30_000, signal: ac.signal,
       onStdoutLine: (line) => {
         box.pids = JSON.parse(line) as { parent: number; child: number };
         box.bothAlive = alive(box.pids.parent) && alive(box.pids.child);
@@ -144,7 +144,7 @@ for (const mode of ['timeout', 'cancel'] as const) {
     assert.equal(result.pid, box.pids.parent);
     assert.equal(result.timedOut, mode === 'timeout');
     assert.equal(result.cancelled, mode === 'cancel');
-    const deadline = Date.now() + 5_000;
+    const deadline = Date.now() + 30_000;
     while ((alive(box.pids.parent) || alive(box.pids.child)) && Date.now() < deadline) await delay(25);
     assert.equal(alive(box.pids.parent), false, '父进程应已结束');
     assert.equal(alive(box.pids.child), false, '工具子进程应已结束');

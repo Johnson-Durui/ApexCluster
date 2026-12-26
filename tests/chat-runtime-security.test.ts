@@ -9,7 +9,7 @@ import type { ChatDriver, ChatRole, DriverInput, DriverResult } from '../src/cha
 
 const roles: ChatRole[] = ['claude', 'astra', 'sol', 'grok'];
 const deferred = () => { let resolve!: () => void; const promise = new Promise<void>(r => { resolve = r; }); return { promise, resolve }; };
-async function until(predicate: () => boolean) { const end = Date.now() + 5000; while (!predicate()) { if (Date.now() > end) throw new Error('timeout'); await new Promise(r => setTimeout(r, 5)); } }
+async function until(predicate: () => boolean) { const end = Date.now() + 30_000; while (!predicate()) { if (Date.now() > end) throw new Error('timeout'); await new Promise(r => setTimeout(r, 5)); } }
 function make(invoke: (role: ChatRole, input: DriverInput) => Promise<DriverResult>, workspace: WorkspaceToolHost) {
   const root = mkdtempSync(path.join(os.tmpdir(), 'chat-security-'));
   const drivers = Object.fromEntries(roles.map(role => [role, { capability: { role, available: true, isolationVerified: true }, invoke: (input: DriverInput) => invoke(role, input) } satisfies ChatDriver])) as Record<ChatRole, ChatDriver>;

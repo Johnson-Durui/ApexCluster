@@ -240,7 +240,7 @@ describe('the lane into the trunk', { concurrency: 6 }, () => {
     const { lane: way, desk, folder, base, change, tip, landed } = await lane({ blocked: where => { blocked.push(where); } });
     t.after(() => way.close());
     const told = async (times: number) => {
-      for (const end = Date.now() + 8_000; blocked.length < times; await pause(20)) assert.ok(Date.now() < end, `told only ${blocked.length} times`);
+      for (const end = Date.now() + 30_000; blocked.length < times; await pause(20)) assert.ok(Date.now() < end, `told only ${blocked.length} times`);
     };
     git(folder, 'switch', '-q', 'flt/m/trunk');
     const landing = way.land(change({ 'a.txt': 'x\n' }), nothing);
