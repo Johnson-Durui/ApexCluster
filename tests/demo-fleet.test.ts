@@ -9,7 +9,7 @@ import { ended } from '../src/fleet/state.js';
 import type { AgentRow, CandidateRow, Language, MissionState, TicketRow } from '../src/fleet/types.js';
 import { stopWorkbench, type WorkbenchRuntime } from '../src/server/main.js';
 import { git } from './fleet-repository.js';
-import { tempDir } from './helpers.js';
+import { keepIdleOpen, tempDir } from './helpers.js';
 
 /** A person who watches one mission on the page. */
 class Watcher {
@@ -127,6 +127,7 @@ async function run(t: TestContext, language: Language) {
 
 /** Stops the workbench now, or else when the test is over. */
 function stopping(t: TestContext, workbench: WorkbenchRuntime): () => Promise<void> {
+  keepIdleOpen(workbench.server);
   let stopped: Promise<void> | undefined;
   const stop = () => stopped ??= stopWorkbench(workbench);
   t.after(stop);

@@ -7,7 +7,7 @@ import type { TestContext } from 'node:test';
 import type { createFleetHttp } from '../src/fleet/http.js';
 import type { FleetEvent, MissionState } from '../src/fleet/types.js';
 import { createApp } from '../src/server/app.js';
-import { makeHarness } from './helpers.js';
+import { keepIdleOpen, makeHarness } from './helpers.js';
 
 export interface Snapshot { state: MissionState; seq: number }
 export type Site = Awaited<ReturnType<typeof serve>>;
@@ -17,6 +17,7 @@ export async function serve(t: TestContext, fleetHttp: ReturnType<typeof createF
   let handler: (req: IncomingMessage, res: ServerResponse) => Promise<unknown>;
   const server = createServer((req, res) => void handler(req, res));
   await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+  keepIdleOpen(server);
   config.port = (server.address() as { port: number }).port;
   const token = randomUUID();
   handler = createApp({ config, orchestrator: orch, bus, token, staticDir: path.join(dir, 'static'), fleetHttp });

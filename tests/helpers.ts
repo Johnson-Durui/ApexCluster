@@ -1,4 +1,5 @@
 import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
+import type { Server } from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { MockAdapter, type MockOptions } from '../src/adapters/mock.js';
@@ -18,6 +19,12 @@ process.on('exit', () => {
     }
   }
 });
+
+/**
+ * Lets idle connections stay open. The server and the test that asks it are one process here. When that stands still
+ * for some seconds, the server would close an idle connection in the moment in which the test uses it again.
+ */
+export function keepIdleOpen(server: Server): void { server.keepAliveTimeout = 0; }
 
 /** 测试用临时目录；进程退出时自动删除 */
 export function tempDir(prefix = 'dmw-'): string {

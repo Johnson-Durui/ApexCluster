@@ -12,7 +12,7 @@ import { WorkspaceRegistry } from '../src/chat/workspace.js';
 import { ReceiptDesk, type ReceiptOrder } from '../src/receipts/desk.js';
 import type { ReceiptOverview, ReceiptRecord } from '../src/receipts/types.js';
 import { createApp } from '../src/server/app.js';
-import { makeHarness, tempDir } from './helpers.js';
+import { keepIdleOpen, makeHarness, tempDir } from './helpers.js';
 
 const order = (checks: string[], more: Partial<ReceiptOrder> = {}): ReceiptOrder => ({ checks, lang: 'en', ...more });
 
@@ -170,6 +170,7 @@ test('over HTTP: only with the token, only for granted folders, and no way out o
   let handler: (req: IncomingMessage, res: ServerResponse) => Promise<unknown>;
   const server = createServer((req, res) => void handler(req, res));
   await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+  keepIdleOpen(server);
   t.after(() => { server.closeAllConnections(); server.close(); });
   const port = (server.address() as { port: number }).port;
   legacy.config.port = port;

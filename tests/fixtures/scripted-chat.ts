@@ -19,7 +19,7 @@ import { loadModelRegistry } from '../../src/providers/registry.js';
 import { ScriptedProvider, type ProviderScript, type ScriptedTurn } from '../../src/providers/scripted.js';
 import type { ProviderEvent } from '../../src/providers/types.js';
 import { createApp } from '../../src/server/app.js';
-import { makeHarness, tempDir } from '../helpers.js';
+import { keepIdleOpen, makeHarness, tempDir } from '../helpers.js';
 
 const models = loadModelRegistry('config');
 const roster = loadRoster('config/roster.json', models);
@@ -163,6 +163,7 @@ export async function serve(t: TestContext, fx: ReturnType<typeof bench>) {
   let handler: ReturnType<typeof createApp>;
   const server = createServer((req, res) => void handler(req, res));
   await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+  keepIdleOpen(server);
   t.after(() => { server.closeAllConnections(); server.close(); });
   const { port } = server.address() as { port: number };
   handler = createApp({ config: { ...config, port }, orchestrator: orch, bus, token, staticDir: path.join(fx.base, 'static'),

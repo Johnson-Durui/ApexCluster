@@ -17,7 +17,7 @@ import { WorkspaceRegistry } from '../src/chat/workspace.js';
 import { createApp } from '../src/server/app.js';
 import { loadModelRegistry } from '../src/providers/registry.js';
 import { ScriptedProvider } from '../src/providers/scripted.js';
-import { makeHarness, tempDir } from './helpers.js';
+import { keepIdleOpen, makeHarness, tempDir } from './helpers.js';
 
 async function setup(invoke: (input: DriverInput) => ReturnType<ChatDriver['invoke']> = async () => ({ text: '完成', exitConfirmed: true }), api?: ApiChatBinding, mediaVideo?: VideoMediaControl) {
   const root = tempDir('dmw-chat-http-');
@@ -27,6 +27,7 @@ async function setup(invoke: (input: DriverInput) => ReturnType<ChatDriver['invo
   let handler: (req: IncomingMessage, res: ServerResponse) => Promise<unknown>;
   const server = createServer((q, s) => void handler(q, s));
   await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+  keepIdleOpen(server);
   const port = (server.address() as { port: number }).port; legacy.config.port = port;
   const bridgeToken = randomUUID(); const token = randomUUID();
   handler = createApp({ config: legacy.config, orchestrator: legacy.orch, bus: legacy.bus, token, staticDir: path.join(root, 'static'), chatHttp: createChatHttp({ runtime, registry, picker, bridgeToken, port, dataRoot: root, ...(mediaVideo ? { mediaVideo } : {}) }) });

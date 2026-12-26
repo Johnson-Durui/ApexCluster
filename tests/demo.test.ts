@@ -6,11 +6,12 @@ import { demoLanguage, layOut, startDemo } from '../scripts/demo.js';
 import type { ReceiptEntry, ReceiptRecord } from '../src/receipts/types.js';
 import { stopWorkbench } from '../src/server/main.js';
 import { story } from '../demo/agent.js';
-import { tempDir } from './helpers.js';
+import { keepIdleOpen, tempDir } from './helpers.js';
 
 test('npm run demo tells the truth: the first receipt is sent back by a real failing test, the second one passes', async t => {
   const { workbench, project, chatId, url } = await startDemo({ language: 'en', folder: path.join(tempDir('demo-'), 'demo'), thinking: 0 });
   t.after(() => stopWorkbench(workbench));
+  keepIdleOpen(workbench.server);
   const { origin } = new URL(url);
   const chats = workbench.chats!;
   const get = async <T>(route: string) => await (await fetch(origin + route)).json() as T;

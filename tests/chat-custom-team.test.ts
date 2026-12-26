@@ -23,7 +23,7 @@ import { ScriptedProvider, type ScriptedTurn } from '../src/providers/scripted.j
 import type { ProviderEvent } from '../src/providers/types.js';
 import { createApp } from '../src/server/app.js';
 import type { CursorWriteCapabilities } from '../src/adapters/cursor-writer.js';
-import { makeHarness, tempDir } from './helpers.js';
+import { keepIdleOpen, makeHarness, tempDir } from './helpers.js';
 
 const registry = loadModelRegistry('config');
 const flagshipRoster = loadRoster('config/roster.json', registry);
@@ -70,6 +70,7 @@ async function setupHttp(options: {
   let handler: (req: IncomingMessage, res: ServerResponse) => Promise<unknown>;
   const server = createServer((req, res) => void handler(req, res));
   await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+  keepIdleOpen(server);
   const port = (server.address() as { port: number }).port;
   legacy.config.port = port;
   const bridgeToken = randomUUID();

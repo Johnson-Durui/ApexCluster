@@ -15,7 +15,7 @@ import { parseOsc7501Chunks, TerminalManager } from '../src/chat/terminal.js';
 import type { ChatDriver, ChatRole } from '../src/chat/types.js';
 import { WorkspaceRegistry } from '../src/chat/workspace.js';
 import { createApp } from '../src/server/app.js';
-import { makeHarness, tempDir } from './helpers.js';
+import { keepIdleOpen, makeHarness, tempDir } from './helpers.js';
 
 function git(cwd: string, args: readonly string[]): void {
   const res = spawnSync('git', ['-c', 'user.name=tester', '-c', 'user.email=tester@local', ...args], {
@@ -58,6 +58,7 @@ async function setupServer() {
   let handler: (req: IncomingMessage, res: ServerResponse) => Promise<unknown>;
   const server = createServer((req, res) => void handler(req, res));
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  keepIdleOpen(server);
   const port = (server.address() as { port: number }).port;
   legacy.config.port = port;
   const token = randomUUID();

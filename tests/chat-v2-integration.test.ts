@@ -21,7 +21,7 @@ import { loadModelRegistry } from '../src/providers/registry.js';
 import { ScriptedProvider, type ScriptedTurn } from '../src/providers/scripted.js';
 import type { ModelSpec, ProviderEvent } from '../src/providers/types.js';
 import { createApp } from '../src/server/app.js';
-import { makeHarness, tempDir } from './helpers.js';
+import { keepIdleOpen, makeHarness, tempDir } from './helpers.js';
 
 function textDone(text: string): ProviderEvent[] {
   return [
@@ -102,6 +102,7 @@ async function createV2Server(options: {
   let handler: (req: IncomingMessage, res: ServerResponse) => Promise<unknown>;
   const server = createServer((req, res) => void handler(req, res));
   await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+  keepIdleOpen(server);
   const port = (server.address() as { port: number }).port;
   legacy.config.port = port;
   const bridgeToken = randomUUID();
